@@ -32,3 +32,21 @@ chrome.commands.onCommand.addListener(async (command, tab) => {
 		// Browser pages such as the settings and the web store can't be changed by extensions.
 	}
 });
+
+// The popup's capture buttons go through here, because the popup can close before the app answers.
+const NOT_FOUND =
+	"ClipKeep 0.1.5 or newer has to be on this computer, and opened once. Do that, then try again.";
+chrome.runtime.onMessage.addListener((message, sender, respond) => {
+	// Only the popup may ask, never the part of the extension that runs inside web pages.
+	if (message.type !== "app" || sender.url !== chrome.runtime.getURL("popup.html")) return;
+	chrome.runtime
+		.sendNativeMessage("com.clipkeep.app", { action: message.action })
+		.catch(({ message: reason }) => ({
+			success: false,
+			error: /not found|forbidden/i.test(reason)
+				? NOT_FOUND
+				: `ClipKeep couldn't be reached. (${reason})`,
+		}))
+		.then(respond);
+	return true;
+});

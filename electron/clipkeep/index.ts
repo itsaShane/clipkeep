@@ -26,19 +26,23 @@ import type {
 	CaptureMode,
 	OverlayInit,
 	PopupData,
+	RecorderState,
 	Rect,
 	SettingsPayload,
 	StartRecordingCommand,
 } from "../../src/clipkeep/types";
+import { type BrowserAction, type BrowserReply, startBrowserBridge } from "./browser";
 import {
 	copyFileToClipboard,
 	isImageFile,
 	isLibraryFile,
 	listLibrary,
 	publishRecording,
+	recoverRecordings,
 	renameItem,
+	saveNew,
 	trashItem,
-	uniquePath,
+	writeWhole,
 } from "./library";
 import { log, openLog, saveLogCopy } from "./log";
 import { getLibraryDir, getSettings, isSyncedFolder, updateSettings } from "./settings";
@@ -71,6 +75,12 @@ export interface ClipKeepHost {
 
 let host: ClipKeepHost;
 let recording = false;
+/** From the moment a recording is asked for until it runs, or is called off. */
+let starting = false;
+/** The recorder is still writing or handing over what it recorded. */
+let saving = false;
+let publishing = 0;
+let hotkeysPaused = false;
 let popup: BrowserWindow | null = null;
 let popupData: PopupData | null = null;
 let library: BrowserWindow | null = null;
@@ -183,6 +193,9 @@ async function pickArea(mode: CaptureMode): Promise<PickedArea | null> {
 	let overlays: Array<{ win: BrowserWindow; grab: DisplayGrab; id: number }> = [];
 	// Claim the slot before the first await, so a second hotkey press can't open a second set.
 	finishPicking = () => undefined;
+	// Started from the browser, Windows may leave the keyboard with the browser until a click.
+	// Escape has to work regardless.
+	const escapeWorks = globalShortcut.register("Escape", () => finishPicking?.(null, null));
 	try {
 		const grabs = await grabDisplays(screen.getAllDisplays());
 		return await new Promise<PickedArea | null>((resolve) => {
@@ -211,6 +224,7 @@ async function pickArea(mode: CaptureMode): Promise<PickedArea | null> {
 		});
 	} finally {
 		finishPicking = null;
+		if (escapeWorks) globalShortcut.unregister("Escape");
 		for (const { win, id } of overlays) {
 			overlayInits.delete(id);
 			if (!win.isDestroyed()) win.destroy();
@@ -236,10 +250,12 @@ function cropToArea(grab: DisplayGrab, rect: Rect | null): NativeImage {
 }
 
 async function saveScreenshot(image: NativeImage): Promise<void> {
-	const dir = getLibraryDir();
-	await fs.mkdir(dir, { recursive: true });
-	const filePath = await uniquePath(dir, captureBaseName("Screenshot", new Date()), ".png");
-	await fs.writeFile(filePath, image.toPNG());
+	const filePath = await saveNew(
+		getLibraryDir(),
+		captureBaseName("Screenshot", new Date()),
+		".png",
+		image.toPNG(),
+	);
 	const { width, height } = image.getSize();
 	log("INFO", "capture", `Screenshot saved, ${width}x${height}`);
 
@@ -303,21 +319,48 @@ async function startRecording(kind: "area" | "screen"): Promise<ActionResult> {
 		return { success: true };
 	}
 	if (finishPicking) return { success: false, error: "Already choosing an area" };
-	if (!(await ensureScreenPermission())) {
-		return { success: false, error: "Screen recording permission is needed" };
-	}
-	if (kind === "screen") {
-		const display = screen.getDisplayNearestPoint(screen.getCursorScreenPoint());
-		await beginRecording((await grabDisplays([display]))[0], null);
+	if (isStarting()) {
+		// Asking again during the countdown calls it off. Changing the screen now would record
+		// the new choice under the old countdown.
+		host.peekRecorder()?.webContents.send("clipkeep:cancel-countdown");
 		return { success: true };
 	}
-	const picked = await withoutOwnWindows(() => pickArea("record"));
-	if (!picked) return { success: false };
-	await beginRecording(picked.grab, picked.rect);
-	return { success: true };
+	starting = true;
+	let asked = false;
+	try {
+		if (!(await ensureScreenPermission())) {
+			return { success: false, error: "Screen recording permission is needed" };
+		}
+		if (kind === "screen") {
+			const display = screen.getDisplayNearestPoint(screen.getCursorScreenPoint());
+			await beginRecording((await grabDisplays([display]))[0], null);
+		} else {
+			const picked = await withoutOwnWindows(() => pickArea("record"));
+			if (!picked) return { success: false };
+			await beginRecording(picked.grab, picked.rect);
+		}
+		// From here the recorder says when it has started or stopped trying.
+		asked = true;
+		return { success: true };
+	} finally {
+		if (!asked) starting = false;
+	}
 }
 
-function stopRecording() {
+const recorderWorks = () => {
+	const recorder = host.peekRecorder();
+	return alive(recorder) && !recorder.webContents.isCrashed();
+};
+const isStarting = () => starting && recorderWorks();
+const isSaving = () => publishing > 0 || (saving && recorderWorks());
+
+/** What the extension shows: whether its buttons would start or stop something. */
+export function captureState(): "idle" | "starting" | "recording" {
+	if (recording) return "recording";
+	return isStarting() || finishPicking ? "starting" : "idle";
+}
+
+export function stopRecording() {
 	host.peekRecorder()?.webContents.send("stop-recording-from-tray");
 }
 
@@ -337,8 +380,14 @@ export function onRecordingStateChanged(isRecording: boolean) {
 async function finishRecording(): Promise<ActionResult> {
 	const stored = host.getStoredRecording();
 	if (!stored) return { success: false, error: "There is no recording to save" };
-	const finalPath = await publishRecording(stored.path, stored.createdAt, stored.native);
-	await host.adoptRecording(finalPath);
+	let finalPath: string;
+	publishing++;
+	try {
+		finalPath = await publishRecording(stored.path, stored.createdAt, stored.native);
+		await host.adoptRecording(finalPath);
+	} finally {
+		publishing--;
+	}
 	const { size } = await fs.stat(finalPath);
 	log(
 		"INFO",
@@ -391,8 +440,15 @@ export function openLibrary() {
 		return;
 	}
 	library = createLibraryWindow();
+	const resumeHotkeys = () => {
+		if (!hotkeysPaused) return;
+		hotkeysPaused = false;
+		registerHotkeys();
+	};
+	library.webContents.on("render-process-gone", resumeHotkeys);
 	library.on("closed", () => {
 		library = null;
+		resumeHotkeys();
 	});
 }
 
@@ -439,11 +495,58 @@ export function runCapture(action: HotkeyAction) {
 		});
 }
 
+/** Long enough for the browser to take the extension's own little window off the screen. */
+const BROWSER_WINDOW_CLOSES_MS = 400;
+let browserCapture: NodeJS.Timeout | null = null;
+
+function handleBrowserAction(action: BrowserAction): BrowserReply {
+	const state = browserCapture ? "starting" : captureState();
+	if (action === "status") return { success: true, state };
+	if (action === "stop") {
+		if (browserCapture) clearTimeout(browserCapture);
+		browserCapture = null;
+		if (recording) stopRecording();
+		else {
+			finishPicking?.(null, null);
+			if (isStarting()) host.peekRecorder()?.webContents.send("clipkeep:cancel-countdown");
+		}
+		return { success: true, state };
+	}
+	if (state !== "idle") {
+		const error =
+			state === "recording" ? "ClipKeep is already recording." : "ClipKeep is already starting.";
+		return { success: false, state, error };
+	}
+	log("INFO", "browser", `The extension asked for ${action}`);
+	browserCapture = setTimeout(() => {
+		browserCapture = null;
+		runCapture(action);
+	}, BROWSER_WINDOW_CLOSES_MS);
+	return { success: true, state: "starting" };
+}
+
+/** Starts listening once the recorder is up, so a request that opened the app finds it ready. */
+export async function listenToBrowsers() {
+	try {
+		const recorder = host.peekRecorder();
+		if (alive(recorder) && recorder.webContents.isLoading()) {
+			await new Promise<void>((resolve) => {
+				recorder.webContents.once("did-stop-loading", () => resolve());
+			});
+			await wait(300);
+		}
+		await startBrowserBridge(handleBrowserAction);
+	} catch (error) {
+		log("WARN", "browser", "The browser extension can't start captures:", error);
+	}
+}
+
 const registered = new Set<string>();
 
 function registerHotkeys() {
 	for (const accelerator of registered) globalShortcut.unregister(accelerator);
 	registered.clear();
+	if (hotkeysPaused) return;
 	failedHotkeys = [];
 	const { hotkeys } = getSettings();
 	for (const action of HOTKEY_ACTIONS) {
@@ -478,14 +581,79 @@ function settingsPayload(): SettingsPayload {
 
 async function applySettings(patch: Partial<ClipKeepSettings>): Promise<SettingsPayload> {
 	await updateSettings(patch);
-	if (patch.hotkeys) registerHotkeys();
+	if (patch.hotkeys) {
+		hotkeysPaused = false;
+		registerHotkeys();
+	}
 	if (patch.openAtLogin !== undefined && app.isPackaged) {
 		app.setLoginItemSettings({ openAtLogin: getSettings().openAtLogin });
 	}
 	return settingsPayload();
 }
 
+// ---------------------------------------------------------------- quitting
+
+/** Quitting halfway through a recording would lose it, so finish it first. */
+function guardQuit() {
+	const isBusy = () => recording || isSaving();
+	let asking = false;
+	let gaveUp = false;
+	const finishThenQuit = async () => {
+		if (recording) {
+			const { response } = await dialog.showMessageBox({
+				type: "question",
+				message: "Stop the recording and quit?",
+				detail: "The recording is saved to your library first.",
+				buttons: ["Keep recording", "Stop, save and quit"],
+				defaultId: 1,
+				cancelId: 0,
+			});
+			if (response === 0) return;
+			stopRecording();
+		}
+		// What isn't saved by then is picked up at the next start.
+		const deadline = Date.now() + 120_000;
+		while (isBusy() && Date.now() < deadline) await wait(100);
+		gaveUp = isBusy();
+		app.quit();
+	};
+	app.on("before-quit", (event) => {
+		if (gaveUp || !isBusy()) return;
+		event.preventDefault();
+		if (asking) return;
+		asking = true;
+		void finishThenQuit().finally(() => {
+			asking = false;
+		});
+	});
+}
+
+/** Save recordings an earlier run couldn't finish, and show the newest so it isn't a surprise. */
+async function recoverEarlierRecordings() {
+	publishing++;
+	const recovered = await recoverRecordings().finally(() => publishing--);
+	const newest = recovered.at(-1);
+	if (!newest) return;
+	notifyLibrary();
+	if (recording || isStarting() || finishPicking) return;
+	showPopup({
+		path: newest,
+		name: path.parse(newest).name,
+		kind: "recording",
+		thumbnail: null,
+		copied: false,
+		hasWebcam: false,
+	});
+}
+
 // ---------------------------------------------------------------- wiring
+
+function copyPng(png: Buffer): boolean {
+	const image = nativeImage.createFromBuffer(png);
+	if (image.isEmpty()) return false;
+	clipboard.writeImage(image);
+	return true;
+}
 
 /** Only files in the library can be opened, copied, renamed or binned from a window. */
 function handleFile(channel: string, work: (filePath: string) => Promise<ActionResult>) {
@@ -516,7 +684,10 @@ export function registerClipKeep(clipKeepHost: ClipKeepHost) {
 			return await finishRecording();
 		} catch (error) {
 			console.error("[clipkeep] saving the recording failed:", error);
-			return { success: false, error: message(error) };
+			return {
+				success: false,
+				error: `The recording couldn't be saved to your library. It is safe, and ClipKeep tries again the next time it starts. (${message(error)})`,
+			};
 		}
 	});
 	ipcMain.handle("clipkeep:capture-area", async (_event, mode: CaptureMode) => {
@@ -527,6 +698,11 @@ export function registerClipKeep(clipKeepHost: ClipKeepHost) {
 		}
 	});
 	ipcMain.handle("clipkeep:countdown", () => getSettings().countdownSeconds);
+	ipcMain.on("clipkeep:recorder-state", (event, state: RecorderState) => {
+		if (event.sender !== host.peekRecorder()?.webContents) return;
+		starting = state.starting === true;
+		saving = state.saving === true;
+	});
 
 	ipcMain.handle("clipkeep:overlay-init", (event) => overlayInits.get(event.sender.id) ?? null);
 	ipcMain.on("clipkeep:overlay-done", (event, rect: Rect | null) => {
@@ -601,34 +777,41 @@ export function registerClipKeep(clipKeepHost: ClipKeepHost) {
 	});
 	ipcMain.handle(
 		"clipkeep:save-image",
-		async (event, filePath: unknown, png: ArrayBuffer, asCopy: boolean): Promise<ActionResult> => {
+		async (_event, filePath: unknown, png: ArrayBuffer, asCopy: boolean): Promise<ActionResult> => {
 			if (!isLibraryFile(filePath) || !isImageFile(filePath)) {
 				return { success: false, error: "Not a ClipKeep file" };
 			}
 			try {
 				const parsed = path.parse(filePath);
-				const target =
-					asCopy || parsed.ext.toLowerCase() !== ".png"
-						? await uniquePath(parsed.dir, `${parsed.name} edited`, ".png")
-						: filePath;
-				await fs.writeFile(target, Buffer.from(png));
-				const entry = annotators.get(event.sender.id);
-				if (entry) entry.dirty = false;
+				const data = Buffer.from(png);
+				let target = filePath;
+				if (asCopy || parsed.ext.toLowerCase() !== ".png") {
+					target = await saveNew(parsed.dir, `${parsed.name} edited`, ".png", data);
+				} else {
+					await writeWhole(filePath, data);
+				}
 				notifyLibrary();
-				return { success: true, path: target };
+				// Until now the clipboard held the unedited picture, without its blurs.
+				const copied = getSettings().copyToClipboard && copyPng(data);
+				return { success: true, path: target, copied };
 			} catch (error) {
 				return { success: false, error: message(error) };
 			}
 		},
 	);
 	ipcMain.handle("clipkeep:copy-image", (_event, png: ArrayBuffer): ActionResult => {
-		const image = nativeImage.createFromBuffer(Buffer.from(png));
-		if (image.isEmpty()) return { success: false, error: "The image couldn't be copied" };
-		clipboard.writeImage(image);
-		return { success: true };
+		return copyPng(Buffer.from(png))
+			? { success: true }
+			: { success: false, error: "The image couldn't be copied" };
 	});
 
 	ipcMain.handle("clipkeep:get-settings", () => settingsPayload());
+	ipcMain.on("clipkeep:pause-hotkeys", (event, paused: boolean) => {
+		if (!alive(library) || event.sender !== library.webContents) return;
+		if (hotkeysPaused === (paused === true)) return;
+		hotkeysPaused = paused === true;
+		registerHotkeys();
+	});
 	ipcMain.handle("clipkeep:update-settings", (_event, patch: Partial<ClipKeepSettings>) => {
 		// The folder is only ever changed through the system folder picker below.
 		const { libraryDir: _ignored, ...safe } = patch ?? {};
@@ -661,4 +844,6 @@ export function registerClipKeep(clipKeepHost: ClipKeepHost) {
 	});
 
 	registerHotkeys();
+	guardQuit();
+	void recoverEarlierRecordings();
 }

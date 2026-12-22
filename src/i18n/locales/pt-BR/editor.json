@@ -1,9 +1,6 @@
 {
 	"newRecording": {
-		"title": "Voltar ao Gravador",
-		"description": "Sua sessão atual foi salva.",
-		"cancel": "Cancelar",
-		"confirm": "Confirmar"
+		"title": "Voltar ao Gravador"
 	},
 	"loadingVideo": "Carregando vídeo...",
 	"errors": {

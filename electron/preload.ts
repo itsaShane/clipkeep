@@ -293,6 +293,8 @@ const clipkeep: ClipKeepApi = {
 	captureArea: (mode) => ipcRenderer.invoke("clipkeep:capture-area", mode),
 	onStartRecording: (callback) =>
 		subscribe<StartRecordingCommand>("clipkeep:start-recording", callback),
+	onCancelCountdown: (callback) => subscribe<void>("clipkeep:cancel-countdown", callback),
+	setRecorderState: (state) => ipcRenderer.send("clipkeep:recorder-state", state),
 	getCountdownSeconds: () => ipcRenderer.invoke("clipkeep:countdown"),
 	overlayInit: () => ipcRenderer.invoke("clipkeep:overlay-init"),
 	overlayDone: (rect) => ipcRenderer.send("clipkeep:overlay-done", rect),
@@ -315,6 +317,7 @@ const clipkeep: ClipKeepApi = {
 	setAnnotateDirty: (dirty) => ipcRenderer.send("clipkeep:annotate-dirty", dirty),
 	getSettings: () => ipcRenderer.invoke("clipkeep:get-settings"),
 	updateSettings: (patch) => ipcRenderer.invoke("clipkeep:update-settings", patch),
+	pauseHotkeys: (paused) => ipcRenderer.send("clipkeep:pause-hotkeys", paused),
 	chooseLibraryDir: () => ipcRenderer.invoke("clipkeep:choose-library-dir"),
 	openLibraryDir: () => ipcRenderer.invoke("clipkeep:open-library-dir"),
 	openLog: () => ipcRenderer.invoke("clipkeep:open-log"),

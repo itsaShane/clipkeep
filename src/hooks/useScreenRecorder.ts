@@ -49,7 +49,9 @@ const extensionFor = (mimeType: string) =>
 async function finishAndQuickSave() {
 	const result = await window.clipkeep.recordingSaved();
 	if (!result.success) {
-		toast.error(result.error ?? "The recording could not be saved to your library");
+		toast.error(result.error ?? "The recording could not be saved to your library", {
+			duration: 15_000,
+		});
 	}
 }
 const WEBCAM_FILE_SUFFIX = "-webcam";
@@ -133,6 +135,26 @@ export function useScreenRecorder(): UseScreenRecorderReturn {
 	const countdownRunId = useRef(0);
 	const captureRegion = useRef<StartRecordingCommand | null>(null);
 	const [countdownActive, setCountdownActive] = useState(false);
+	/** The attempt to start a recording that is under way, from the first click until it runs. */
+	const startingRun = useRef<number | null>(null);
+	const savesUnderWay = useRef(0);
+	const reportState = useCallback(() => {
+		window.clipkeep?.setRecorderState({
+			starting: startingRun.current !== null,
+			saving: savesUnderWay.current > 0,
+		});
+	}, []);
+	const setStartingRun = (runId: number | null) => {
+		startingRun.current = runId;
+		reportState();
+	};
+	const countSave = useCallback(
+		(change: 1 | -1) => {
+			savesUnderWay.current += change;
+			reportState();
+		},
+		[reportState],
+	);
 	const webcamReady = useRef(false);
 	const webcamAcquireId = useRef(0);
 	const canPauseRecording =
@@ -336,6 +358,7 @@ export function useScreenRecorder(): UseScreenRecorderReturn {
 				return;
 			}
 			finalizingRecordingId.current = activeRecordingId;
+			countSave(1);
 
 			if (screenRecorder.current === activeScreenRecorder) {
 				screenRecorder.current = null;
@@ -442,10 +465,11 @@ export function useScreenRecorder(): UseScreenRecorderReturn {
 					if (discardRecordingId.current === activeRecordingId) {
 						discardRecordingId.current = null;
 					}
+					countSave(-1);
 				}
 			})();
 		},
-		[cursorCaptureMode, teardownMedia],
+		[cursorCaptureMode, teardownMedia, countSave],
 	);
 
 	const finalizeNativeWindowsRecording = useCallback(
@@ -456,6 +480,7 @@ export function useScreenRecorder(): UseScreenRecorderReturn {
 			}
 
 			activeNativeRecording.finalizing = true;
+			countSave(1);
 			const activeWebcamRecorder = activeNativeRecording.webcamRecorder;
 			const duration = Math.max(0, getRecordingDurationMs());
 			if (
@@ -543,9 +568,10 @@ export function useScreenRecorder(): UseScreenRecorderReturn {
 				if (discardRecordingId.current === activeNativeRecording.recordingId) {
 					discardRecordingId.current = null;
 				}
+				countSave(-1);
 			}
 		},
-		[cursorCaptureMode, getRecordingDurationMs],
+		[cursorCaptureMode, getRecordingDurationMs, countSave],
 	);
 
 	const finalizeNativeMacRecording = useCallback(
@@ -556,6 +582,7 @@ export function useScreenRecorder(): UseScreenRecorderReturn {
 			}
 
 			activeNativeRecording.finalizing = true;
+			countSave(1);
 			const duration = Math.max(0, getRecordingDurationMs());
 			const activeWebcamRecorder = webcamRecorder.current;
 			if (activeWebcamRecorder && webcamRecorder.current === activeWebcamRecorder) {
@@ -643,9 +670,10 @@ export function useScreenRecorder(): UseScreenRecorderReturn {
 				if (discardRecordingId.current === activeNativeRecording.recordingId) {
 					discardRecordingId.current = null;
 				}
+				countSave(-1);
 			}
 		},
-		[cursorCaptureMode, getRecordingDurationMs],
+		[cursorCaptureMode, getRecordingDurationMs, countSave],
 	);
 
 	const stopRecording = useRef(() => {
@@ -774,6 +802,8 @@ export function useScreenRecorder(): UseScreenRecorderReturn {
 	const cancelCountdown = () => {
 		const activeRunId = countdownRunId.current;
 		countdownRunId.current += 1;
+		// Past the countdown, the attempt still has to let go of the screen before the next one.
+		if (countdownActive) setStartingRun(null);
 		setCountdownActive(false);
 		void safeHideCountdownOverlay(activeRunId);
 	};
@@ -1067,13 +1097,21 @@ export function useScreenRecorder(): UseScreenRecorderReturn {
 	};
 
 	const startRecordCountdown = async () => {
-		if (countdownActive || recording) {
+		if (startingRun.current !== null || recording) {
+			reportState();
 			return;
 		}
-
 		const runId = countdownRunId.current + 1;
 		countdownRunId.current = runId;
+		setStartingRun(runId);
+		try {
+			await countDownAndRecord(runId);
+		} finally {
+			if (startingRun.current === runId) setStartingRun(null);
+		}
+	};
 
+	const countDownAndRecord = async (runId: number) => {
 		let selectedSource: ProcessedDesktopSource | null = null;
 		try {
 			selectedSource = await window.electronAPI.getSelectedSource();
@@ -1422,7 +1460,11 @@ export function useScreenRecorder(): UseScreenRecorderReturn {
 			setRecording(true);
 			setPaused(false);
 			setElapsedSeconds(0);
-			window.electronAPI?.setRecordingState(true, recordingId.current, cursorCaptureMode);
+			const announced = window.electronAPI?.setRecordingState(
+				true,
+				recordingId.current,
+				cursorCaptureMode,
+			);
 
 			const activeScreenRecorder = screenRecorder.current;
 			const activeWebcamRecorder = webcamRecorder.current;
@@ -1443,6 +1485,7 @@ export function useScreenRecorder(): UseScreenRecorderReturn {
 					{ once: true },
 				);
 			}
+			await announced;
 		} catch (error) {
 			console.error("Failed to start recording:", error);
 			const errorMsg = error instanceof Error ? error.message : "Failed to start recording";
@@ -1599,7 +1642,10 @@ export function useScreenRecorder(): UseScreenRecorderReturn {
 
 	const startFromCommand = useRef<(command: StartRecordingCommand) => void>(() => undefined);
 	startFromCommand.current = (command) => {
-		if (recording || countdownActive) return;
+		if (recording || startingRun.current !== null) {
+			reportState();
+			return;
+		}
 		captureRegion.current = command;
 		void startRecordCountdown();
 	};
@@ -1608,6 +1654,12 @@ export function useScreenRecorder(): UseScreenRecorderReturn {
 		[],
 	);
 
+	const cancelFromCommand = useRef(cancelCountdown);
+	cancelFromCommand.current = () => {
+		if (startingRun.current !== null && !recording) cancelCountdown();
+	};
+	useEffect(() => window.clipkeep?.onCancelCountdown(() => cancelFromCommand.current()), []);
+
 	/** Go back to recording the whole of whatever the source picker says. */
 	const clearCaptureArea = useCallback(() => {
 		captureRegion.current = null;
@@ -1615,7 +1667,16 @@ export function useScreenRecorder(): UseScreenRecorderReturn {
 
 	const restartRecording = async () => {
 		if (restarting.current) return;
+		const runId = countdownRunId.current;
+		setStartingRun(runId);
+		try {
+			await discardAndRecordAgain();
+		} finally {
+			if (startingRun.current === runId) setStartingRun(null);
+		}
+	};
 
+	const discardAndRecordAgain = async () => {
 		if (nativeWindowsRecording.current) {
 			const activeRecordingId = recordingId.current;
 			restarting.current = true;

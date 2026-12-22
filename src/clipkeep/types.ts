@@ -35,6 +35,12 @@ export interface OverlayInit {
 	height: number;
 }
 
+/** What the recorder bar is busy with, so that nothing starts or quits in the middle of it. */
+export interface RecorderState {
+	starting: boolean;
+	saving: boolean;
+}
+
 export interface StartRecordingCommand {
 	/** Area in display-independent pixels, relative to the display being recorded. */
 	region: Rect | null;
@@ -48,12 +54,20 @@ export interface SettingsPayload {
 	failedHotkeys: string[];
 }
 
-export type ActionResult = { success: boolean; error?: string; path?: string };
+export type ActionResult = {
+	success: boolean;
+	error?: string;
+	path?: string;
+	/** The result is also on the clipboard. */
+	copied?: boolean;
+};
 
 export interface ClipKeepApi {
 	recordingSaved: () => Promise<ActionResult>;
 	captureArea: (mode: CaptureMode) => Promise<ActionResult>;
 	onStartRecording: (callback: (command: StartRecordingCommand) => void) => () => void;
+	onCancelCountdown: (callback: () => void) => () => void;
+	setRecorderState: (state: RecorderState) => void;
 	getCountdownSeconds: () => Promise<number>;
 	overlayInit: () => Promise<OverlayInit | null>;
 	overlayDone: (rect: Rect | null) => void;
@@ -76,6 +90,8 @@ export interface ClipKeepApi {
 	setAnnotateDirty: (dirty: boolean) => void;
 	getSettings: () => Promise<SettingsPayload>;
 	updateSettings: (patch: Partial<ClipKeepSettings>) => Promise<SettingsPayload>;
+	/** Hotkeys do nothing while a new one is being chosen. */
+	pauseHotkeys: (paused: boolean) => void;
 	chooseLibraryDir: () => Promise<SettingsPayload>;
 	openLibraryDir: () => Promise<void>;
 	openLog: () => Promise<ActionResult>;

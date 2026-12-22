@@ -15,7 +15,13 @@ import {
 	Tray,
 } from "electron";
 import { ShortcutBinding } from "../src/lib/shortcuts";
-import { onRecordingStateChanged, openLibrary, registerClipKeep, runCapture } from "./clipkeep";
+import {
+	listenToBrowsers,
+	onRecordingStateChanged,
+	openLibrary,
+	registerClipKeep,
+	runCapture,
+} from "./clipkeep";
 import { openLog, startLogSession } from "./clipkeep/log";
 import {
 	loadAndRegisterGlobalShortcut,
@@ -166,21 +172,25 @@ function isEditorWindow(window: BrowserWindow) {
 function sendEditorMenuAction(
 	channel: "menu-load-project" | "menu-save-project" | "menu-save-project-as" | "menu-new-project",
 ) {
-	let targetWindow = BrowserWindow.getFocusedWindow() ?? editorWindow;
+	const focused = BrowserWindow.getFocusedWindow();
+	const isSaving = channel === "menu-save-project" || channel === "menu-save-project-as";
+	// Saving is about the window in front. From any other window there is no project to save.
+	if (isSaving && focused && !isEditorWindow(focused)) return;
 
-	if (!targetWindow || targetWindow.isDestroyed() || !isEditorWindow(targetWindow)) {
-		createEditorWindowWrapper();
-		targetWindow = editorWindow;
-		if (!targetWindow || targetWindow.isDestroyed()) return;
-
-		targetWindow.webContents.once("did-finish-load", () => {
-			if (!targetWindow || targetWindow.isDestroyed()) return;
-			targetWindow.webContents.send(channel);
-		});
+	if (editorWindow && !editorWindow.isDestroyed()) {
+		// The open editor asks about unsaved edits itself before it loads something else.
+		if (editorWindow.isMinimized()) editorWindow.restore();
+		editorWindow.focus();
+		editorWindow.webContents.send(channel);
 		return;
 	}
+	if (isSaving) return;
 
-	targetWindow.webContents.send(channel);
+	createEditorWindowWrapper();
+	const created = editorWindow;
+	created?.webContents.once("did-finish-load", () => {
+		if (!created.isDestroyed()) created.webContents.send(channel);
+	});
 }
 
 function setupApplicationMenu() {
@@ -273,19 +283,24 @@ function setupApplicationMenu() {
 		{
 			label: mainT("common", "actions.view") || "View",
 			submenu: [
-				{
-					role: "reload",
-					label: mainT("common", "actions.reload") || "Reload",
-				},
-				{
-					role: "forceReload",
-					label: mainT("common", "actions.forceReload") || "Force Reload",
-				},
-				{
-					role: "toggleDevTools",
-					label: mainT("common", "actions.toggleDevTools") || "Toggle Developer Tools",
-				},
-				{ type: "separator" },
+				// Reloading throws away unsaved edits and stops a recording, so it is for developers only.
+				...(app.isPackaged
+					? []
+					: [
+							{
+								role: "reload" as const,
+								label: mainT("common", "actions.reload") || "Reload",
+							},
+							{
+								role: "forceReload" as const,
+								label: mainT("common", "actions.forceReload") || "Force Reload",
+							},
+							{
+								role: "toggleDevTools" as const,
+								label: mainT("common", "actions.toggleDevTools") || "Toggle Developer Tools",
+							},
+							{ type: "separator" as const },
+						]),
 				{
 					role: "resetZoom",
 					label: mainT("common", "actions.actualSize") || "Actual Size",
@@ -431,25 +446,39 @@ function closeEditorNow() {
 	editorHasUnsavedChanges = false;
 }
 
+/** The editor holds one video at a time. False when the person wants to keep what is open. */
+async function mayReplaceEditor(): Promise<boolean> {
+	if (!editorWindow || editorWindow.isDestroyed() || !editorHasUnsavedChanges) return true;
+	const { response } = await dialog.showMessageBox(editorWindow, {
+		type: "question",
+		message: "Open this and lose your unsaved edits?",
+		detail: "Another recording is open in the editor with changes you haven't saved.",
+		buttons: ["Keep editing", "Discard and open"],
+		defaultId: 0,
+		cancelId: 0,
+	});
+	if (response === 0) editorWindow?.focus();
+	return response !== 0;
+}
+
 /** Open a finished recording in the editor, checking first if that would lose work. */
 async function openInEditor(videoPath: string): Promise<boolean> {
-	if (editorWindow && !editorWindow.isDestroyed() && editorHasUnsavedChanges) {
-		const { response } = await dialog.showMessageBox(editorWindow, {
-			type: "question",
-			message: "Open this recording and lose your unsaved edits?",
-			detail: "Another recording is open in the editor with changes you haven't saved.",
-			buttons: ["Keep editing", "Discard and open"],
-			defaultId: 0,
-			cancelId: 0,
-		});
-		if (response === 0) {
-			editorWindow?.focus();
-			return false;
-		}
-	}
+	if (!(await mayReplaceEditor())) return false;
 	await loadRecordingForEditor(videoPath);
 	createEditorWindowWrapper();
 	return true;
+}
+
+/** Close the editor and go back to the recorder bar, once any unsaved edits are dealt with. */
+let showRecorderWhenEditorCloses = false;
+function switchToRecorder() {
+	if (editorWindow && !editorWindow.isDestroyed() && editorHasUnsavedChanges) {
+		showRecorderWhenEditorCloses = true;
+		editorWindow.close();
+		return;
+	}
+	closeEditorNow();
+	showMainWindow();
 }
 
 function createEditorWindowWrapper() {
@@ -460,19 +489,39 @@ function createEditorWindowWrapper() {
 	const win = createEditorWindow();
 	editorWindow = win;
 	editorHasUnsavedChanges = false;
+	isCloseConfirmInFlight = false;
+	showRecorderWhenEditorCloses = false;
 	win.on("closed", () => {
 		if (editorWindow === win) {
 			editorWindow = null;
 			editorHasUnsavedChanges = false;
 			isCloseConfirmInFlight = false;
-			if (restoreHud && hudWindow && !hudWindow.isDestroyed()) hudWindow.showInactive();
+			if (showRecorderWhenEditorCloses) showMainWindow();
+			else if (restoreHud && hudWindow && !hudWindow.isDestroyed()) hudWindow.showInactive();
 		}
+	});
+	// An editor that crashed or hangs can't ask anything, so let it be closed.
+	let canAsk = true;
+	win.on("unresponsive", () => {
+		canAsk = false;
+	});
+	win.on("responsive", () => {
+		canAsk = true;
+	});
+	win.webContents.on("render-process-gone", () => {
+		canAsk = false;
+	});
+	win.webContents.on("did-finish-load", () => {
+		canAsk = true;
+		isCloseConfirmInFlight = false;
 	});
 
 	win.on("close", (event) => {
-		if (isForceClosing || !editorHasUnsavedChanges || isCloseConfirmInFlight) return;
+		if (isForceClosing || !editorHasUnsavedChanges || !canAsk) return;
 
 		event.preventDefault();
+		// Still asking. A second click on the close button is not an answer.
+		if (isCloseConfirmInFlight) return;
 		isCloseConfirmInFlight = true;
 
 		const windowToClose: BrowserWindow = win;
@@ -491,13 +540,17 @@ function createEditorWindowWrapper() {
 				windowToClose.webContents.send("request-save-before-close");
 				ipcMain.once("save-before-close-done", (event, shouldClose: boolean) => {
 					if (event.sender.id !== windowToClose?.webContents.id) return;
-					if (!shouldClose) return;
+					if (!shouldClose) {
+						showRecorderWhenEditorCloses = false;
+						return;
+					}
 					forceCloseEditorWindow(windowToClose);
 				});
 			} else if (choice === "discard") {
 				forceCloseEditorWindow(windowToClose);
+			} else {
+				showRecorderWhenEditorCloses = false;
 			}
-			// "cancel": flag reset, window stays open
 		});
 	});
 }
@@ -656,13 +709,10 @@ app.whenReady().then(async () => {
 	setupApplicationMenu();
 	await ensureRecordingsDir();
 
-	function switchToHudWrapper() {
-		closeEditorNow();
-		showMainWindow();
-	}
-
 	registerIpcHandlers(
-		createEditorWindowWrapper,
+		async () => {
+			if (await mayReplaceEditor()) createEditorWindowWrapper();
+		},
 		createSourceSelectorWindowWrapper,
 		createCountdownOverlayWindowWrapper,
 		activeAppWindow,
@@ -678,7 +728,7 @@ app.whenReady().then(async () => {
 				hudWindow?.hide();
 			}
 		},
-		switchToHudWrapper,
+		switchToRecorder,
 	);
 
 	await loadAndRegisterGlobalShortcut(showMainWindow);
@@ -692,4 +742,5 @@ app.whenReady().then(async () => {
 	});
 
 	createWindow();
+	void listenToBrowsers();
 });

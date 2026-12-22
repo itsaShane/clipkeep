@@ -39,10 +39,7 @@
 	"loadingVideo": "Video yükleniyor...",
 	"loadingEditor": "Editör yükleniyor...",
 	"newRecording": {
-		"title": "Kaydediciye Dön",
-		"description": "Mevcut oturumunuz kaydedildi.",
-		"cancel": "İptal",
-		"confirm": "Onayla"
+		"title": "Kaydediciye Dön"
 	},
 	"autoCaptions": {
 		"button": "Otomatik altyazılar",

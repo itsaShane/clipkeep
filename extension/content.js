@@ -288,15 +288,24 @@
 
 	// ---------------------------------------------------------------- starting up
 
+	// Acting before the saved blurs are read would replace them.
+	const ready = chrome.storage.local.get(KEY).then(
+		(stored) => setRules(stored[KEY]),
+		() => applyRules(),
+	);
+
 	chrome.runtime.onMessage.addListener((message, _sender, reply) => {
-		if (message.type === "pick") startPicking();
-		if (message.type === "state" && window === window.top) {
-			reply({ host: location.host, count: rules.selectors.length, emails: rules.emails });
-		}
-		// Another site embedded in this page follows along, but what it has saved stays as it is.
-		const change = message.host === location.host ? save : setRules;
-		if (message.type === "emails") change({ ...rules, emails: message.on });
-		if (message.type === "clear") change(EMPTY);
+		ready.then(() => {
+			if (message.type === "pick") startPicking();
+			if (message.type === "state" && window === window.top) {
+				reply({ host: location.host, count: rules.selectors.length, emails: rules.emails });
+			}
+			// Another site embedded in this page follows along, but what it has saved stays as it is.
+			const change = message.host === location.host ? save : setRules;
+			if (message.type === "emails") change({ ...rules, emails: message.on });
+			if (message.type === "clear") change(EMPTY);
+		});
+		return message.type === "state" && window === window.top;
 	});
 	// Another tab or frame of the same site changed something.
 	chrome.storage.onChanged.addListener((changes) => {
@@ -310,8 +319,4 @@
 		style.textContent = "html { visibility: hidden !important; }";
 		attachStyle();
 	}
-	chrome.storage.local.get(KEY).then(
-		(stored) => setRules(stored[KEY]),
-		() => applyRules(),
-	);
 })();

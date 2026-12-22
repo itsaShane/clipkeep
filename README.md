@@ -22,11 +22,11 @@ The builds are not signed with a paid Microsoft or Apple certificate, so both sy
 
 Each capture is saved straight away and copied, ready to paste. A small popup offers the editor. Hotkeys, the save folder and what happens after a capture are in Library, Settings.
 
-**Screenshots** open in an annotator: arrows, lines, boxes, circles, pen, highlighter, text, numbered steps, spotlight, crop, blur and solid cover. Save replaces the original, so nothing you hid is left behind.
+**Screenshots** open in an annotator: arrows, lines, boxes, circles, pen, highlighter, text, numbered steps, spotlight, crop, blur and solid cover. Save replaces the original, and the copy on your clipboard, so nothing you hid is left behind.
 
 **Recordings** open in a timeline editor: zooms, trims, speed, text, arrows, boxes, numbered steps, highlights, spotlight, and blur boxes that can follow moving content. Exports to MP4 or GIF. A zoom moves in and out inside its piece on the timeline; drag the green square to aim it and its corners to set how far it zooms. A new blur covers the whole video until you shorten it.
 
-**The browser extension** in `extension/` blurs parts of a web page before you record it. To install it, open `chrome://extensions` (or `edge://extensions`), turn on Developer mode, choose Load unpacked and pick the folder.
+**The browser extension** in `extension/` starts recordings and screenshots in the installed app from the browser's toolbar, and blurs parts of a web page before you record it. The app tells Chrome, Edge and Brave where it is each time it starts, so open it once after installing. To install the extension, open `chrome://extensions` (or `edge://extensions`), turn on Developer mode, choose Load unpacked and pick the folder.
 
 ## If something goes wrong
 
@@ -36,12 +36,14 @@ On Windows it is `%APPDATA%\ClipKeep\logs\clipkeep.log`. Two files of 2 MB at mo
 
 Positions in a logged error can be looked up with the source map files that `npx vite build` puts in `dist/assets` and `dist-electron`. They are not shipped with the app.
 
+A recording that a crash or a full disk cut short is saved to the library the next time ClipKeep starts. Quitting during a recording saves it first.
+
 ## Where things are
 
 - `electron/clipkeep/` is the capture flow: hotkeys, area picker, library, settings.
 - `src/clipkeep/` has the windows for it, with the screenshot annotator in `annotate/`.
 - `src/lib/blurLayer.ts` draws video blur for both the preview and the export.
-- `extension/` is the browser extension.
+- `extension/` is the browser extension. Its capture buttons reach the app through `native-host/`, which the browser starts, and `electron/clipkeep/browser.ts`, which answers. The extension's ID follows from `key` in its manifest, and the app lets in only that ID.
 - The rest is OpenScreen's recorder and video editor.
 
 The raw recording files that the editor works from are in the app's own data folder, under `recordings`.

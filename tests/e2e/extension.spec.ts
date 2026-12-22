@@ -193,7 +193,7 @@ test("clearing one site keeps what another site embedded in it has saved", async
 test("the popup reads well", async () => {
 	const id = new URL((await worker()).url()).host;
 	const page = await context.newPage();
-	await page.setViewportSize({ width: 288, height: 300 });
+	await page.setViewportSize({ width: 328, height: 420 });
 	await page.goto(`chrome-extension://${id}/popup.html`);
 	await expect(page.getByText("Browser pages like this one can't be changed")).toBeVisible();
 	await page.evaluate(() => {
@@ -204,6 +204,6 @@ test("the popup reads well", async () => {
 	});
 	await expect(page.getByRole("button", { name: "Choose what to blur" })).toBeVisible();
 	if (process.env.SHOTS) {
-		await page.screenshot({ path: path.join(process.env.SHOTS, "ext-popup.png") });
+		await page.screenshot({ path: path.join(process.env.SHOTS, "ext-popup-blur.png") });
 	}
 });

@@ -1,9 +1,6 @@
 {
 	"newRecording": {
-		"title": "返回录屏",
-		"description": "当前会话已保存。",
-		"cancel": "取消",
-		"confirm": "确认"
+		"title": "返回录屏"
 	},
 	"loadingVideo": "正在加载视频...",
 	"loadingEditor": "正在加载编辑器...",

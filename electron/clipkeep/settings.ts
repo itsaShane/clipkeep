@@ -1,8 +1,8 @@
-import { readFileSync } from "node:fs";
-import fs from "node:fs/promises";
+import fs from "node:fs";
 import path from "node:path";
 import { app } from "electron";
 import { type ClipKeepSettings, normalizeSettings } from "../../src/clipkeep/settings";
+import { log } from "./log";
 
 let cached: ClipKeepSettings | null = null;
 
@@ -32,9 +32,17 @@ export function getSettings(): ClipKeepSettings {
 	if (!cached) {
 		let raw: unknown = null;
 		try {
-			raw = JSON.parse(readFileSync(settingsFile(), "utf-8"));
-		} catch {
-			// First run, or an unreadable file: start from defaults.
+			raw = JSON.parse(fs.readFileSync(settingsFile(), "utf-8"));
+		} catch (error) {
+			// There is no file on the first run. Anything else means the settings were lost.
+			if ((error as NodeJS.ErrnoException).code !== "ENOENT") {
+				log("WARN", "app", "The settings could not be read, so the defaults are back:", error);
+				try {
+					fs.copyFileSync(settingsFile(), `${settingsFile()}.damaged`);
+				} catch {
+					// Only a copy to look at later.
+				}
+			}
 		}
 		cached = normalizeSettings(raw, defaultLibraryDir());
 	}
@@ -43,8 +51,9 @@ export function getSettings(): ClipKeepSettings {
 
 export async function updateSettings(patch: Partial<ClipKeepSettings>): Promise<ClipKeepSettings> {
 	cached = normalizeSettings({ ...getSettings(), ...patch }, defaultLibraryDir());
-	await fs.mkdir(path.dirname(settingsFile()), { recursive: true });
-	await fs.writeFile(settingsFile(), JSON.stringify(cached, null, 2), "utf-8");
+	fs.mkdirSync(path.dirname(settingsFile()), { recursive: true });
+	fs.writeFileSync(`${settingsFile()}.new`, JSON.stringify(cached, null, 2), "utf-8");
+	fs.renameSync(`${settingsFile()}.new`, settingsFile());
 	return cached;
 }
 

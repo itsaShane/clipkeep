@@ -173,7 +173,7 @@ test("saves an area screenshot, then hides part of it for good", async () => {
 	await annotator.mouse.click(...at(80, 250));
 	await annotator.keyboard.type("Look here");
 	await annotator.getByTestId("annotate-save").click();
-	await expect(annotator.getByText("Saved", { exact: true })).toBeVisible();
+	await expect(annotator.getByText("Saved and copied, ready to paste")).toBeVisible();
 
 	expect(filesIn(".png")).toHaveLength(1);
 	expect(near(pixel(file, 60, 50), [17, 19, 24])).toBe(true);

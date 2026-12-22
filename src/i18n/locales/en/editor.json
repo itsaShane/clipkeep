@@ -1,9 +1,6 @@
 {
 	"newRecording": {
-		"title": "Return to Recorder",
-		"description": "Your current session has been saved.",
-		"cancel": "Cancel",
-		"confirm": "Confirm"
+		"title": "Return to Recorder"
 	},
 	"loadingVideo": "Loading video...",
 	"loadingEditor": "Loading editor...",

@@ -1,6 +1,42 @@
 const $ = (id) => document.getElementById(id);
 
-async function start() {
+/** Recording and screenshots are done by the installed app. This only asks it to begin. */
+async function startCaptures() {
+	const buttons = document.querySelectorAll("[data-action]");
+	const ask = (action) => chrome.runtime.sendMessage({ type: "app", action });
+	const say = (text) => {
+		$("message").textContent = text;
+		$("message").hidden = !text;
+	};
+	const show = (state) => {
+		const running = state === "recording" || state === "starting";
+		$("captures").hidden = running;
+		$("stop").hidden = !running;
+		$("stop").textContent = state === "starting" ? "Cancel" : "Stop recording";
+	};
+	const press = async ({ currentTarget }) => {
+		for (const button of buttons) button.disabled = true;
+		say("");
+		// Opening the app takes a few seconds the first time.
+		const slow = setTimeout(() => say("Opening ClipKeep…"), 700);
+		const reply = await ask(currentTarget.dataset.action);
+		clearTimeout(slow);
+		if (reply.success) {
+			// Closes straight away, so that it isn't in the picture.
+			window.close();
+			return;
+		}
+		for (const button of buttons) button.disabled = false;
+		say(reply.error);
+		if (reply.state) show(reply.state);
+	};
+	for (const button of buttons) button.onclick = press;
+	const { success, state, error } = await ask("status");
+	if (success) show(state);
+	else say(error);
+}
+
+async function startBlur() {
 	const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
 	const send = (message) => chrome.tabs.sendMessage(tab.id, message);
 	let state;
@@ -45,4 +81,5 @@ async function start() {
 	};
 }
 
-start();
+startCaptures();
+startBlur();

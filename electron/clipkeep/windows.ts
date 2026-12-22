@@ -47,6 +47,8 @@ export function createAreaOverlay(display: Display): BrowserWindow {
 		win.setVisibleOnAllWorkspaces(true, { visibleOnFullScreen: true });
 	}
 	win.setBounds(display.bounds);
+	// Choosing an area for a screenshot must not show up in a recording that is running.
+	win.setContentProtection(true);
 	load(win, "area-overlay");
 	return win;
 }

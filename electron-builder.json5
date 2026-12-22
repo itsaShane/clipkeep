@@ -44,6 +44,11 @@
     {
       "from": "caption-assets",
       "to": "caption-assets"
+    },
+    // What the browser extension starts to reach the app. See electron/clipkeep/browser.ts.
+    {
+      "from": "native-host",
+      "to": "native-host"
     }
   ],
 
@@ -103,6 +108,7 @@
     "allowToChangeInstallationDirectory": true,
     // Installs just for this person, so it needs no administrator password.
     "perMachine": false,
+    "include": "scripts/installer.nsh",
     "artifactName": "${productName}-Windows-Setup-${version}.${ext}"
   }
 }

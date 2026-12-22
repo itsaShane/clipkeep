@@ -1,9 +1,6 @@
 {
 	"newRecording": {
-		"title": "العودة إلى المسجل",
-		"description": "تم حفظ جلستك الحالية.",
-		"cancel": "إلغاء",
-		"confirm": "تأكيد"
+		"title": "العودة إلى المسجل"
 	},
 	"loadingVideo": "جاري تحميل الفيديو...",
 	"loadingEditor": "جارٍ تحميل المحرر...",

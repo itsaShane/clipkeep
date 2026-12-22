@@ -3,7 +3,8 @@ import type { Rect } from "./types";
 /**
  * Work out which pixels of a captured frame belong to the chosen area. The area is in
  * display-independent pixels; the frame may be larger (HiDPI) or smaller (capped at 4K).
- * Edges are snapped to even numbers because H.264 needs even dimensions.
+ * Edges are snapped inwards to even numbers: H.264 needs even dimensions, and nothing outside
+ * the area may show.
  */
 export function regionToFrameRect(
 	region: Rect,
@@ -12,15 +13,14 @@ export function regionToFrameRect(
 ): Rect {
 	const scaleX = frame.width / display.width;
 	const scaleY = frame.height / display.height;
-	const even = (value: number) => Math.floor(value / 2) * 2;
-	const x = Math.max(0, even(region.x * scaleX));
-	const y = Math.max(0, even(region.y * scaleY));
-	return {
-		x,
-		y,
-		width: Math.max(2, Math.min(even(frame.width) - x, even(region.width * scaleX))),
-		height: Math.max(2, Math.min(even(frame.height) - y, even(region.height * scaleY))),
-	};
+	// The small allowance keeps rounding in the multiplication from costing two pixels.
+	const down = (value: number) => Math.floor(value / 2 + 1e-6) * 2;
+	const up = (value: number) => Math.ceil(value / 2 - 1e-6) * 2;
+	const x = Math.max(0, up(region.x * scaleX));
+	const y = Math.max(0, up(region.y * scaleY));
+	const right = Math.min(down(frame.width), down((region.x + region.width) * scaleX));
+	const bottom = Math.min(down(frame.height), down((region.y + region.height) * scaleY));
+	return { x, y, width: Math.max(2, right - x), height: Math.max(2, bottom - y) };
 }
 
 interface TrackProcessor {

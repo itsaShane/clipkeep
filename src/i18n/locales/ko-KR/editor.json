@@ -1,9 +1,6 @@
 {
 	"newRecording": {
-		"title": "녹화로 돌아가기",
-		"description": "현재 세션이 저장되었습니다.",
-		"cancel": "취소",
-		"confirm": "확인"
+		"title": "녹화로 돌아가기"
 	},
 	"loadingVideo": "비디오 로드 중...",
 	"loadingEditor": "편집기 로드 중...",

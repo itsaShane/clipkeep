@@ -112,6 +112,19 @@ describe("area recording", () => {
 		expect(Math.abs(rect.width - 602)).toBeLessThanOrEqual(2);
 	});
 
+	it("never takes in anything outside the chosen area", () => {
+		const region = { x: 100.4, y: 50.3, width: 301.3, height: 201.5 };
+		const rect = regionToFrameRect(
+			region,
+			{ width: 1000, height: 500 },
+			{ width: 1250, height: 625 },
+		);
+		expect(rect.x).toBeGreaterThanOrEqual(region.x * 1.25);
+		expect(rect.y).toBeGreaterThanOrEqual(region.y * 1.25);
+		expect(rect.x + rect.width).toBeLessThanOrEqual((region.x + region.width) * 1.25);
+		expect(rect.y + rect.height).toBeLessThanOrEqual((region.y + region.height) * 1.25);
+	});
+
 	it("never reaches outside the frame", () => {
 		const rect = regionToFrameRect(
 			{ x: 900, y: 400, width: 100, height: 100 },

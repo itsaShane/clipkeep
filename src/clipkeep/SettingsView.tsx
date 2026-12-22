@@ -55,6 +55,9 @@ export function SettingsView({
 
 	useEffect(() => {
 		if (!listeningFor) return;
+		// A combination that is already a hotkey would start a capture instead of arriving here.
+		window.clipkeep.pauseHotkeys(true);
+		const stopListening = () => setListeningFor(null);
 		const onKey = async (event: KeyboardEvent) => {
 			event.preventDefault();
 			event.stopPropagation();
@@ -81,7 +84,12 @@ export function SettingsView({
 			);
 		};
 		window.addEventListener("keydown", onKey, true);
-		return () => window.removeEventListener("keydown", onKey, true);
+		window.addEventListener("blur", stopListening);
+		return () => {
+			window.removeEventListener("keydown", onKey, true);
+			window.removeEventListener("blur", stopListening);
+			window.clipkeep.pauseHotkeys(false);
+		};
 	}, [listeningFor, isMac, settings.hotkeys, onChange]);
 
 	return (

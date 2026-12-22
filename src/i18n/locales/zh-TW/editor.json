@@ -1,9 +1,6 @@
 {
 	"newRecording": {
-		"title": "返回錄影",
-		"description": "目前工作階段已儲存。",
-		"cancel": "取消",
-		"confirm": "確認"
+		"title": "返回錄影"
 	},
 	"loadingVideo": "正在載入影片...",
 	"loadingEditor": "正在載入編輯器...",

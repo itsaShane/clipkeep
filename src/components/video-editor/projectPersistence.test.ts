@@ -262,3 +262,21 @@ describe("wallpaper legacy normalization", () => {
 		expect(normalized.wallpaper).toBe("/wallpapers/wallpaper1.jpg");
 	});
 });
+
+describe("zoom sizes", () => {
+	const saved = (customScale: unknown) =>
+		normalizeProjectEditor({
+			zoomRegions: [
+				{ id: "z", startMs: 0, endMs: 1000, depth: 3, focus: { cx: 0.5, cy: 0.5 }, customScale },
+			],
+		} as unknown as Parameters<typeof normalizeProjectEditor>[0]).zoomRegions[0].customScale;
+
+	it("keeps a size set by dragging the square", () => {
+		expect(saved(2.37)).toBe(2.37);
+	});
+
+	it("ignores a size that makes no sense", () => {
+		expect(saved("big")).toBeUndefined();
+		expect(saved(1000)).toBeLessThan(20);
+	});
+});

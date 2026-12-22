@@ -180,7 +180,13 @@ function reportLastRun() {
 /** Call once this copy of the app knows it is the one that stays open. */
 export function startLogSession() {
 	reportLastRun();
-	for (const file of crashFiles().slice(MAX_CRASH_FILES)) fs.rmSync(file.path, { force: true });
+	for (const file of crashFiles().slice(MAX_CRASH_FILES)) {
+		try {
+			fs.rmSync(file.path, { force: true });
+		} catch {
+			// Something else has it open. It can go next time.
+		}
+	}
 	try {
 		fs.mkdirSync(LOG_DIR, { recursive: true });
 		fs.writeFileSync(RUNNING_FILE, String(Date.now()));

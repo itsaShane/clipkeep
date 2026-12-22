@@ -1,4 +1,5 @@
 import { execFile } from "node:child_process";
+import { randomUUID } from "node:crypto";
 import { constants as fsConstants } from "node:fs";
 import fs from "node:fs/promises";
 import path from "node:path";
@@ -6,6 +7,7 @@ import { pathToFileURL } from "node:url";
 import { app, clipboard, nativeImage, shell } from "electron";
 import { captureBaseName, sanitizeFileName } from "../../src/clipkeep/names";
 import type { ActionResult, LibraryItem } from "../../src/clipkeep/types";
+import { log } from "./log";
 import { remuxToMp4 } from "./remux";
 import { getLibraryDir } from "./settings";
 
@@ -67,13 +69,68 @@ export async function uniquePath(dir: string, base: string, ext: string): Promis
 	return candidate;
 }
 
-async function moveFile(from: string, to: string): Promise<void> {
+/** Files still being written end in this, so they never look like a finished capture. */
+const PART = ".clipkeep-part";
+
+/** Replace a file in one step. If writing fails, what was there before is untouched. */
+export async function writeWhole(target: string, data: Uint8Array): Promise<void> {
+	const part = `${target}${PART}`;
 	try {
-		await fs.rename(from, to);
+		await fs.writeFile(part, data);
+		await fs.rename(part, target);
+	} catch (error) {
+		await removeQuietly(part);
+		throw error;
+	}
+}
+
+let naming: Promise<unknown> = Promise.resolve();
+
+/** Move a finished file to a free name. One at a time, so two captures can't pick the same one. */
+function placeFile(from: string, dir: string, base: string, ext: string): Promise<string> {
+	const placed = naming.then(async () => {
+		const target = await uniquePath(dir, base, ext);
+		await fs.rename(from, target);
+		return target;
+	});
+	naming = placed.catch(() => undefined);
+	return placed;
+}
+
+/** Save new data under a free name in a folder. */
+export async function saveNew(
+	dir: string,
+	base: string,
+	ext: string,
+	data: Uint8Array,
+): Promise<string> {
+	await fs.mkdir(dir, { recursive: true });
+	const part = path.join(dir, `${base}-${randomUUID()}${ext}${PART}`);
+	try {
+		await fs.writeFile(part, data);
+		return await placeFile(part, dir, base, ext);
+	} catch (error) {
+		await removeQuietly(part);
+		throw error;
+	}
+}
+
+/** Move a file into a folder, which may be on another drive. The original goes last. */
+async function moveInto(from: string, dir: string, base: string, ext: string): Promise<string> {
+	try {
+		return await placeFile(from, dir, base, ext);
 	} catch (error) {
 		if ((error as NodeJS.ErrnoException).code !== "EXDEV") throw error;
-		await fs.copyFile(from, to, fsConstants.COPYFILE_EXCL);
+	}
+	const part = path.join(dir, `${base}-${randomUUID()}${ext}${PART}`);
+	try {
+		await fs.copyFile(from, part);
+		const target = await placeFile(part, dir, base, ext);
 		await fs.unlink(from);
+		return target;
+	} catch (error) {
+		await removeQuietly(part);
+		throw error;
 	}
 }
 
@@ -88,6 +145,7 @@ export async function publishRecording(
 	rawPath: string,
 	createdAt: number,
 	alreadyFinal: boolean,
+	keepIfUnreadable = false,
 ): Promise<string> {
 	const libraryDir = getLibraryDir();
 	await fs.mkdir(libraryDir, { recursive: true });
@@ -95,16 +153,59 @@ export async function publishRecording(
 	const rawCursor = `${rawPath}.cursor.json`;
 	const rawSession = sessionSidecarPath(rawPath);
 
-	let finished = await uniquePath(libraryDir, base, ".mp4");
-	if (!alreadyFinal && (await remuxToMp4(rawPath, finished))) {
+	let finished: string;
+	const part = path.join(libraryDir, `${base}-${randomUUID()}.mp4${PART}`);
+	if (!alreadyFinal && (await remuxToMp4(rawPath, part))) {
+		finished = await placeFile(part, libraryDir, base, ".mp4");
 		await removeQuietly(rawPath);
+	} else if (keepIfUnreadable) {
+		throw new Error("It can't be read as a video");
 	} else {
-		finished = await uniquePath(libraryDir, base, path.extname(rawPath).toLowerCase());
-		await moveFile(rawPath, finished);
+		finished = await moveInto(rawPath, libraryDir, base, path.extname(rawPath).toLowerCase());
 	}
-	await moveFile(rawCursor, cursorSidecarPath(finished)).catch(() => undefined);
+	await fs.rename(rawCursor, cursorSidecarPath(finished)).catch(() => undefined);
 	await removeQuietly(rawSession);
 	return finished;
+}
+
+/**
+ * Recordings leave the work folder once they are saved to the library. Any still there when the
+ * app starts were cut off by a crash, a full disk or a missing folder, so save them now.
+ */
+export async function recoverRecordings(): Promise<string[]> {
+	const libraryDir = getLibraryDir();
+	for (const name of await fs.readdir(libraryDir).catch(() => [])) {
+		if (name.endsWith(PART)) await removeQuietly(path.join(libraryDir, name));
+	}
+	const recovered: string[] = [];
+	for (const name of await fs.readdir(workDir()).catch(() => [])) {
+		const createdAt = Number(/^recording-(\d+)\.(?:webm|mp4)$/.exec(name)?.[1]);
+		if (!createdAt) continue;
+		const rawPath = path.join(workDir(), name);
+		try {
+			const { size } = await fs.stat(rawPath);
+			if (size === 0) {
+				await removeQuietly(rawPath);
+				continue;
+			}
+			const webcam = path.join(workDir(), `recording-${createdAt}-webcam.webm`);
+			const session = (await readSession(rawPath)) ?? {
+				createdAt,
+				...((await exists(webcam)) ? { webcamVideoPath: webcam } : {}),
+			};
+			const finished = await publishRecording(rawPath, createdAt, false, true);
+			await fs.writeFile(
+				sessionSidecarPath(finished),
+				JSON.stringify({ ...session, screenVideoPath: finished }, null, 2),
+				"utf-8",
+			);
+			recovered.push(finished);
+			log("INFO", "capture", "Saved a recording that was left over from an earlier run");
+		} catch (error) {
+			log("WARN", "capture", `Could not save the left over recording ${rawPath}:`, error);
+		}
+	}
+	return recovered;
 }
 
 async function readSession(videoPath: string): Promise<Record<string, unknown> | null> {

@@ -29,7 +29,9 @@ import {
 	DEFAULT_ZOOM_MOTION_BLUR,
 	FIGURE_KINDS,
 	MAX_PLAYBACK_SPEED,
+	MAX_ZOOM_SCALE,
 	MIN_PLAYBACK_SPEED,
+	MIN_ZOOM_SCALE,
 	type SpeedRegion,
 	type TrimRegion,
 	type WebcamLayoutPreset,
@@ -265,6 +267,9 @@ export function normalizeProjectEditor(editor: Partial<ProjectEditorState>): Pro
 						startMs,
 						endMs,
 						depth: [1, 2, 3, 4, 5, 6].includes(region.depth) ? region.depth : DEFAULT_ZOOM_DEPTH,
+						...(isFiniteNumber(region.customScale)
+							? { customScale: clamp(region.customScale, MIN_ZOOM_SCALE, MAX_ZOOM_SCALE) }
+							: {}),
 						focus: {
 							cx: clamp(isFiniteNumber(region.focus?.cx) ? region.focus.cx : 0.5, 0, 1),
 							cy: clamp(isFiniteNumber(region.focus?.cy) ? region.focus.cy : 0.5, 0, 1),

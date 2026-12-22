@@ -241,11 +241,14 @@ export default function Annotator() {
 					: current;
 			}
 			if (original?.type === "text") {
-				if (original.text === text) return current;
+				const { color, size } = textDraft;
+				if (original.text === text && original.color === color && original.size === size) {
+					return current;
+				}
 				return {
 					...current,
 					shapes: current.shapes.map((shape) =>
-						shape.id === original.id ? { ...original, text } : shape,
+						shape.id === original.id ? { ...original, text, color, size } : shape,
 					),
 				};
 			}
@@ -268,13 +271,23 @@ export default function Annotator() {
 		setTextDraft(null);
 	}, [textDraft, withTextDraft]);
 
+	/** The document cut down to the crop on screen. */
+	const withCropDraft = useCallback(
+		(current: AnnotationDoc): AnnotationDoc => {
+			if (!image) return current;
+			const crop = cropDraft && clampToImage(cropDraft, image.width, image.height);
+			const isWhole = crop && crop.width >= image.width && crop.height >= image.height;
+			const next = !crop || isWhole ? null : crop;
+			if (JSON.stringify(next) === JSON.stringify(current.crop)) return current;
+			return { ...current, crop: next };
+		},
+		[cropDraft, image],
+	);
+
 	const applyCrop = useCallback(() => {
-		if (!image) return;
-		const crop = cropDraft && clampToImage(cropDraft, image.width, image.height);
-		const isWhole = crop && crop.width >= image.width && crop.height >= image.height;
-		change((current) => ({ ...current, crop: !crop || isWhole ? null : crop }));
+		change(withCropDraft);
 		setTool("select");
-	}, [change, cropDraft, image]);
+	}, [change, withCropDraft]);
 
 	const chooseTool = useCallback(
 		(next: Tool) => {
@@ -306,29 +319,31 @@ export default function Annotator() {
 			if (!image || busy) return;
 			setBusy(true);
 			try {
-				const finalDoc = withTextDraft(doc);
-				finishText();
+				// What is on screen is what gets saved: text still being typed is included, and
+				// everything outside a crop that wasn't applied yet is left out.
+				const typed = withTextDraft(doc);
+				const finalDoc = tool === "crop" ? withCropDraft(typed) : typed;
+				setHistory((current) => commit(current, finalDoc));
+				setTextDraft(null);
+				if (tool === "crop") setTool("select");
 				const result = await work(await renderPng(image, finalDoc));
 				if (!result.success) {
 					toast.error(result.error ?? "That didn't work");
 					return;
 				}
 				if (marksSaved) {
-					// finishText commits an equal document; mark whichever one is current as saved.
-					setHistory((current) => {
-						setSavedDoc(current.present);
-						return current;
-					});
+					// Anything changed while it was being saved is still unsaved.
+					setSavedDoc(finalDoc);
 					if (result.path) setFilePath(result.path);
 				}
-				toast.success(done);
+				toast.success(result.copied ? `${done} and copied, ready to paste` : done);
 			} catch (error) {
 				toast.error(error instanceof Error ? error.message : "That didn't work");
 			} finally {
 				setBusy(false);
 			}
 		},
-		[image, busy, doc, finishText, withTextDraft],
+		[image, busy, doc, tool, withCropDraft, withTextDraft],
 	);
 
 	const save = useCallback(
