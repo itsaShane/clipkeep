@@ -43,10 +43,21 @@
 		if (root.nodeType !== Node.ELEMENT_NODE && root !== document) return;
 		const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
 		while (walker.nextNode()) markText(walker.currentNode);
-		const fields = root.querySelectorAll?.("input, textarea") ?? [];
-		for (const field of fields) {
-			field.toggleAttribute(EMAIL_MARK, field.type === "email" || EMAIL.test(field.value));
+	}
+
+	/**
+	 * A page can fill in a field without the browser telling anyone, so look at all of them just
+	 * before each paint for as long as emails are being hidden.
+	 */
+	let watching = false;
+	function watchFields() {
+		watching = rules.emails;
+		if (!watching) return;
+		for (const field of document.querySelectorAll("input, textarea")) {
+			const hide = field.type === "email" || EMAIL.test(field.value);
+			if (hide !== field.hasAttribute(EMAIL_MARK)) field.toggleAttribute(EMAIL_MARK, hide);
 		}
+		requestAnimationFrame(watchFields);
 	}
 
 	// This runs before the browser paints, so new content is never on screen unblurred.
@@ -74,6 +85,7 @@
 		rules = { ...EMPTY, ...next };
 		applyRules();
 		if (rules.emails) markEmails(document);
+		if (!watching) watchFields();
 		updateBar();
 	}
 
@@ -130,7 +142,7 @@
 			const column = [...cell.parentElement.children].indexOf(cell) + 1;
 			const table = cell.closest("table, [role=table], [role=grid]");
 			if (table) {
-				const row = cell.matches("td, th") ? "tr > td" : "[role=row] > *";
+				const row = cell.matches("td, th") ? "tr > *" : "[role=row] > *";
 				return `${selectorFor(table)} ${row}:nth-child(${column})`;
 			}
 		}
@@ -281,8 +293,10 @@
 		if (message.type === "state" && window === window.top) {
 			reply({ host: location.host, count: rules.selectors.length, emails: rules.emails });
 		}
-		if (message.type === "emails") save({ ...rules, emails: message.on });
-		if (message.type === "clear") save(EMPTY);
+		// Another site embedded in this page follows along, but what it has saved stays as it is.
+		const change = message.host === location.host ? save : setRules;
+		if (message.type === "emails") change({ ...rules, emails: message.on });
+		if (message.type === "clear") change(EMPTY);
 	});
 	// Another tab or frame of the same site changed something.
 	chrome.storage.onChanged.addListener((changes) => {

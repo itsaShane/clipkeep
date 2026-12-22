@@ -30,9 +30,10 @@ async function start() {
 		await send({ type: "pick" });
 		window.close();
 	};
-	$("emails").onchange = (event) => send({ type: "emails", on: event.target.checked });
+	$("emails").onchange = (event) =>
+		send({ type: "emails", on: event.target.checked, host: state.host });
 	$("clear").onclick = async () => {
-		await send({ type: "clear" });
+		await send({ type: "clear", host: state.host });
 		window.close();
 	};
 	$("keep").onchange = async (event) => {

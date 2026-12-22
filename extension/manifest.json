@@ -1,7 +1,7 @@
 {
 	"manifest_version": 3,
 	"name": "ClipKeep Blur",
-	"version": "0.1.0",
+	"version": "0.1.1",
 	"description": "Blur parts of a web page before you record or screenshot it. Nothing leaves your computer.",
 	"minimum_chrome_version": "111",
 	"permissions": ["activeTab", "scripting", "storage"],

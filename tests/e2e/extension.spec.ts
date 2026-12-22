@@ -28,7 +28,7 @@ test.beforeAll(async () => {
 	// A test can't click the browser's own toolbar or permission prompt, so allow the page here.
 	const manifestPath = path.join(extension, "manifest.json");
 	const manifest = JSON.parse(fs.readFileSync(manifestPath, "utf8"));
-	manifest.host_permissions = ["http://127.0.0.1/*"];
+	manifest.host_permissions = ["http://127.0.0.1/*", "http://localhost/*"];
 	fs.writeFileSync(manifestPath, JSON.stringify(manifest));
 
 	server = http.createServer((_request, response) => {
@@ -100,7 +100,8 @@ test("blurs what you click, whole columns and emails, and remembers them", async
 	await page.locator("#act").click();
 	expect(await page.evaluate(() => "pressed" in window)).toBe(true);
 
-	await send({ type: "emails", on: true });
+	const { host } = new URL(url);
+	await send({ type: "emails", on: true, host });
 	expect(await isBlurred(page, "#contact")).toBe(true);
 
 	// A row and an email added later, the way a web app would.
@@ -122,9 +123,71 @@ test("blurs what you click, whole columns and emails, and remembers them", async
 	expect(await isBlurred(page, "#contact")).toBe(true);
 	await expect(page.locator("body")).toBeVisible();
 
-	await send({ type: "clear" });
+	await send({ type: "clear", host });
 	expect(await isBlurred(page, "h1")).toBe(false);
 	expect(await isBlurred(page, "#contact")).toBe(false);
+});
+
+test("hides emails in form boxes that appear or fill in later, and table headers", async () => {
+	const page = await context.newPage();
+	await page.goto(url);
+	const { host } = new URL(url);
+	await send({ type: "emails", on: true, host });
+	/** What the first paint after a change shows. */
+	const nextPaint = (change: string) =>
+		page.evaluate((code) => {
+			new Function(code)();
+			return new Promise<string>((resolve) =>
+				requestAnimationFrame(() =>
+					requestAnimationFrame(() =>
+						resolve(getComputedStyle(document.querySelector("#box") as Element).filter),
+					),
+				),
+			);
+		}, change);
+	const add =
+		"const box = document.createElement('input'); box.id = 'box'; document.body.append(box);";
+	expect(await nextPaint(`${add} box.value = 'sam@example.com';`)).toContain("blur");
+	expect(await nextPaint("document.querySelector('#box').value = 'Sam';")).toBe("none");
+	expect(await nextPaint("document.querySelector('#box').value = 'sam@example.com';")).toContain(
+		"blur",
+	);
+	await send({ type: "emails", on: false, host });
+	expect(await isBlurred(page, "#box")).toBe(false);
+
+	await send({ type: "pick" });
+	await page.locator("th:nth-child(2)").click({ modifiers: ["Shift"] });
+	expect(await isBlurred(page, "th:nth-child(2)")).toBe(true);
+	expect(await isBlurred(page, "tbody tr:nth-child(2) td:nth-child(2)")).toBe(true);
+	expect(await isBlurred(page, "th:nth-child(1)")).toBe(false);
+	await page.keyboard.press("Escape");
+	await send({ type: "clear", host });
+	await page.close();
+});
+
+test("clearing one site keeps what another site embedded in it has saved", async () => {
+	const embedded = url.replace("127.0.0.1", "localhost");
+	const page = await context.newPage();
+	await page.goto(embedded);
+	await send({ type: "pick" });
+	await page.locator("h1").click();
+	expect(await isBlurred(page, "h1")).toBe(true);
+
+	await page.goto(url);
+	await page.evaluate((src) => {
+		const frame = document.createElement("iframe");
+		frame.src = src;
+		document.body.append(frame);
+	}, embedded);
+	const inside = page.frameLocator("iframe").locator("h1");
+	const blurInside = () => inside.evaluate((element) => getComputedStyle(element).filter);
+	await expect.poll(blurInside).toContain("blur");
+	await send({ type: "clear", host: new URL(url).host });
+	await expect.poll(blurInside).toBe("none");
+
+	await page.goto(embedded);
+	await expect.poll(() => isBlurred(page, "h1")).toBe(true);
+	await page.close();
 });
 
 test("the popup reads well", async () => {
