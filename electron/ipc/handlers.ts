@@ -42,6 +42,7 @@ import {
 	isWithin as isWithinLibraryDir,
 	sessionSidecarPath,
 } from "../clipkeep/library";
+import { readLog } from "../clipkeep/log";
 import { getLibraryDir } from "../clipkeep/settings";
 import { mainT } from "../i18n";
 import { RECORDINGS_DIR } from "../main";
@@ -2897,7 +2898,7 @@ export function registerIpcHandlers(
 		) => {
 			const { filePath, canceled } = await dialog.showSaveDialog({
 				title: "Save Diagnostic File",
-				defaultPath: `openscreen-diagnostic-${Date.now()}.json`,
+				defaultPath: `clipkeep-diagnostic-${Date.now()}.json`,
 				filters: [{ name: "JSON", extensions: ["json"] }],
 			});
 
@@ -2917,7 +2918,7 @@ export function registerIpcHandlers(
 				error: payload.error,
 				stack: payload.stack,
 				projectState: payload.projectState,
-				recentLogs: payload.logs,
+				recentLogs: [...payload.logs, ...readLog().split("\n").slice(-400)],
 			};
 
 			try {

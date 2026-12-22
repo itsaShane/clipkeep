@@ -16,7 +16,7 @@ export default defineConfig({
 					return startup(["."], { env });
 				},
 				vite: {
-					build: {},
+					build: { sourcemap: "hidden" },
 				},
 			},
 			preload: {
@@ -47,9 +47,11 @@ export default defineConfig({
 	build: {
 		target: "esnext",
 		minify: "terser",
+		// Turns the positions in a logged error back into source lines. Not shipped with the app.
+		sourcemap: "hidden",
 		terserOptions: {
 			compress: {
-				drop_console: true,
+				// Warnings and errors stay in: the problem log is made from them.
 				drop_debugger: true,
 				pure_funcs: ["console.log", "console.debug"],
 			},

@@ -1035,11 +1035,14 @@ const VideoPlayback = forwardRef<VideoPlaybackRef, VideoPlaybackProps>(
 				app.ticker.maxFPS = 60;
 
 				if (!mounted) {
-					app.destroy(true, {
-						children: true,
-						texture: true,
-						textureSource: true,
-					});
+					app.destroy(
+						{ removeView: true },
+						{
+							children: true,
+							texture: true,
+							textureSource: true,
+						},
+					);
 					return;
 				}
 
@@ -1081,11 +1084,14 @@ const VideoPlayback = forwardRef<VideoPlaybackRef, VideoPlaybackProps>(
 				nativeCursorTextureIdRef.current = null;
 				nativeCursorImageIdRef.current = null;
 				if (app && app.renderer) {
-					app.destroy(true, {
-						children: true,
-						texture: true,
-						textureSource: true,
-					});
+					app.destroy(
+						{ removeView: true },
+						{
+							children: true,
+							texture: true,
+							textureSource: true,
+						},
+					);
 				}
 				appRef.current = null;
 				cameraContainerRef.current = null;

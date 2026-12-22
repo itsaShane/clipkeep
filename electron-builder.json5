@@ -18,6 +18,7 @@
     "dist-electron",
     // Both bundles are self-contained, so shipping node_modules would only add 300 MB.
     "!node_modules",
+    "!**/*.map",
     "!*.png",
     "!preview*.png",
     "!*.md",

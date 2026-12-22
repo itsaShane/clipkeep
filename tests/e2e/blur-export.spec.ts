@@ -112,6 +112,8 @@ test("a blur that follows moving content hides it in the exported file, zoomed o
 	await hud.evaluate((file) => window.clipkeep.editItem(file), source);
 	const editor = await windowOf("editor");
 	editor.on("console", (line) => process.env.VERBOSE && console.log("[editor]", line.text()));
+	const uncaught: string[] = [];
+	editor.on("console", (line) => line.text().startsWith("Uncaught") && uncaught.push(line.text()));
 	await expect(editor.getByText("Loading video...")).not.toBeVisible({ timeout: 15_000 });
 	await editor.waitForTimeout(1500);
 
@@ -212,6 +214,11 @@ test("a blur that follows moving content hides it in the exported file, zoomed o
 		app.evaluate(() => (globalThis as Record<string, unknown>).__export as string | undefined);
 	await expect.poll(async () => Boolean(await exported()), { timeout: 90_000 }).toBe(true);
 	fs.writeFileSync(output, Buffer.from((await exported()) ?? "", "base64"));
+
+	// An error while drawing stops the preview for good, so it has to survive the export closing.
+	await seek(0.3);
+	await seek(1.5);
+	expect(uncaught).toEqual([]);
 	if (process.env.SHOTS) fs.copyFileSync(output, path.join(process.env.SHOTS, "blur-export.mp4"));
 
 	const counts = leaks(output);

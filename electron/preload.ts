@@ -317,6 +317,8 @@ const clipkeep: ClipKeepApi = {
 	updateSettings: (patch) => ipcRenderer.invoke("clipkeep:update-settings", patch),
 	chooseLibraryDir: () => ipcRenderer.invoke("clipkeep:choose-library-dir"),
 	openLibraryDir: () => ipcRenderer.invoke("clipkeep:open-library-dir"),
+	openLog: () => ipcRenderer.invoke("clipkeep:open-log"),
+	saveLogCopy: () => ipcRenderer.invoke("clipkeep:save-log"),
 };
 
 contextBridge.exposeInMainWorld("clipkeep", clipkeep);

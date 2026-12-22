@@ -26,6 +26,7 @@ export async function remuxToMp4(sourcePath: string, targetPath: string): Promis
 		if (!conversion.isValid || conversion.discardedTracks.length > 0) {
 			await output.cancel().catch(() => undefined);
 			await dropPartialOutput();
+			console.warn("[clipkeep] this recording's format can't go into an MP4, keeping it as it is");
 			return false;
 		}
 		await conversion.execute();

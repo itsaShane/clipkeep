@@ -78,4 +78,6 @@ export interface ClipKeepApi {
 	updateSettings: (patch: Partial<ClipKeepSettings>) => Promise<SettingsPayload>;
 	chooseLibraryDir: () => Promise<SettingsPayload>;
 	openLibraryDir: () => Promise<void>;
+	openLog: () => Promise<ActionResult>;
+	saveLogCopy: () => Promise<ActionResult>;
 }

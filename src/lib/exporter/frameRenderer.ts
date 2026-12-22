@@ -1128,11 +1128,16 @@ export class FrameRenderer {
 		this.backgroundSprite = null;
 		this.blurLayer.destroy();
 		if (this.app) {
-			this.app.destroy(true, {
-				children: true,
-				texture: true,
-				textureSource: true,
-			});
+			// Not `true`: that also releases what Pixi shares between renderers, which the editor's
+			// preview is still drawing with. The error it causes stops the preview for good.
+			this.app.destroy(
+				{ removeView: true },
+				{
+					children: true,
+					texture: true,
+					textureSource: true,
+				},
+			);
 			this.app = null;
 		}
 		this.cameraContainer = null;

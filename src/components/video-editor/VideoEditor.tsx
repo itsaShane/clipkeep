@@ -242,6 +242,9 @@ export default function VideoEditor() {
 	const [isExporting, setIsExporting] = useState(false);
 	const [exportProgress, setExportProgress] = useState<ExportProgress | null>(null);
 	const [exportError, setExportError] = useState<string | null>(null);
+	useEffect(() => {
+		if (exportError) console.error("[export]", exportError);
+	}, [exportError]);
 	const [showExportDialog, setShowExportDialog] = useState(false);
 	const [showNewRecordingDialog, setShowNewRecordingDialog] = useState(false);
 	const [exportQuality, setExportQuality] = useState<ExportQuality>(
@@ -1795,6 +1798,7 @@ export default function VideoEditor() {
 
 	const handleExportSaved = useCallback(
 		(formatLabel: "GIF" | "Video", filePath: string) => {
+			console.info(`[export] ${formatLabel} saved`);
 			setExportedFilePath(filePath);
 			const folder = parentDirectoryOf(filePath);
 			if (folder) {
@@ -1882,6 +1886,7 @@ export default function VideoEditor() {
 			}
 			const targetPath = pickResult.path;
 
+			console.info(`[export] Starting a ${settings.format} export`);
 			setIsExporting(true);
 			setExportProgress(null);
 			setExportError(null);

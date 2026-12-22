@@ -1,3 +1,5 @@
+// First, so that it also sees errors from everything loaded after it.
+import "./clipkeep/log";
 import fs from "node:fs/promises";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
@@ -14,6 +16,7 @@ import {
 } from "electron";
 import { ShortcutBinding } from "../src/lib/shortcuts";
 import { onRecordingStateChanged, openLibrary, registerClipKeep, runCapture } from "./clipkeep";
+import { openLog, startLogSession } from "./clipkeep/log";
 import {
 	loadAndRegisterGlobalShortcut,
 	registerOpenAppShortcut,
@@ -377,6 +380,7 @@ function updateTrayMenu(recording: boolean = false) {
 				{ label: "Screenshot screen", click: () => runCapture("screenshotScreen") },
 				{ type: "separator" },
 				{ label: "Library and settings", click: () => openLibrary() },
+				{ label: "Open problem log", click: () => void openLog() },
 				{
 					label: "Show recorder bar",
 					click: () => {
@@ -523,7 +527,9 @@ function createCountdownOverlayWindowWrapper() {
 app.on("window-all-closed", () => undefined);
 
 // Opening the app again brings back the copy that is already running.
-if (!app.requestSingleInstanceLock()) {
+if (app.requestSingleInstanceLock()) {
+	startLogSession();
+} else {
 	app.quit();
 }
 app.on("second-instance", () => showMainWindow());

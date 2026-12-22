@@ -40,6 +40,7 @@ import {
 	trashItem,
 	uniquePath,
 } from "./library";
+import { log, openLog, saveLogCopy } from "./log";
 import { getLibraryDir, getSettings, isSyncedFolder, updateSettings } from "./settings";
 import {
 	createAnnotateWindow,
@@ -239,6 +240,8 @@ async function saveScreenshot(image: NativeImage): Promise<void> {
 	await fs.mkdir(dir, { recursive: true });
 	const filePath = await uniquePath(dir, captureBaseName("Screenshot", new Date()), ".png");
 	await fs.writeFile(filePath, image.toPNG());
+	const { width, height } = image.getSize();
+	log("INFO", "capture", `Screenshot saved, ${width}x${height}`);
 
 	const settings = getSettings();
 	if (settings.copyToClipboard) clipboard.writeImage(image);
@@ -247,7 +250,6 @@ async function saveScreenshot(image: NativeImage): Promise<void> {
 		openAnnotator(filePath);
 		return;
 	}
-	const { width } = image.getSize();
 	showPopup({
 		path: filePath,
 		name: path.parse(filePath).name,
@@ -285,6 +287,12 @@ async function beginRecording(grab: DisplayGrab, region: Rect | null) {
 		region,
 		displaySize: { width: grab.display.bounds.width, height: grab.display.bounds.height },
 	};
+	const { width, height } = region ?? grab.display.bounds;
+	log(
+		"INFO",
+		"capture",
+		`Asking to record ${region ? "an area" : "the screen"}, ${Math.round(width)}x${Math.round(height)} at ${grab.display.scaleFactor}x`,
+	);
 	recordingArea = region ? { display: grab.display, region } : null;
 	recorder.webContents.send("clipkeep:start-recording", command);
 }
@@ -314,6 +322,9 @@ function stopRecording() {
 }
 
 export function onRecordingStateChanged(isRecording: boolean) {
+	if (recording !== isRecording) {
+		log("INFO", "capture", isRecording ? "Recording started" : "Recording stopped");
+	}
 	recording = isRecording;
 	if (alive(regionFrame)) regionFrame.destroy();
 	regionFrame =
@@ -328,6 +339,12 @@ async function finishRecording(): Promise<ActionResult> {
 	if (!stored) return { success: false, error: "There is no recording to save" };
 	const finalPath = await publishRecording(stored.path, stored.createdAt, stored.native);
 	await host.adoptRecording(finalPath);
+	const { size } = await fs.stat(finalPath);
+	log(
+		"INFO",
+		"capture",
+		`Recording saved as ${path.extname(finalPath)}, ${(size / 1024 ** 2).toFixed(1)} MB`,
+	);
 	const settings = getSettings();
 	const copied = settings.copyToClipboard && (await copyFileToClipboard(finalPath));
 	notifyLibrary();
@@ -412,10 +429,14 @@ const HOTKEY_HANDLERS: Record<HotkeyAction, () => Promise<ActionResult>> = {
 
 /** Run a capture started from a hotkey or menu, where there is no window to show an error in. */
 export function runCapture(action: HotkeyAction) {
-	HOTKEY_HANDLERS[action]().catch((error) => {
-		console.error(`[clipkeep] ${action} failed:`, error);
-		dialog.showErrorBox("ClipKeep couldn't capture the screen", message(error));
-	});
+	HOTKEY_HANDLERS[action]()
+		.then(({ error }) => {
+			if (error) log("WARN", "capture", `${action} did not run: ${error}`);
+		})
+		.catch((error) => {
+			console.error(`[clipkeep] ${action} failed:`, error);
+			dialog.showErrorBox("ClipKeep couldn't capture the screen", message(error));
+		});
 }
 
 const registered = new Set<string>();
@@ -436,8 +457,12 @@ function registerHotkeys() {
 		} catch {
 			// Electron throws on an accelerator it can't parse.
 		}
-		if (ok) registered.add(accelerator);
-		else failedHotkeys.push(action);
+		if (ok) {
+			registered.add(accelerator);
+		} else {
+			failedHotkeys.push(action);
+			log("WARN", "capture", `The hotkey ${accelerator} for ${action} is taken or not valid`);
+		}
 	}
 }
 
@@ -620,6 +645,19 @@ export function registerClipKeep(clipKeepHost: ClipKeepHost) {
 			notifyLibrary();
 		}
 		return settingsPayload();
+	});
+
+	ipcMain.handle("clipkeep:open-log", async (): Promise<ActionResult> => {
+		const error = await openLog();
+		return error ? { success: false, error } : { success: true };
+	});
+	ipcMain.handle("clipkeep:save-log", async (): Promise<ActionResult> => {
+		try {
+			const saved = await saveLogCopy();
+			return saved ? { success: true, path: saved } : { success: false };
+		} catch (error) {
+			return { success: false, error: message(error) };
+		}
 	});
 
 	registerHotkeys();

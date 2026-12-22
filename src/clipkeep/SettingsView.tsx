@@ -47,6 +47,7 @@ export function SettingsView({
 	const { settings, platform, libraryIsSynced, failedHotkeys } = payload;
 	const isMac = platform === "darwin";
 	const [listeningFor, setListeningFor] = useState<HotkeyAction | null>(null);
+	const [logStatus, setLogStatus] = useState<string | null>(null);
 	const [hotkeyError, setHotkeyError] = useState<string | null>(null);
 
 	const update = async (patch: Partial<ClipKeepSettings>) =>
@@ -195,6 +196,38 @@ export function SettingsView({
 						checked={settings.openAtLogin}
 						onChange={(event) => void update({ openAtLogin: event.target.checked })}
 					/>
+				</Row>
+			</Section>
+
+			<Section title="If something goes wrong">
+				<Row
+					label="Problem log"
+					hint={
+						logStatus ??
+						"Errors, crashes and the main steps the app took. It stays on this computer and can include file names, but never your captures."
+					}
+				>
+					<button
+						type="button"
+						className={buttonClass}
+						onClick={async () => {
+							const { error } = await window.clipkeep.openLog();
+							setLogStatus(error ? `The log couldn't be opened: ${error}` : null);
+						}}
+					>
+						Open
+					</button>
+					<button
+						type="button"
+						className={buttonClass}
+						onClick={async () => {
+							const { path, error } = await window.clipkeep.saveLogCopy();
+							if (path) setLogStatus(`Saved to ${path}`);
+							else if (error) setLogStatus(`The copy couldn't be saved: ${error}`);
+						}}
+					>
+						Save a copy
+					</button>
 				</Row>
 			</Section>
 

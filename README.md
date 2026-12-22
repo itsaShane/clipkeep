@@ -28,6 +28,14 @@ Each capture is saved straight away and copied, ready to paste. A small popup of
 
 **The browser extension** in `extension/` blurs parts of a web page before you record it. To install it, open `chrome://extensions` (or `edge://extensions`), turn on Developer mode, choose Load unpacked and pick the folder.
 
+## If something goes wrong
+
+Library, Settings, "If something goes wrong" opens the problem log or saves a copy to send. The tray menu opens it too. It records errors, crashes, failed requests and the main steps of a capture, with times. It is never sent anywhere. The home folder is shortened to `~` and pictures are left out, but file names can appear.
+
+On Windows it is `%APPDATA%\ClipKeep\logs\clipkeep.log`. Two files of 2 MB at most are kept. A serious crash also leaves a crash file (`.dmp`) in the `Crashpad` folder next to it; the newest five are kept. Those hold a piece of the app's memory, so the saved copy doesn't include them.
+
+Positions in a logged error can be looked up with the source map files that `npx vite build` puts in `dist/assets` and `dist-electron`. They are not shipped with the app.
+
 ## Where things are
 
 - `electron/clipkeep/` is the capture flow: hotkeys, area picker, library, settings.
