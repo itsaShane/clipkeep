@@ -3,7 +3,18 @@ import fs from "node:fs";
 import net from "node:net";
 import path from "node:path";
 import { type ElectronApplication, expect, type Page, test } from "@playwright/test";
-import { filesIn, isOpen, launchApp, libraryIn, makeHome, windowOf } from "./launch";
+import {
+	endApp,
+	filesIn,
+	isOpen,
+	launchApp,
+	libraryIn,
+	makeClip,
+	makeHome,
+	makePicture,
+	pickMenu,
+	windowOf,
+} from "./launch";
 
 /** Nothing a person made may be lost without them being asked. */
 let home: string;
@@ -13,21 +24,7 @@ let hud: Page;
 const start = async () => {
 	({ app, hud } = await launchApp(home));
 };
-const clip = (name: string, seconds = 2) => {
-	const file = path.join(home, name);
-	fs.mkdirSync(path.dirname(file), { recursive: true });
-	const codec = name.endsWith(".webm") ? ["-c:v", "libvpx", "-g", "15"] : ["-c:v", "libx264"];
-	execFileSync("ffmpeg", [
-		...["-v", "error", "-f", "lavfi", "-i", `color=c=0x1040a0:s=320x180:r=30:d=${seconds}`],
-		...[...codec, "-pix_fmt", "yuv420p", file],
-	]);
-	return file;
-};
-const pickMenu = (label: string) =>
-	app.evaluate(({ Menu }, text) => {
-		const file = Menu.getApplicationMenu()?.items.find((item) => item.label === "File");
-		file?.submenu?.items.find((item) => item.label.startsWith(text))?.click();
-	}, label);
+const clip = (name: string, seconds?: number) => makeClip(home, name, seconds);
 const answerDialogs = (response: number) =>
 	app.evaluate(({ dialog }, answer) => {
 		const said: string[] = [];
@@ -50,8 +47,7 @@ test.beforeEach(() => {
 	home = makeHome();
 });
 test.afterEach(async () => {
-	await app?.evaluate(({ app: electronApp }) => electronApp.exit(0)).catch(() => undefined);
-	fs.rmSync(home, { recursive: true, force: true });
+	await endApp(app, home);
 });
 
 test("unsaved edits are asked about, however the editor is left", async () => {
@@ -69,7 +65,7 @@ test("unsaved edits are asked about, however the editor is left", async () => {
 	await hud.evaluate(() => window.clipkeep.openLibrary());
 	const library = await windowOf(app, "library");
 	await library.waitForTimeout(400);
-	await pickMenu("Save Project…");
+	await pickMenu(app, "Save Project…");
 	await editor.waitForTimeout(300);
 	await expect(editor.getByText("Blur 1")).toBeVisible();
 
@@ -160,6 +156,11 @@ test("a recording cut off by a crash is saved at the next start", async () => {
 	);
 	fs.writeFileSync(path.join(work, "recording-1766400120000.webm"), "");
 	fs.writeFileSync(path.join(work, "recording-1766400180000.webm"), "not a video at all");
+	// Thrown away, but a virus scanner held on to the file.
+	fs.writeFileSync(path.join(work, "recording-1766400240000.webm"), whole);
+	fs.writeFileSync(path.join(work, "recording-1766400240000.webm.discarded"), "");
+	const webcam = path.join(work, "recording-1766400000000-webcam.mp4");
+	fs.copyFileSync(clip("webcam.mp4"), webcam);
 
 	await start();
 	const saved = () => fs.readdirSync(libraryIn(home)).filter((name) => /\.(mp4|webm)$/.test(name));
@@ -168,15 +169,14 @@ test("a recording cut off by a crash is saved at the next start", async () => {
 	// What can't be read is kept rather than thrown away, but not passed off as a recording.
 	const kept = ["unreadable-recording-1766400180000.webm"];
 	await expect.poll(() => filesIn(work, ".webm")).toEqual(kept);
+	expect(filesIn(work, ".discarded")).toEqual([]);
+	const items = await hud.evaluate(() => window.clipkeep.listLibrary());
+	expect(items.filter((item) => item.hasWebcam)).toHaveLength(1);
 	await windowOf(app, "saved-popup");
 });
 
 test("saving an edited screenshot crops it and replaces the copied picture", async () => {
-	const file = path.join(libraryIn(home), "shot.png");
-	fs.mkdirSync(path.dirname(file), { recursive: true });
-	execFileSync("ffmpeg", [
-		...["-v", "error", "-f", "lavfi", "-i", "color=c=red:s=400x300", "-frames:v", "1", file],
-	]);
+	const file = makePicture(home, "shot.png");
 	await start();
 	await app.evaluate(({ clipboard }) => clipboard.writeText("before"));
 	await hud.evaluate((target) => window.clipkeep.editItem(target), file);
@@ -345,11 +345,7 @@ test("quitting with unsaved edits asks once, then quits", async () => {
 });
 
 test("undo while editing a text on a screenshot leaves one text", async () => {
-	const file = path.join(libraryIn(home), "shot.png");
-	fs.mkdirSync(path.dirname(file), { recursive: true });
-	execFileSync("ffmpeg", [
-		...["-v", "error", "-f", "lavfi", "-i", "color=c=white:s=400x300", "-frames:v", "1", file],
-	]);
+	const file = makePicture(home, "shot.png", "white");
 	await start();
 	await hud.evaluate((target) => window.clipkeep.editItem(target), file);
 	const editor = await windowOf(app, "annotate");

@@ -22,6 +22,8 @@ export interface ClipKeepSettings {
 	afterScreenshot: "popup" | "editor";
 	copyToClipboard: boolean;
 	openAtLogin: boolean;
+	/** Whether ClipKeep may ask GitHub for a newer version by itself. It installs only on a click. */
+	updates: "off" | "tell" | "download";
 	/** The version of the browser extension that last reached the app, or empty if none has. */
 	extensionSeen: string;
 }
@@ -55,6 +57,7 @@ export function normalizeSettings(raw: unknown, defaultLibraryDir: string): Clip
 		afterScreenshot: value.afterScreenshot === "editor" ? "editor" : "popup",
 		copyToClipboard: value.copyToClipboard !== false,
 		openAtLogin: value.openAtLogin === true,
+		updates: value.updates === "tell" || value.updates === "download" ? value.updates : "off",
 		extensionSeen: isVersion(value.extensionSeen) ? value.extensionSeen : "",
 	};
 }

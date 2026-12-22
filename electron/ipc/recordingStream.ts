@@ -1,6 +1,6 @@
 import { createWriteStream, type WriteStream } from "node:fs";
-import { unlink } from "node:fs/promises";
 import type { IpcMain } from "electron";
+import { discardRecordingFile } from "../clipkeep/discard";
 
 /**
  * Owns write streams for in-progress recordings, keyed by output file name.
@@ -73,7 +73,7 @@ export class RecordingStreamRegistry {
 	 */
 	async discard(fileName: string, filePath: string): Promise<void> {
 		await this.endStream(fileName);
-		await unlink(filePath).catch(() => undefined);
+		await discardRecordingFile(filePath);
 	}
 
 	private async endStream(fileName: string): Promise<void> {

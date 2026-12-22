@@ -11,7 +11,7 @@ import {
 	type NativeWindowsRecordingRequest,
 	parseWindowHandleFromSourceId,
 } from "@/lib/nativeWindowsRecording";
-import type { CursorCaptureMode, RecordedVideoAssetInput } from "@/lib/recordingSession";
+import type { CursorCaptureMode, RecordingSession } from "@/lib/recordingSession";
 import { requestCameraAccess } from "@/lib/requestCameraAccess";
 import { cropVideoTrack } from "../clipkeep/cropStream";
 import type { StartRecordingCommand } from "../clipkeep/types";
@@ -51,6 +51,33 @@ async function finishAndQuickSave() {
 	await window.clipkeep.recordingSaved();
 }
 const WEBCAM_FILE_SUFFIX = "-webcam";
+
+/** Store the webcam beside a finished screen recording, which is left as it is. */
+async function attachWebcam(
+	screenVideoPath: string,
+	recordingId: number,
+	blob: Blob,
+	durationMs: number,
+	cursorCaptureMode: CursorCaptureMode,
+): Promise<RecordingSession | null> {
+	try {
+		const fixed = await fixWebmDuration(blob, durationMs);
+		const result = await window.electronAPI.attachNativeWebcamRecording({
+			screenVideoPath,
+			recordingId,
+			webcam: {
+				videoData: await fixed.arrayBuffer(),
+				fileName: `${RECORDING_FILE_PREFIX}${recordingId}${WEBCAM_FILE_SUFFIX}${VIDEO_FILE_EXTENSION}`,
+			},
+			cursorCaptureMode,
+		});
+		if (result.success && result.session) return result.session;
+		console.error("The webcam couldn't be stored:", result.error);
+	} catch (error) {
+		console.error("The webcam couldn't be stored:", error);
+	}
+	return null;
+}
 
 const AUDIO_BITRATE_VOICE = 128_000;
 const AUDIO_BITRATE_SYSTEM = 192_000;
@@ -517,39 +544,30 @@ export function useScreenRecorder(): UseScreenRecorderReturn {
 					return true;
 				}
 				if (!result.success) {
+					// The app let go of the capture, so there is nothing left to press Stop for.
 					console.error("Failed to stop native Windows recording:", result.error);
-					toast.error(result.error ?? "Failed to stop native Windows recording");
-					activeNativeRecording.finalizing = false;
+					clearNativeRecordingState();
+					window.clipkeep.recordingTrouble("notSaved");
 					return true;
 				}
 
 				const nativeScreenPath = result.session?.screenVideoPath ?? result.path;
 				let storedSession = result.session;
+				let webcamLost = false;
 				if (activeWebcamRecorder && nativeScreenPath) {
 					const webcamBlob = await activeWebcamRecorder.recordedBlobPromise.catch(() => null);
-					const screenRead = await window.electronAPI.readBinaryFile(nativeScreenPath);
-					if (webcamBlob && webcamBlob.size > 0 && screenRead.success && screenRead.data) {
-						const fixedWebcamBlob = await fixWebmDuration(webcamBlob, duration);
-						const nativeScreenFileName =
-							nativeScreenPath.split(/[\\/]/).pop() ??
-							`${RECORDING_FILE_PREFIX}${activeNativeRecording.recordingId}.mp4`;
-						const webcamFileName = `${RECORDING_FILE_PREFIX}${activeNativeRecording.recordingId}${WEBCAM_FILE_SUFFIX}${VIDEO_FILE_EXTENSION}`;
-						const stored = await window.electronAPI.storeRecordedSession({
-							screen: {
-								videoData: screenRead.data,
-								fileName: nativeScreenFileName,
-							},
-							webcam: {
-								videoData: await fixedWebcamBlob.arrayBuffer(),
-								fileName: webcamFileName,
-							},
-							createdAt: activeNativeRecording.recordingId,
-							cursorCaptureMode,
-						});
-						if (stored.success && stored.session) {
-							storedSession = stored.session;
-						}
-					}
+					const attached =
+						webcamBlob && webcamBlob.size > 0
+							? await attachWebcam(
+									nativeScreenPath,
+									activeNativeRecording.recordingId,
+									webcamBlob,
+									duration,
+									cursorCaptureMode,
+								)
+							: null;
+					if (attached) storedSession = attached;
+					else webcamLost = true;
 				}
 
 				clearNativeRecordingState();
@@ -560,13 +578,12 @@ export function useScreenRecorder(): UseScreenRecorderReturn {
 				}
 
 				await finishAndQuickSave();
+				if (webcamLost) window.clipkeep.recordingTrouble("noWebcam");
 				return true;
 			} catch (error) {
 				console.error("Error saving native Windows recording:", error);
-				toast.error(
-					error instanceof Error ? error.message : "Failed to save native Windows recording",
-				);
-				activeNativeRecording.finalizing = false;
+				clearNativeRecordingState();
+				window.clipkeep.recordingTrouble("notSaved");
 				return true;
 			} finally {
 				if (discardRecordingId.current === activeNativeRecording.recordingId) {
@@ -592,29 +609,13 @@ export function useScreenRecorder(): UseScreenRecorderReturn {
 			if (activeWebcamRecorder && webcamRecorder.current === activeWebcamRecorder) {
 				webcamRecorder.current = null;
 			}
-			const webcamAssetPromise = (async (): Promise<RecordedVideoAssetInput | undefined> => {
-				if (!activeWebcamRecorder) {
-					return undefined;
-				}
-
+			if (activeWebcamRecorder && activeWebcamRecorder.recorder.state !== "inactive") {
 				try {
-					if (activeWebcamRecorder.recorder.state !== "inactive") {
-						activeWebcamRecorder.recorder.stop();
-					}
-					const webcamBlob = await activeWebcamRecorder.recordedBlobPromise;
-					if (!webcamBlob || webcamBlob.size === 0) {
-						return undefined;
-					}
-					const fixedWebcamBlob = await fixWebmDuration(webcamBlob, duration);
-					return {
-						videoData: await fixedWebcamBlob.arrayBuffer(),
-						fileName: `${RECORDING_FILE_PREFIX}${activeNativeRecording.recordingId}${WEBCAM_FILE_SUFFIX}${VIDEO_FILE_EXTENSION}`,
-					};
-				} catch (error) {
-					console.error("Failed to finalize native macOS webcam recording:", error);
-					return undefined;
+					activeWebcamRecorder.recorder.stop();
+				} catch {
+					// Recorder may already be stopping.
 				}
-			})();
+			}
 
 			const clearNativeRecordingState = () => {
 				nativeMacRecording.current = null;
@@ -627,31 +628,32 @@ export function useScreenRecorder(): UseScreenRecorderReturn {
 
 			try {
 				const result = await window.electronAPI.stopNativeMacRecording(discard);
-				const webcamAsset = await webcamAssetPromise;
 				if (discard || result.discarded) {
 					clearNativeRecordingState();
 					return true;
 				}
 				if (!result.success) {
 					console.error("Failed to stop native macOS recording:", result.error);
-					toast.error(result.error ?? "Failed to stop native macOS recording");
-					activeNativeRecording.finalizing = false;
+					clearNativeRecordingState();
+					window.clipkeep.recordingTrouble("notSaved");
 					return true;
 				}
 
-				if (webcamAsset && result.path) {
-					const attachResult = await window.electronAPI.attachNativeMacWebcamRecording({
-						screenVideoPath: result.path,
-						recordingId: activeNativeRecording.recordingId,
-						webcam: webcamAsset,
-						cursorCaptureMode,
-					});
-					if (attachResult.success) {
-						result.session = attachResult.session;
-					} else {
-						console.error("Failed to attach native macOS webcam recording:", attachResult.error);
-						toast.error(attachResult.error ?? "Failed to store webcam recording");
-					}
+				let webcamLost = false;
+				if (activeWebcamRecorder && result.path) {
+					const webcamBlob = await activeWebcamRecorder.recordedBlobPromise.catch(() => null);
+					const attached =
+						webcamBlob && webcamBlob.size > 0
+							? await attachWebcam(
+									result.path,
+									activeNativeRecording.recordingId,
+									webcamBlob,
+									duration,
+									cursorCaptureMode,
+								)
+							: null;
+					if (attached) result.session = attached;
+					else webcamLost = true;
 				}
 
 				clearNativeRecordingState();
@@ -662,13 +664,12 @@ export function useScreenRecorder(): UseScreenRecorderReturn {
 				}
 
 				await finishAndQuickSave();
+				if (webcamLost) window.clipkeep.recordingTrouble("noWebcam");
 				return true;
 			} catch (error) {
 				console.error("Error saving native macOS recording:", error);
-				toast.error(
-					error instanceof Error ? error.message : "Failed to save native macOS recording",
-				);
-				activeNativeRecording.finalizing = false;
+				clearNativeRecordingState();
+				window.clipkeep.recordingTrouble("notSaved");
 				return true;
 			} finally {
 				if (discardRecordingId.current === activeNativeRecording.recordingId) {

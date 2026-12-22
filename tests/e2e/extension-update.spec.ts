@@ -135,7 +135,14 @@ test("loading it from another folder replaces the old copy and keeps its blurs",
 	).toHaveLength(1);
 	// The open tab never shows what was hidden, and the new copy knows about it.
 	expect(await blurOf(page)).toContain("blur");
-	expect(await toPage({ type: "state" })).toMatchObject({ count: 1 });
+	await expect
+		.poll(async () =>
+			(await worker()).evaluate(async () => {
+				const [tab] = await chrome.tabs.query({ url: "http://127.0.0.1/*" });
+				return chrome.tabs.sendMessage(tab.id, { type: "state" }).catch(() => null);
+			}),
+		)
+		.toMatchObject({ count: 1 });
 	expect(await blurOf(page)).toContain("blur");
 	await toPage({ type: "clear", host: new URL(url).host });
 	await expect.poll(() => blurOf(page)).toBe("none");

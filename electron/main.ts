@@ -46,7 +46,8 @@ import {
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 
-// Nothing leaves this computer. Chromium itself, not only our pages, can go online: it asks Google
+// Nothing leaves this computer. (Looking for updates, only when the person allows it, is the one
+// exception, and goes through clipkeep/release.ts rather than Chromium.) Chromium itself, not only our pages, can go online: it asks Google
 // for a spelling dictionary while the first session is being created, before any code below runs.
 // Refusing every address here, and ignoring proxies, stops that too.
 app.commandLine.appendSwitch(
@@ -640,6 +641,8 @@ app.whenReady().then(async () => {
 
 	// A second guard for our own pages: refuse every web request they could make.
 	session.defaultSession.setSpellCheckerEnabled(false);
+	// Windows shows notifications only from an app it can match with its Start menu entry.
+	app.setAppUserModelId("com.clipkeep.app");
 	session.defaultSession.webRequest.onBeforeRequest(
 		{ urls: ["http://*/*", "https://*/*", "ws://*/*", "wss://*/*"] },
 		(details, callback) => {

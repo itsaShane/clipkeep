@@ -31,6 +31,13 @@ test.beforeAll(async () => {
 	manifest.host_permissions = ["http://127.0.0.1/*", "http://localhost/*"];
 	fs.writeFileSync(manifestPath, JSON.stringify(manifest));
 
+	const scriptPath = path.join(extension, "content.js");
+	const broken = "chrome.storage.local.get = async () => { throw new Error('locked'); };";
+	fs.writeFileSync(
+		scriptPath,
+		`if (location.hash === "#broken") ${broken}\n${fs.readFileSync(scriptPath, "utf8")}`,
+	);
+
 	server = http.createServer((_request, response) => {
 		response.setHeader("content-type", "text/html");
 		response.end(PAGE);
@@ -249,6 +256,111 @@ test("Done and Escape stop choosing in every frame of the page", async () => {
 		})
 		.toBe(true);
 	expect(await button.evaluate((element) => getComputedStyle(element).filter)).toBe("none");
+	await page.close();
+});
+
+test("hides emails in web components and in text with nothing around it", async () => {
+	const page = await context.newPage();
+	await page.goto(url);
+	const { host } = new URL(url);
+	await page.evaluate(() => {
+		const inside = (tag: string, mode: ShadowRootMode, html: string) => {
+			const element = document.createElement(tag);
+			const root = element.attachShadow({ mode });
+			root.innerHTML = html;
+			document.body.append(element);
+			return root;
+		};
+		const roots = {
+			open: inside("div", "open", "<p>ann@example.com</p><i>Plain</i>"),
+			closed: inside("x-card", "closed", "<p>bob@example.com</p><i>Plain</i>"),
+		};
+		Object.assign(window, { roots });
+	});
+	await send({ type: "emails", on: true, host });
+	const filterIn = (which: string, selector: string) =>
+		page.evaluate(
+			([name, target]) => {
+				const { roots } = window as unknown as { roots: Record<string, ShadowRoot> };
+				return getComputedStyle(roots[name].querySelector(target) as Element).filter;
+			},
+			[which, selector],
+		);
+	for (const which of ["open", "closed"]) {
+		expect(await filterIn(which, "p"), which).toContain("blur");
+		expect(await filterIn(which, "i"), which).toBe("none");
+	}
+
+	// A component that only gets its insides later, and one that changes them.
+	await page.evaluate(() => {
+		class Late extends HTMLElement {}
+		customElements.define("x-late", Late);
+		const element = document.createElement("x-late");
+		document.body.append(element);
+		const { roots } = window as unknown as { roots: Record<string, ShadowRoot> };
+		roots.open.innerHTML = "<section>cat@example.com</section>";
+		setTimeout(() => {
+			roots.late = element.attachShadow({ mode: "closed" });
+			roots.late.innerHTML = "<p>dan@example.com</p>";
+		}, 100);
+	});
+	await expect.poll(() => filterIn("open", "section")).toContain("blur");
+	await expect.poll(() => filterIn("late", "p").catch(() => "")).toContain("blur");
+
+	// Text straight in the page: only that text may go, and the page stays readable.
+	await page.evaluate(() => document.body.append("Ask eve@example.com"));
+	const loose = () =>
+		page.evaluate(() =>
+			[...((CSS.highlights.get("clipkeep-email") ?? []) as Iterable<Range>)].map(String),
+		);
+	await expect.poll(loose).toEqual(["Ask eve@example.com"]);
+	expect(await isBlurred(page, "h1")).toBe(false);
+	if (process.env.SHOTS) {
+		await page.screenshot({ path: path.join(process.env.SHOTS, "ext-loose.png") });
+	}
+
+	await send({ type: "clear", host });
+	expect(await filterIn("closed", "p")).toBe("none");
+	expect(await loose()).toEqual([]);
+	await page.close();
+});
+
+test("covers frames that are added later, also those without an address", async () => {
+	const page = await context.newPage();
+	await page.goto(url);
+	const { host } = new URL(url);
+	await send({ type: "emails", on: true, host });
+	await page.evaluate((src) => {
+		const own = document.createElement("iframe");
+		own.id = "own";
+		own.srcdoc = "<p>fay@example.com</p>";
+		const site = document.createElement("iframe");
+		site.id = "site";
+		site.src = src;
+		const blank = document.createElement("iframe");
+		blank.id = "blank";
+		document.body.append(own, site, blank);
+		blank.contentDocument?.body.insertAdjacentHTML("beforeend", "<p>gus@example.com</p>");
+	}, url);
+	for (const id of ["own", "site", "blank"]) {
+		const text = page.frameLocator(`#${id}`).locator("p");
+		await expect
+			.poll(() => text.evaluate((element) => getComputedStyle(element).filter), { message: id })
+			.toContain("blur");
+	}
+	await send({ type: "clear", host });
+	await page.close();
+});
+
+test("hides the whole page when the saved blurs can't be read", async () => {
+	const page = await context.newPage();
+	await page.goto(`${url}#broken`);
+	const notice = page.getByRole("alert");
+	await expect(notice).toContainText("couldn't read the blurs you saved");
+	expect(await isBlurred(page, "h1")).toBe(true);
+	await notice.getByRole("button", { name: "Show the page" }).click();
+	await expect(notice).toHaveCount(0);
+	expect(await isBlurred(page, "h1")).toBe(false);
 	await page.close();
 });
 

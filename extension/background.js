@@ -6,7 +6,15 @@ async function syncAllowedSites() {
 	if (existing.length > 0) await chrome.scripting.unregisterContentScripts({ ids: ["blur"] });
 	if (origins.length === 0) return;
 	await chrome.scripting.registerContentScripts([
-		{ id: "blur", matches: origins, js: ["content.js"], runAt: "document_start", allFrames: true },
+		{
+			id: "blur",
+			matches: origins,
+			js: ["content.js"],
+			runAt: "document_start",
+			allFrames: true,
+			// Frames that a page fills in itself have no address to match.
+			matchOriginAsFallback: true,
+		},
 	]);
 }
 
@@ -15,7 +23,18 @@ let queue = Promise.resolve();
 const sync = () => {
 	queue = queue.then(syncAllowedSites).catch(console.error);
 };
-chrome.runtime.onInstalled.addListener(sync);
+const cover = (tabId) =>
+	chrome.scripting
+		.executeScript({ target: { tabId, allFrames: true }, files: ["content.js"] })
+		.catch(() => undefined);
+chrome.runtime.onInstalled.addListener(async ({ reason }) => {
+	sync();
+	if (reason !== "update") return;
+	// Pages that are open still run the copy from before, which no longer hears about changes.
+	const { origins = [] } = await chrome.permissions.getAll();
+	if (origins.length === 0) return;
+	for (const { id } of await chrome.tabs.query({ url: origins })) if (id) void cover(id);
+});
 chrome.runtime.onStartup.addListener(sync);
 chrome.permissions.onAdded.addListener(sync);
 chrome.permissions.onRemoved.addListener(sync);
@@ -40,6 +59,10 @@ chrome.runtime.onMessage.addListener((message, sender, respond) => {
 	// One frame of a page has something for all of them, such as that choosing is done.
 	if (message.type === "frames" && sender.tab) {
 		chrome.tabs.sendMessage(sender.tab.id, message.message).catch(() => undefined);
+		return;
+	}
+	if (message.type === "cover" && sender.tab) {
+		void cover(sender.tab.id);
 		return;
 	}
 	// Only the popup may ask, never the part of the extension that runs inside web pages.

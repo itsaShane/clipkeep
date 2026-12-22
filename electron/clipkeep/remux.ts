@@ -39,3 +39,15 @@ export async function remuxToMp4(sourcePath: string, targetPath: string): Promis
 		input.dispose();
 	}
 }
+
+/** Whether there is a video in the file that can be played, in whatever format. */
+export async function isReadableVideo(filePath: string): Promise<boolean> {
+	const input = new Input({ source: new FilePathSource(filePath), formats: ALL_FORMATS });
+	try {
+		return (await input.getPrimaryVideoTrack()) !== null && (await input.computeDuration()) > 0;
+	} catch {
+		return false;
+	} finally {
+		input.dispose();
+	}
+}

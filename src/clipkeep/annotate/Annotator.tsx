@@ -120,7 +120,6 @@ const measureText: MeasureText = (line, fontSize) => {
 
 export default function Annotator() {
 	const [image, setImage] = useState<ImageBitmap | null>(null);
-	const [filePath, setFilePath] = useState("");
 	const [failed, setFailed] = useState(false);
 	const [history, setHistory] = useState(newHistory);
 	const [savedDoc, setSavedDoc] = useState<AnnotationDoc>(history.present);
@@ -146,7 +145,6 @@ export default function Annotator() {
 				const init = await window.clipkeep.annotateInit();
 				if (!init) throw new Error("No image");
 				setImage(await createImageBitmap(new Blob([init.data])));
-				setFilePath(init.path);
 			} catch (error) {
 				console.error("Opening the screenshot failed:", error);
 				setFailed(true);
@@ -334,11 +332,9 @@ export default function Annotator() {
 					toast.error(result.error ?? "That didn't work");
 					return;
 				}
-				if (marksSaved) {
-					// Anything changed while it was being saved is still unsaved.
-					setSavedDoc(finalDoc);
-					if (result.path) setFilePath(result.path);
-				}
+				// Anything changed while it was being saved is still unsaved.
+				if (marksSaved) setSavedDoc(finalDoc);
+				if (result.warning) toast.warning(result.warning, { duration: 15_000 });
 				toast.success(result.copied ? `${done} and copied, ready to paste` : done);
 			} catch (error) {
 				toast.error(error instanceof Error ? error.message : "That didn't work");
@@ -350,11 +346,11 @@ export default function Annotator() {
 	);
 
 	const save = useCallback(
-		() => run((png) => window.clipkeep.saveImage(filePath, png, false), "Saved", true),
-		[run, filePath],
+		() => run((png) => window.clipkeep.saveImage(png, false), "Saved", true),
+		[run],
 	);
 	const saveCopy = () =>
-		run((png) => window.clipkeep.saveImage(filePath, png, true), "Saved as a copy", true);
+		run((png) => window.clipkeep.saveImage(png, true), "Saved as a copy", true);
 	const copy = useCallback(
 		() => run((png) => window.clipkeep.copyImage(png), "Copied, ready to paste", false),
 		[run],

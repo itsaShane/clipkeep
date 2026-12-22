@@ -363,7 +363,7 @@ export class StreamingVideoDecoder {
 		// Async frame queue: decoder pushes, consumer pulls.
 		const pendingFrames: VideoFrame[] = [];
 		let frameResolve: ((frame: VideoFrame | null) => void) | null = null;
-		let decodeError: Error | null = null;
+		const failure: { error: Error | null } = { error: null };
 		let decodeDone = false;
 
 		this.decoder = new VideoDecoder({
@@ -381,7 +381,7 @@ export class StreamingVideoDecoder {
 					`[StreamingVideoDecoder] decoder error for codec "${decoderConfig.codec}":`,
 					e.message,
 				);
-				decodeError = new Error(`VideoDecoder error: ${e.message}`);
+				failure.error ??= new Error(`VideoDecoder error: ${e.message}`);
 				if (frameResolve) {
 					const resolve = frameResolve;
 					frameResolve = null;
@@ -422,9 +422,8 @@ export class StreamingVideoDecoder {
 		}
 
 		const getNextFrame = (): Promise<VideoFrame | null> => {
-			if (decodeError) throw decodeError;
 			if (pendingFrames.length > 0) return Promise.resolve(pendingFrames.shift()!);
-			if (decodeDone) return Promise.resolve(null);
+			if (decodeDone || failure.error) return Promise.resolve(null);
 			return new Promise((resolve) => {
 				frameResolve = resolve;
 			});
@@ -458,7 +457,7 @@ export class StreamingVideoDecoder {
 					await this.decoder!.flush();
 				}
 			} catch (e) {
-				decodeError = e instanceof Error ? e : new Error(String(e));
+				failure.error ??= e instanceof Error ? e : new Error(String(e));
 			} finally {
 				decodeDone = true;
 				if (frameResolve) {
@@ -573,6 +572,20 @@ export class StreamingVideoDecoder {
 			heldFrameSec = frameTimeSec;
 		}
 
+		const endedEarly = shouldFailDecodeEndedEarly({
+			cancelled: this.cancelled,
+			lastDecodedFrameSec,
+			requiredEndSec,
+			streamDurationSec: this.metadata.streamDuration,
+		});
+		// A broken file doesn't become a finished export with a frozen picture at the end. Damage
+		// after the part that is needed doesn't matter.
+		const broken = endedEarly && failure.error !== null;
+		if (broken && heldFrame) {
+			(heldFrame as VideoFrame).close();
+			heldFrame = null;
+		}
+
 		// Flush remaining output frames for the last decoded frame.
 		if (heldFrame && segmentIdx < segments.length) {
 			while (!this.cancelled && segmentIdx < segments.length) {
@@ -619,14 +632,15 @@ export class StreamingVideoDecoder {
 		}
 		this.decoder = null;
 
-		if (
-			shouldFailDecodeEndedEarly({
-				cancelled: this.cancelled,
-				lastDecodedFrameSec,
-				requiredEndSec,
-				streamDurationSec: this.metadata.streamDuration,
-			})
-		) {
+		if (broken) {
+			console.error("[StreamingVideoDecoder] the video is damaged:", failure.error);
+			throw new Error(
+				lastDecodedFrameSec === null
+					? "The video is damaged and can't be read."
+					: `The video is damaged after ${lastDecodedFrameSec.toFixed(1)} seconds. Trim off everything after that to export the rest.`,
+			);
+		}
+		if (endedEarly && !this.cancelled) {
 			const decodedAtLabel =
 				lastDecodedFrameSec === null ? "no decoded frame" : `${lastDecodedFrameSec.toFixed(3)}s`;
 			const message = `Decode ended early at ${decodedAtLabel} (needed ${requiredEndSec.toFixed(3)}s) – export may be slightly shorter than expected.`;

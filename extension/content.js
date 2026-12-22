@@ -2,10 +2,16 @@
 	if (window.__clipkeepBlur) return;
 	window.__clipkeepBlur = true;
 
-	const KEY = `site:${location.host}`;
+	/** A frame without an address of its own belongs to the page that made it. */
+	const HOST = location.host || (self.origin === "null" ? "" : new URL(self.origin).host);
+	const KEY = `site:${HOST}`;
 	const EMAIL = /[\w.+-]+@[\w-]+(\.[\w-]+)+/;
 	const EMAIL_MARK = "data-clipkeep-email";
 	const HIDE = "filter: blur(12px) !important; user-select: none !important;";
+	/** For text that has no element around it to blur. */
+	const LOOSE = "clipkeep-email";
+	const HIDE_EMAILS = `[${EMAIL_MARK}] { ${HIDE} }
+::highlight(${LOOSE}) { color: transparent; background-color: rgb(128 128 128 / 0.5); text-shadow: none; }`;
 	const EMPTY = { selectors: [], emails: false };
 
 	let rules = EMPTY;
@@ -25,13 +31,31 @@
 	function applyRules() {
 		attachStyle();
 		style.textContent = rules.selectors.map((selector) => `${selector} { ${HIDE} }`).join("\n");
-		if (rules.emails) style.textContent += `\n[${EMAIL_MARK}] { ${HIDE} }`;
+		if (rules.emails) style.textContent += `\n${HIDE_EMAILS}`;
+		for (const inner of shadows.values()) inner.textContent = rules.emails ? HIDE_EMAILS : "";
+		if (!rules.emails) {
+			loose.clear();
+			looseRanges = new WeakMap();
+		}
 	}
 
-	const SKIP = new Set(["SCRIPT", "STYLE", "NOSCRIPT", "TITLE", "BODY", "HTML"]);
-	const mark = (element) => {
-		if (element && !SKIP.has(element.tagName)) element.setAttribute(EMAIL_MARK, "");
-	};
+	const NOT_SHOWN = new Set(["SCRIPT", "STYLE", "NOSCRIPT", "TITLE", "TEMPLATE"]);
+	const TOO_BIG = new Set(["BODY", "HTML"]);
+	const loose = new Highlight();
+	let looseRanges = new WeakMap();
+	/** Hides a piece of text through what is around it, or by itself when that is the whole page. */
+	function hideText(text) {
+		const parent = text.parentElement;
+		if (parent && !TOO_BIG.has(parent.tagName)) {
+			parent.setAttribute(EMAIL_MARK, "");
+			return;
+		}
+		const range = looseRanges.get(text) ?? document.createRange();
+		range.selectNodeContents(text);
+		looseRanges.set(text, range);
+		loose.add(range);
+		CSS.highlights.set(LOOSE, loose);
+	}
 	const INLINE = new Set(
 		"A ABBR B BDI CITE CODE EM FONT I KBD LABEL MARK Q S SAMP SMALL SPAN STRONG SUB SUP U WBR".split(
 			" ",
@@ -39,9 +63,11 @@
 	);
 	const isInline = (element) => INLINE.has(element.tagName) || element.tagName.includes("-");
 	function blockOf(node) {
-		let element = node.parentElement;
-		while (element?.parentElement && isInline(element)) element = element.parentElement;
-		return element;
+		let around = node.parentNode;
+		while (around instanceof Element && around.parentNode && isInline(around)) {
+			around = around.parentNode;
+		}
+		return around;
 	}
 
 	/** An email can be in pieces, such as one with its domain in bold: join this text's neighbours. */
@@ -80,12 +106,16 @@
 		range.setStart(parts[0], 0);
 		range.setEnd(parts.at(-1), parts.at(-1).length);
 		const around = range.commonAncestorContainer;
-		if (SKIP.has(around.tagName)) for (const part of parts) mark(part.parentElement);
-		else mark(around);
+		if (around instanceof Element && !TOO_BIG.has(around.tagName)) {
+			around.setAttribute(EMAIL_MARK, "");
+		} else {
+			for (const part of parts) hideText(part);
+		}
 	}
 
 	function markText(node, changed) {
-		if (EMAIL.test(node.data)) mark(node.parentElement);
+		if (NOT_SHOWN.has(node.parentElement?.tagName)) return;
+		if (EMAIL.test(node.data)) hideText(node);
 		// Every email has an @, so on a whole page only the text with one needs a closer look.
 		else if (changed ? node.data.trim() : node.data.includes("@")) markSplit(node);
 	}
@@ -94,7 +124,7 @@
 			markText(root, true);
 			return;
 		}
-		if (root.nodeType !== Node.ELEMENT_NODE && root !== document) return;
+		if (!("querySelectorAll" in root)) return;
 		const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
 		let last = null;
 		while (walker.nextNode()) {
@@ -103,6 +133,66 @@
 			last = walker.currentNode;
 		}
 		if (last) markText(last, true);
+		if (root instanceof Element) enterShadow(root);
+		for (const element of root.querySelectorAll("*")) enterShadow(element);
+	}
+
+	// ---------------------------------------------------------------- web components
+
+	/**
+	 * The insides of web components, each with the style that hides emails there: the page's own
+	 * styles and searches stop at their edge.
+	 */
+	const shadows = new Map();
+	/** Components that have no inside yet, and for how long they have been ready to make one. */
+	const waiting = new Map();
+	const CAN_HAVE_SHADOW = new Set(
+		"ARTICLE ASIDE BLOCKQUOTE BODY DIV FOOTER H1 H2 H3 H4 H5 H6 HEADER MAIN NAV P SECTION SPAN".split(
+			" ",
+		),
+	);
+
+	function enterShadow(element) {
+		const isComponent = element.tagName.includes("-");
+		if (!(element instanceof HTMLElement)) return;
+		if (!isComponent && !CAN_HAVE_SHADOW.has(element.tagName)) return;
+		// A copy left over from before an update can only see the ones that are open to everyone.
+		const root = chrome.runtime?.id
+			? chrome.dom.openOrClosedShadowRoot(element)
+			: element.shadowRoot;
+		if (!root) {
+			if (isComponent && !waiting.has(element)) waiting.set(element, 0);
+			return;
+		}
+		waiting.delete(element);
+		if (shadows.has(root)) return;
+		// As in the page itself: what a copy from before an update hid must stay clearable.
+		for (const other of root.querySelectorAll("style")) {
+			if (other.textContent.includes(HIDE)) other.remove();
+		}
+		const inner = document.createElement("style");
+		inner.textContent = HIDE_EMAILS;
+		root.append(inner);
+		shadows.set(root, inner);
+		observer.observe(root, WATCH);
+		root.addEventListener("load", coverNewFrame, true);
+		markEmails(root);
+	}
+
+	function tendShadows() {
+		for (const [element, frames] of waiting) {
+			if (!element.isConnected || frames > 60) waiting.delete(element);
+			else if (element.matches(":defined")) {
+				waiting.set(element, frames + 1);
+				enterShadow(element);
+			}
+		}
+		for (const [root, inner] of shadows) {
+			if (!root.isConnected) {
+				inner.remove();
+				shadows.delete(root);
+			} else if (inner.parentNode !== root) root.append(inner);
+		}
 	}
 
 	/**
@@ -113,22 +203,35 @@
 	function watchFields() {
 		watching = rules.emails;
 		if (!watching) return;
-		for (const field of document.querySelectorAll("input, textarea")) {
-			const hide = field.type === "email" || EMAIL.test(field.value);
-			if (hide !== field.hasAttribute(EMAIL_MARK)) field.toggleAttribute(EMAIL_MARK, hide);
+		tendShadows();
+		for (const root of [document, ...shadows.keys()]) {
+			for (const field of root.querySelectorAll("input, textarea")) {
+				const hide = field.type === "email" || EMAIL.test(field.value);
+				if (hide !== field.hasAttribute(EMAIL_MARK)) field.toggleAttribute(EMAIL_MARK, hide);
+			}
 		}
 		requestAnimationFrame(watchFields);
 	}
 
 	// This runs before the browser paints, so new content is never on screen unblurred.
-	new MutationObserver((changes) => {
+	const WATCH = { childList: true, subtree: true, characterData: true };
+	const observer = new MutationObserver((changes) => {
 		attachStyle();
 		if (!rules.emails) return;
 		for (const change of changes) {
 			if (change.type === "characterData") markText(change.target, true);
 			for (const node of change.addedNodes) markEmails(node);
 		}
-	}).observe(document, { childList: true, subtree: true, characterData: true });
+	});
+	observer.observe(document, WATCH);
+
+	// This runs in the frames that exist when it starts. One that loads later has to be asked for.
+	function coverNewFrame(event) {
+		if (event.target instanceof HTMLIFrameElement && chrome.runtime?.id) {
+			chrome.runtime.sendMessage({ type: "cover" }).catch(() => undefined);
+		}
+	}
+	document.addEventListener("load", coverNewFrame, true);
 
 	document.addEventListener(
 		"input",
@@ -144,7 +247,7 @@
 	function setRules(next) {
 		rules = { ...EMPTY, ...next };
 		applyRules();
-		if (rules.emails) markEmails(document);
+		if (rules.emails) for (const root of [document, ...shadows.keys()]) markEmails(root);
 		if (!watching) watchFields();
 		updateBar();
 	}
@@ -347,7 +450,7 @@
 		if (window !== window.top) bar.style.display = "none";
 		root.querySelector(".clear").onclick = () => {
 			save(EMPTY);
-			tellFrames({ type: "clear", host: location.host });
+			tellFrames({ type: "clear", host: HOST });
 		};
 		root.querySelector(".done").onclick = stopEverywhere;
 		document.documentElement.append(host);
@@ -362,28 +465,59 @@
 
 	// ---------------------------------------------------------------- starting up
 
-	// Acting before the saved blurs are read would replace them.
-	const ready = chrome.storage.local.get(KEY).then(
-		(stored) => {
-			setRules(stored[KEY]);
-			// After an update, the copy from before it stays in open pages but no longer hears about
-			// changes, so what it blurred could never be cleared. This one has the same rules by now.
-			for (const other of document.querySelectorAll("style")) {
-				if (other !== style && other.textContent.includes(HIDE)) other.textContent = "";
+	async function readRules() {
+		for (let tries = 3; ; tries--) {
+			try {
+				return (await chrome.storage.local.get(KEY))[KEY];
+			} catch (error) {
+				if (tries === 1) throw error;
+				await new Promise((resolve) => setTimeout(resolve, 100));
 			}
-		},
-		() => applyRules(),
-	);
+		}
+	}
+
+	/** Without the saved blurs there is no telling what must stay hidden, so hide everything. */
+	function hideEverything() {
+		attachStyle();
+		style.textContent = "body { filter: blur(24px) !important; pointer-events: none !important; }";
+		if (window !== window.top) return;
+		const notice = document.createElement("div");
+		notice.style.cssText = "all: initial; position: fixed; z-index: 2147483647;";
+		notice.attachShadow({ mode: "open" }).innerHTML = `
+			<style>
+				div { position: fixed; top: 24px; left: 50%; transform: translateX(-50%); display: flex; gap: 12px; align-items: center; padding: 12px 16px; border-radius: 12px; background: #111318; color: #fff; font: 500 14px system-ui, sans-serif; box-shadow: 0 8px 30px rgb(0 0 0 / 0.35); }
+				button { font: inherit; color: #06150e; background: #34b27b; border: 0; border-radius: 8px; padding: 7px 12px; cursor: pointer; white-space: nowrap; }
+			</style>
+			<div role="alert">
+				<span>ClipKeep couldn't read the blurs you saved for this site, so everything is blurred. Reload to try again.</span>
+				<button>Show the page</button>
+			</div>`;
+		notice.shadowRoot.querySelector("button").onclick = () => {
+			notice.remove();
+			applyRules();
+		};
+		document.documentElement.append(notice);
+	}
+
+	// Acting before the saved blurs are read would replace them.
+	const ready = readRules().then((stored) => {
+		setRules(stored);
+		// After an update, the copy from before it stays in open pages but no longer hears about
+		// changes, so what it blurred could never be cleared. This one has the same rules by now.
+		for (const other of document.querySelectorAll("style")) {
+			if (other !== style && other.textContent.includes(HIDE)) other.textContent = "";
+		}
+	}, hideEverything);
 
 	chrome.runtime.onMessage.addListener((message, _sender, reply) => {
 		ready.then(() => {
 			if (message.type === "pick") startPicking();
 			if (message.type === "stop") stopPicking();
 			if (message.type === "state" && window === window.top) {
-				reply({ host: location.host, count: rules.selectors.length, emails: rules.emails });
+				reply({ host: HOST, count: rules.selectors.length, emails: rules.emails });
 			}
 			// Another site embedded in this page follows along, but what it has saved stays as it is.
-			const change = message.host === location.host ? save : setRules;
+			const change = message.host === HOST ? save : setRules;
 			if (message.type === "emails") change({ ...rules, emails: message.on });
 			if (message.type === "clear") change(EMPTY);
 		});

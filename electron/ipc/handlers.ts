@@ -37,10 +37,12 @@ import type {
 	ProjectPathResult,
 } from "../../src/native/contracts";
 import { clearRecordingArea } from "../clipkeep";
+import { discardRecordingFile } from "../clipkeep/discard";
 import {
 	cursorSidecarPath,
 	isWithin as isWithinLibraryDir,
 	sessionSidecarPath,
+	writeWhole,
 } from "../clipkeep/library";
 import { readLog } from "../clipkeep/log";
 import { getLibraryDir } from "../clipkeep/settings";
@@ -50,6 +52,7 @@ import { createCursorRecordingSession } from "../native-bridge/cursor/recording/
 import { requestMacCursorAccessibilityAccess } from "../native-bridge/cursor/recording/macNativeCursorRecordingSession";
 import type { CursorRecordingSession } from "../native-bridge/cursor/recording/session";
 import { patchWebmDurationOnDisk } from "../recording/webm-duration";
+import { endCaptureHelper } from "./captureHelper";
 import { registerNativeBridgeHandlers } from "./nativeBridge";
 import { RecordingStreamRegistry, registerRecordingStreamHandlers } from "./recordingStream";
 
@@ -353,7 +356,7 @@ type SelectedSource = {
 	[key: string]: unknown;
 };
 
-type AttachNativeMacWebcamRecordingInput = {
+type AttachNativeWebcamRecordingInput = {
 	screenVideoPath?: string;
 	recordingId?: number;
 	webcam?: RecordedVideoAssetInput;
@@ -1202,6 +1205,9 @@ function waitForNativeMacCaptureStop(proc: ChildProcessWithoutNullStreams) {
 				resolve(String(event.screenPath ?? nativeMacCaptureTargetPath ?? ""));
 				return;
 			}
+			// The system ended the capture, for example because a display went away. The helper
+			// finishes the file by itself and then says it stopped.
+			if (event.code === "capture-stopped-with-error") return;
 			if (event.event === "error") {
 				cleanup();
 				reject(new Error(String(event.message ?? event.code ?? "Native macOS capture failed")));
@@ -2038,8 +2044,8 @@ export function registerIpcHandlers(
 			if (discard) {
 				pendingCursorRecordingData = null;
 				await Promise.all([
-					fs.rm(screenVideoPath, { force: true }),
-					preferredWebcamPath ? fs.rm(preferredWebcamPath, { force: true }) : Promise.resolve(),
+					discardRecordingFile(screenVideoPath),
+					preferredWebcamPath ? discardRecordingFile(preferredWebcamPath) : Promise.resolve(),
 					fs.rm(`${screenVideoPath}.cursor.json`, { force: true }),
 				]);
 				return { success: true, discarded: true };
@@ -2078,7 +2084,14 @@ export function registerIpcHandlers(
 			};
 		} catch (error) {
 			console.error("Failed to stop native Windows recording:", error);
+			await endCaptureHelper(proc);
 			await stopCursorRecording();
+			if (discard) {
+				// Left there, the next start would save it as if a crash had cut it off.
+				if (preferredPath) await discardRecordingFile(preferredPath);
+				if (preferredWebcamPath) await discardRecordingFile(preferredWebcamPath);
+				return { success: true, discarded: true };
+			}
 			return { success: false, error: String(error) };
 		} finally {
 			nativeWindowsCaptureProcess = null;
@@ -2126,7 +2139,7 @@ export function registerIpcHandlers(
 			if (discard) {
 				pendingCursorRecordingData = null;
 				await Promise.all([
-					fs.rm(screenVideoPath, { force: true }),
+					discardRecordingFile(screenVideoPath),
 					fs.rm(`${screenVideoPath}.cursor.json`, { force: true }),
 				]);
 				return { success: true, discarded: true };
@@ -2159,7 +2172,12 @@ export function registerIpcHandlers(
 			};
 		} catch (error) {
 			console.error("Failed to stop native macOS recording:", error);
+			await endCaptureHelper(proc);
 			await stopCursorRecording();
+			if (discard) {
+				if (preferredPath) await discardRecordingFile(preferredPath);
+				return { success: true, discarded: true };
+			}
 			return { success: false, error: error instanceof Error ? error.message : String(error) };
 		} finally {
 			nativeMacCaptureProcess = null;
@@ -2178,30 +2196,27 @@ export function registerIpcHandlers(
 		}
 	});
 
+	// Adds the webcam next to a finished screen recording, without touching the recording itself.
 	ipcMain.handle(
-		"attach-native-mac-webcam-recording",
-		async (_, payload: AttachNativeMacWebcamRecordingInput) => {
+		"attach-native-webcam-recording",
+		async (_, payload: AttachNativeWebcamRecordingInput) => {
 			try {
-				if (process.platform !== "darwin") {
-					return { success: false, error: "Native macOS webcam attachment requires macOS." };
-				}
-
 				const screenVideoPath = normalizeVideoSourcePath(payload.screenVideoPath);
 				if (!screenVideoPath || !isPathWithinDir(screenVideoPath, RECORDINGS_DIR)) {
 					return {
 						success: false,
-						error: "Native macOS webcam attachment requires a recording output path.",
+						error: "Webcam attachment requires a recording output path.",
 					};
 				}
 
 				await fs.access(screenVideoPath, fsConstants.R_OK);
 
 				if (!payload.webcam?.fileName || !payload.webcam.videoData) {
-					return { success: false, error: "Native macOS webcam attachment is missing video data." };
+					return { success: false, error: "Webcam attachment is missing video data." };
 				}
 
 				const webcamVideoPath = resolveRecordingOutputPath(payload.webcam.fileName);
-				await fs.writeFile(webcamVideoPath, Buffer.from(payload.webcam.videoData));
+				await writeWhole(webcamVideoPath, Buffer.from(payload.webcam.videoData));
 
 				const createdAt =
 					typeof payload.recordingId === "number" && Number.isFinite(payload.recordingId)
@@ -2227,10 +2242,10 @@ export function registerIpcHandlers(
 					success: true,
 					path: screenVideoPath,
 					session,
-					message: "Native macOS webcam recording attached successfully",
+					message: "Webcam recording attached successfully",
 				};
 			} catch (error) {
-				console.error("Failed to attach native macOS webcam recording:", error);
+				console.error("Failed to attach webcam recording:", error);
 				return {
 					success: false,
 					error: error instanceof Error ? error.message : String(error),

@@ -32,6 +32,7 @@ import type {
 	Rect,
 	SettingsPayload,
 	StartRecordingCommand,
+	UpdateStep,
 } from "../../src/clipkeep/types";
 import {
 	type BrowserAction,
@@ -54,6 +55,7 @@ import {
 } from "./library";
 import { log, openLog, saveLogCopy } from "./log";
 import { getLibraryDir, getSettings, isSyncedFolder, updateSettings } from "./settings";
+import { startUpdates, updateChoiceChanged, updateState, updateStep } from "./updates";
 import {
 	createAnnotateWindow,
 	createAreaOverlay,
@@ -598,6 +600,8 @@ function settingsPayload(): SettingsPayload {
 		libraryIsSynced: isSyncedFolder(settings.libraryDir),
 		failedHotkeys,
 		extensionFolder: extensionReady ? extensionFolder() : null,
+		version: app.getVersion(),
+		update: updateState(),
 	};
 }
 
@@ -610,6 +614,7 @@ async function applySettings(patch: Partial<ClipKeepSettings>): Promise<Settings
 	if (patch.openAtLogin !== undefined && app.isPackaged) {
 		app.setLoginItemSettings({ openAtLogin: getSettings().openAtLogin });
 	}
+	if (patch.updates) updateChoiceChanged();
 	return settingsPayload();
 }
 
@@ -664,23 +669,27 @@ async function tellAboutUnreadable(files: string[]) {
 	if (response === 1) shell.showItemInFolder(files[files.length - 1]);
 }
 
+const TROUBLE: Record<RecordingTrouble, { message: string; detail: string }> = {
+	endedEarly: {
+		message: "The recording ended early",
+		detail:
+			"Your disk stopped taking the video, most likely because it's full. Everything up to that point is saved.",
+	},
+	notSaved: {
+		message: "The recording isn't in your library yet",
+		detail:
+			"It couldn't be saved, for example because the disk is full or the library folder is missing. What was recorded is kept. Sort that out, then restart ClipKeep and it tries again.",
+	},
+	noWebcam: {
+		message: "The webcam video couldn't be saved",
+		detail: "The recording of your screen is saved as usual, without the webcam.",
+	},
+};
+
 function tellAboutTrouble(kind: RecordingTrouble) {
+	if (!Object.keys(TROUBLE).includes(kind)) return;
 	log("WARN", "capture", `Recording trouble: ${kind}`);
-	void dialog.showMessageBox({
-		type: "warning",
-		...(kind === "endedEarly"
-			? {
-					message: "The recording ended early",
-					detail:
-						"Your disk stopped taking the video, most likely because it's full. Everything up to that point is saved.",
-				}
-			: {
-					message: "The recording isn't in your library yet",
-					detail:
-						"It couldn't be saved, for example because the disk is full or the library folder is missing. What was recorded is kept. Sort that out, then restart ClipKeep and it tries again.",
-				}),
-		buttons: ["OK"],
-	});
+	void dialog.showMessageBox({ type: "warning", ...TROUBLE[kind], buttons: ["OK"] });
 }
 
 /** Save recordings an earlier run couldn't finish, and show the newest so it isn't a surprise. */
@@ -709,6 +718,12 @@ function copyPng(png: Buffer): boolean {
 	if (image.isEmpty()) return false;
 	clipboard.writeImage(image);
 	return true;
+}
+
+function toJpeg(png: Buffer): Buffer {
+	const image = nativeImage.createFromBuffer(png);
+	if (image.isEmpty()) throw new Error("The picture couldn't be converted to a JPEG");
+	return image.toJPEG(95);
 }
 
 /** Only files in the library can be opened, copied, renamed or binned from a window. */
@@ -808,6 +823,12 @@ export function registerClipKeep(clipKeepHost: ClipKeepHost) {
 	ipcMain.handle("clipkeep:rename-item", async (_event, filePath: string, name: string) => {
 		try {
 			const result = await renameItem(filePath, name);
+			// A window it is open in follows, or saving there would leave this file as it was.
+			for (const entry of annotators.values()) {
+				if (result.path && path.resolve(entry.path) === path.resolve(filePath)) {
+					entry.path = result.path;
+				}
+			}
 			notifyLibrary();
 			return result;
 		} catch (error) {
@@ -834,23 +855,27 @@ export function registerClipKeep(clipKeepHost: ClipKeepHost) {
 	});
 	ipcMain.handle(
 		"clipkeep:save-image",
-		async (_event, filePath: unknown, png: ArrayBuffer, asCopy: boolean): Promise<ActionResult> => {
-			if (!isLibraryFile(filePath) || !isImageFile(filePath)) {
-				return { success: false, error: "Not a ClipKeep file" };
-			}
+		async (event, png: ArrayBuffer, asCopy: boolean): Promise<ActionResult> => {
+			const entry = annotators.get(event.sender.id);
+			if (!entry) return { success: false, error: "This picture is no longer open" };
 			try {
-				const parsed = path.parse(filePath);
+				const { dir, name, ext } = path.parse(entry.path);
 				const data = Buffer.from(png);
-				let target = filePath;
-				if (asCopy || parsed.ext.toLowerCase() !== ".png") {
-					target = await saveNew(parsed.dir, `${parsed.name} edited`, ".png", data);
+				let warning: string | undefined;
+				if (asCopy) {
+					entry.path = await saveNew(dir, `${name} edited`, ".png", data);
 				} else {
-					await writeWhole(filePath, data);
+					const there = await fs.stat(entry.path).catch(() => null);
+					if (!there) {
+						warning =
+							"The original was moved, renamed or deleted outside ClipKeep. If it still exists, it isn't changed.";
+					}
+					await writeWhole(entry.path, ext.toLowerCase() === ".png" ? data : toJpeg(data));
 				}
 				notifyLibrary();
 				// Until now the clipboard held the unedited picture, without its blurs.
 				const copied = getSettings().copyToClipboard && copyPng(data);
-				return { success: true, path: target, copied };
+				return { success: true, path: entry.path, copied, warning };
 			} catch (error) {
 				return { success: false, error: message(error) };
 			}
@@ -896,6 +921,7 @@ export function registerClipKeep(clipKeepHost: ClipKeepHost) {
 		return { success: true };
 	});
 
+	ipcMain.handle("clipkeep:update-step", (_event, step: UpdateStep) => updateStep(step));
 	ipcMain.handle("clipkeep:open-log", async (): Promise<ActionResult> => {
 		const error = await openLog();
 		return error ? { success: false, error } : { success: true };
@@ -918,5 +944,10 @@ export function registerClipKeep(clipKeepHost: ClipKeepHost) {
 	);
 	registerHotkeys();
 	guardQuit();
+	startUpdates({
+		changed: settingsChanged,
+		isBusy: () => recording || isSaving(),
+		show: openLibrary,
+	});
 	void recoverEarlierRecordings();
 }

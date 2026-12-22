@@ -119,13 +119,13 @@ contextBridge.exposeInMainWorld("electronAPI", {
 	stopNativeMacRecording: (discard?: boolean) => {
 		return ipcRenderer.invoke("stop-native-mac-recording", discard);
 	},
-	attachNativeMacWebcamRecording: (payload: {
+	attachNativeWebcamRecording: (payload: {
 		screenVideoPath: string;
 		recordingId: number;
 		webcam: { fileName: string; videoData: ArrayBuffer };
 		cursorCaptureMode?: import("../src/lib/recordingSession").CursorCaptureMode;
 	}) => {
-		return ipcRenderer.invoke("attach-native-mac-webcam-recording", payload);
+		return ipcRenderer.invoke("attach-native-webcam-recording", payload);
 	},
 	getCursorTelemetry: (videoPath?: string) => {
 		return ipcRenderer.invoke("get-cursor-telemetry", videoPath);
@@ -313,7 +313,7 @@ const clipkeep: ClipKeepApi = {
 	renameItem: (path, name) => ipcRenderer.invoke("clipkeep:rename-item", path, name),
 	dragItem: (path) => ipcRenderer.send("clipkeep:drag-item", path),
 	annotateInit: () => ipcRenderer.invoke("clipkeep:annotate-init"),
-	saveImage: (path, png, asCopy) => ipcRenderer.invoke("clipkeep:save-image", path, png, asCopy),
+	saveImage: (png, asCopy) => ipcRenderer.invoke("clipkeep:save-image", png, asCopy),
 	copyImage: (png) => ipcRenderer.invoke("clipkeep:copy-image", png),
 	setAnnotateDirty: (dirty) => ipcRenderer.send("clipkeep:annotate-dirty", dirty),
 	getSettings: () => ipcRenderer.invoke("clipkeep:get-settings"),
@@ -323,6 +323,7 @@ const clipkeep: ClipKeepApi = {
 	openLibraryDir: () => ipcRenderer.invoke("clipkeep:open-library-dir"),
 	onSettingsChanged: (callback) => subscribe<void>("clipkeep:settings-changed", callback),
 	extensionSetup: (step) => ipcRenderer.invoke("clipkeep:extension-setup", step),
+	updateStep: (step) => ipcRenderer.invoke("clipkeep:update-step", step),
 	openLog: () => ipcRenderer.invoke("clipkeep:open-log"),
 	saveLogCopy: () => ipcRenderer.invoke("clipkeep:save-log"),
 };

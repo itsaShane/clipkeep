@@ -7,8 +7,9 @@ import { pathToFileURL } from "node:url";
 import { app, clipboard, nativeImage, shell } from "electron";
 import { captureBaseName, sanitizeFileName } from "../../src/clipkeep/names";
 import type { ActionResult, LibraryItem } from "../../src/clipkeep/types";
+import { finishDiscarding } from "./discard";
 import { log } from "./log";
-import { remuxToMp4 } from "./remux";
+import { isReadableVideo, remuxToMp4 } from "./remux";
 import { getLibraryDir } from "./settings";
 
 const VIDEO_EXTENSIONS = new Set([".mp4", ".webm", ".mov"]);
@@ -158,7 +159,7 @@ export async function publishRecording(
 	if (!alreadyFinal && (await remuxToMp4(rawPath, part))) {
 		finished = await placeFile(part, libraryDir, base, ".mp4");
 		await removeQuietly(rawPath);
-	} else if (keepIfUnreadable) {
+	} else if (keepIfUnreadable && !(await isReadableVideo(rawPath))) {
 		throw new UnreadableRecording();
 	} else {
 		finished = await moveInto(rawPath, libraryDir, base, path.extname(rawPath).toLowerCase());
@@ -179,7 +180,10 @@ export async function recoverRecordings(): Promise<{ recovered: string[]; unread
 	}
 	const recovered: string[] = [];
 	const unreadable: string[] = [];
-	for (const name of await fs.readdir(workDir()).catch(() => [])) {
+	const names = await fs.readdir(workDir()).catch(() => []);
+	const discarded = await finishDiscarding(names, (name) => path.join(workDir(), name));
+	for (const name of names) {
+		if (discarded.has(name)) continue;
 		const createdAt = Number(/^recording-(\d+)\.(?:webm|mp4)$/.exec(name)?.[1]);
 		if (!createdAt) continue;
 		const rawPath = path.join(workDir(), name);
@@ -189,10 +193,12 @@ export async function recoverRecordings(): Promise<{ recovered: string[]; unread
 				await removeQuietly(rawPath);
 				continue;
 			}
-			const webcam = path.join(workDir(), `recording-${createdAt}-webcam.webm`);
+			const webcam = names.find((other) =>
+				[".webm", ".mp4"].some((ext) => other === `recording-${createdAt}-webcam${ext}`),
+			);
 			const session = (await readSession(rawPath)) ?? {
 				createdAt,
-				...((await exists(webcam)) ? { webcamVideoPath: webcam } : {}),
+				...(webcam ? { webcamVideoPath: path.join(workDir(), webcam) } : {}),
 			};
 			const finished = await publishRecording(rawPath, createdAt, false, true);
 			await fs.writeFile(

@@ -407,7 +407,8 @@ export default function VideoEditor() {
 			// over it (even if it has zero zooms because the user deleted them all).
 			autoProcessedSourceRef.current = sourcePath;
 
-			pushState({
+			// Undo must not bring back the edits of whatever was open before.
+			resetState({
 				wallpaper: normalizedEditor.wallpaper,
 				shadowIntensity: normalizedEditor.shadowIntensity,
 				showBlur: normalizedEditor.showBlur,
@@ -477,7 +478,7 @@ export default function VideoEditor() {
 			);
 			return true;
 		},
-		[pushState],
+		[resetState],
 	);
 
 	const currentProjectSnapshot = useMemo(() => {
@@ -546,6 +547,14 @@ export default function VideoEditor() {
 
 	const hasUnsavedChanges = hasProjectUnsavedChanges(currentProjectSnapshot, lastSavedSnapshot);
 
+	// A video that was just opened has no edits yet, whatever the settings are that it starts with.
+	const [isFreshVideo, setIsFreshVideo] = useState(false);
+	useEffect(() => {
+		if (!isFreshVideo || !currentProjectSnapshot) return;
+		setLastSavedSnapshot(currentProjectSnapshot);
+		setIsFreshVideo(false);
+	}, [isFreshVideo, currentProjectSnapshot]);
+
 	useEffect(() => {
 		async function loadInitialData() {
 			try {
@@ -573,18 +582,7 @@ export default function VideoEditor() {
 					setWebcamVideoPath(webcamSourcePath ? toFileUrl(webcamSourcePath) : null);
 					setRecordingCursorCaptureMode(session.cursorCaptureMode ?? null);
 					setCurrentProjectPath(null);
-					setLastSavedSnapshot(
-						createProjectSnapshot(
-							{
-								screenVideoPath: sourcePath,
-								...(webcamSourcePath ? { webcamVideoPath: webcamSourcePath } : {}),
-								...(session.cursorCaptureMode
-									? { cursorCaptureMode: session.cursorCaptureMode }
-									: {}),
-							},
-							INITIAL_EDITOR_STATE,
-						),
-					);
+					setIsFreshVideo(true);
 					return;
 				}
 
@@ -594,9 +592,7 @@ export default function VideoEditor() {
 					setVideoPath(toFileUrl(result.path));
 					setRecordingCursorCaptureMode(null);
 					setCurrentProjectPath(null);
-					setLastSavedSnapshot(
-						createProjectSnapshot({ screenVideoPath: result.path }, INITIAL_EDITOR_STATE),
-					);
+					setIsFreshVideo(true);
 				}
 				// No video/project/session, so leave videoPath null and let the
 				// EditorEmptyState dashboard render instead of an error screen.
@@ -741,16 +737,10 @@ export default function VideoEditor() {
 		],
 	);
 
+	// A finished export that couldn't be written is work too: making it again can take minutes.
 	useEffect(() => {
-		window.electronAPI.setHasUnsavedChanges(hasUnsavedChanges);
-	}, [hasUnsavedChanges]);
-
-	useEffect(() => {
-		const cleanup = window.electronAPI.onRequestSaveBeforeClose(async () => {
-			return saveProject(false);
-		});
-		return () => cleanup();
-	}, [saveProject]);
+		window.electronAPI.setHasUnsavedChanges(hasUnsavedChanges || unsavedExport !== null);
+	}, [hasUnsavedChanges, unsavedExport]);
 
 	useEffect(() => {
 		const cleanup = window.electronAPI.onRequestCloseConfirm(() => {
@@ -1825,8 +1815,9 @@ export default function VideoEditor() {
 		[handleShowExportedFile, t, rawT],
 	);
 
-	const handleSaveUnsavedExport = useCallback(async () => {
-		if (!unsavedExport) return;
+	/** Returns whether the export is now on disk. */
+	const handleSaveUnsavedExport = useCallback(async (): Promise<boolean> => {
+		if (!unsavedExport) return true;
 		try {
 			const pickResult = await window.electronAPI.pickExportSavePath(
 				unsavedExport.fileName,
@@ -1834,7 +1825,7 @@ export default function VideoEditor() {
 			);
 			if (pickResult.canceled || !pickResult.success || !pickResult.path) {
 				toast.info("Export canceled");
-				return;
+				return false;
 			}
 			const saveResult = await window.electronAPI.writeExportToPath(
 				unsavedExport.arrayBuffer,
@@ -1843,14 +1834,14 @@ export default function VideoEditor() {
 			if (saveResult.success && saveResult.path) {
 				setUnsavedExport(null);
 				handleExportSaved(unsavedExport.format === "gif" ? "GIF" : "Video", saveResult.path);
-			} else {
-				toast.error(
-					buildSaveDiagnosticMessage(
-						unsavedExport.format === "gif" ? "GIF" : "Video",
-						saveResult.message || "Failed to save export",
-					),
-				);
+				return true;
 			}
+			toast.error(
+				buildSaveDiagnosticMessage(
+					unsavedExport.format === "gif" ? "GIF" : "Video",
+					saveResult.message || "Failed to save export",
+				),
+			);
 		} catch (error) {
 			console.error("Error saving unsaved export:", error);
 			toast.error(
@@ -1860,7 +1851,16 @@ export default function VideoEditor() {
 				),
 			);
 		}
+		return false;
 	}, [unsavedExport, handleExportSaved]);
+
+	useEffect(() => {
+		const cleanup = window.electronAPI.onRequestSaveBeforeClose(async () => {
+			if (!(await handleSaveUnsavedExport())) return false;
+			return hasUnsavedChanges ? saveProject(false) : true;
+		});
+		return () => cleanup();
+	}, [handleSaveUnsavedExport, hasUnsavedChanges, saveProject]);
 
 	const handleExport = useCallback(
 		async (settings: ExportSettings) => {
@@ -2555,6 +2555,7 @@ export default function VideoEditor() {
 							setVideoSourcePath(path);
 							setWebcamVideoPath(null);
 							setWebcamVideoSourcePath(null);
+							setIsFreshVideo(true);
 						}}
 						onProjectOpened={async (project, path) => {
 							const restored = await applyLoadedProject(project, path);

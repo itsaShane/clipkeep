@@ -7,7 +7,7 @@
   // Fetch the auto-caption model + ORT wasm into caption-assets/ before packaging (idempotent).
   "beforePack": "scripts/before-pack.cjs",
   "npmRebuild": false,
-  // Never look for or publish updates: the app makes no internet connections.
+  // Releases are made by hand, and electron/clipkeep/updates.ts looks for them.
   "publish": null,
   "compression": "normal",
   "directories": {

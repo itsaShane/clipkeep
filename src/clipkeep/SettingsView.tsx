@@ -7,7 +7,7 @@ import {
 	HOTKEY_LABELS,
 	type HotkeyAction,
 } from "./settings";
-import type { ExtensionSetupStep, SettingsPayload } from "./types";
+import type { ExtensionSetupStep, SettingsPayload, UpdateStep } from "./types";
 
 function Section({ title, children }: { title: string; children: ReactNode }) {
 	return (
@@ -121,6 +121,69 @@ function ExtensionSection({ payload }: { payload: SettingsPayload }) {
 					</SetupStep>
 				</ol>
 			)}
+		</Section>
+	);
+}
+
+function UpdateSection({
+	payload: { version, platform, update, settings },
+	onChoose,
+}: {
+	payload: SettingsPayload;
+	onChoose: (updates: ClipKeepSettings["updates"]) => void;
+}) {
+	const isMac = platform === "darwin";
+	const label = {
+		idle: `You have version ${version}`,
+		checking: "Asking GitHub…",
+		current: `Version ${version} is the newest`,
+		available: `Version ${update.version} is available`,
+		downloading: `Downloading version ${update.version}: ${update.percent ?? 0}%`,
+		ready: `Version ${update.version} is ready`,
+		failed: "That didn't work",
+	}[update.status];
+	const hint =
+		update.status === "failed"
+			? update.error
+			: update.status === "ready"
+				? isMac
+					? "It's in your Downloads folder. Unzip it, quit ClipKeep, and replace the one in Applications."
+					: "ClipKeep closes, updates and opens again, which takes about a minute. Unsaved edits are asked about first."
+				: update.status === "available"
+					? `You have version ${version}.`
+					: "This connects to GitHub, which sees your internet address but nothing about you or your captures.";
+	const step = (name: UpdateStep, text: string) => (
+		<button
+			type="button"
+			className={buttonClass}
+			onClick={() => void window.clipkeep.updateStep(name)}
+		>
+			{text}
+		</button>
+	);
+	const canCheck = ["idle", "current", "failed"].includes(update.status);
+	return (
+		<Section title="Updates">
+			<Row label="Look for updates by itself">
+				<select
+					aria-label="Look for updates by itself"
+					className={selectClass}
+					value={settings.updates}
+					onChange={(event) => onChoose(event.target.value as ClipKeepSettings["updates"])}
+				>
+					<option value="off">Never, stay offline</option>
+					<option value="tell">Once a day, and tell me</option>
+					<option value="download">Once a day, and download it</option>
+				</select>
+			</Row>
+			<Row label={label} hint={hint}>
+				{(update.status === "available" || (update.status === "failed" && update.version)) &&
+					step("page", "What's new")}
+				{update.status === "failed" && !update.version && step("page", "Open download page")}
+				{canCheck && step("check", update.status === "failed" ? "Try again" : "Check now")}
+				{update.status === "available" && step("download", "Download")}
+				{update.status === "ready" && step("install", isMac ? "Show it" : "Restart and update")}
+			</Row>
 		</Section>
 	);
 }
@@ -297,6 +360,8 @@ export function SettingsView({
 				</Row>
 			</Section>
 
+			<UpdateSection payload={payload} onChoose={(updates) => void update({ updates })} />
+
 			<Section title="If something goes wrong">
 				<Row
 					label="Problem log"
@@ -330,8 +395,9 @@ export function SettingsView({
 			</Section>
 
 			<p className="text-xs leading-relaxed text-white/60">
-				ClipKeep has no account and makes no internet connections. It is based on OpenScreen by
-				Siddharth Vaddem, used under the MIT licence.
+				ClipKeep has no account and never uploads anything. It goes online only to look for updates,
+				and only when you allow it above. It is based on OpenScreen by Siddharth Vaddem, used under
+				the MIT licence.
 			</p>
 		</div>
 	);

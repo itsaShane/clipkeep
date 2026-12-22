@@ -1,0 +1,169 @@
+import { spawn } from "node:child_process";
+import fs from "node:fs/promises";
+import path from "node:path";
+import { app, dialog, Notification, shell } from "electron";
+import type { UpdateState, UpdateStep } from "../../src/clipkeep/types";
+import { log } from "./log";
+import { downloadRelease, findRelease, type Release, releasePage, unzipSetup } from "./release";
+import { getSettings } from "./settings";
+
+/**
+ * Updates from the releases on GitHub. Nothing here goes online unless the person clicks "Check
+ * now" or chose automatic checks in the settings, and nothing is installed without a click.
+ */
+
+const FIRST_LOOK_MS = 30_000;
+const TICK_MS = 10 * 60_000;
+const DAY_MS = 24 * 60 * 60_000;
+
+let state: UpdateState = { status: "idle" };
+let release: Release | null = null;
+/** The installer or, on a Mac, the zip file, once it is downloaded. */
+let file: string | null = null;
+let installOnQuit = false;
+let lastLook = 0;
+let toldAbout = "";
+let host: { changed: () => void; isBusy: () => boolean; show: () => void };
+
+export const updateState = () => state;
+
+const folder = () => path.join(app.getPath("userData"), "updates");
+const arch = () => (app.runningUnderARM64Translation ? "arm64" : process.arch);
+
+function setState(next: UpdateState) {
+	state = next;
+	host.changed();
+}
+
+function failed(what: string, error: unknown) {
+	log("WARN", "update", `${what}:`, error);
+	const { code, message } = error as NodeJS.ErrnoException;
+	const noConnection =
+		/^(ENOTFOUND|EAI_AGAIN|ECONNREFUSED|ECONNRESET|ETIMEDOUT|ENETUNREACH|EHOSTUNREACH)$/;
+	setState({
+		status: "failed",
+		version: release?.version,
+		error: noConnection.test(code ?? "")
+			? "GitHub couldn't be reached. Check your internet connection."
+			: message,
+	});
+}
+
+async function check() {
+	if (state.status === "checking" || state.status === "downloading" || file) return;
+	lastLook = Date.now();
+	release = null;
+	setState({ status: "checking" });
+	try {
+		release = await findRelease(app.getVersion(), process.platform, arch());
+		log("INFO", "update", release ? `Version ${release.version} is out` : "This is the newest");
+		setState(release ? { status: "available", version: release.version } : { status: "current" });
+	} catch (error) {
+		failed("Looking for an update failed", error);
+	}
+}
+
+async function download() {
+	if (!release || file || state.status === "downloading") return;
+	const { version } = release;
+	setState({ status: "downloading", version, percent: 0 });
+	try {
+		const isMac = process.platform === "darwin";
+		const dir = isMac ? app.getPath("downloads") : folder();
+		await fs.mkdir(dir, { recursive: true });
+		const zip = path.join(dir, release.file);
+		await downloadRelease(release, zip, (part) => {
+			const percent = Math.floor(part * 100);
+			if (percent !== state.percent) setState({ status: "downloading", version, percent });
+		});
+		if (isMac) {
+			file = zip;
+		} else {
+			const setup = zip.replace(/\.zip$/, ".exe");
+			await fs.writeFile(setup, unzipSetup(await fs.readFile(zip)));
+			await fs.rm(zip, { force: true });
+			file = setup;
+		}
+		log("INFO", "update", `Version ${version} is downloaded`);
+		setState({ status: "ready", version });
+	} catch (error) {
+		failed("Downloading the update failed", error);
+	}
+}
+
+function install() {
+	if (!file) return;
+	if (process.platform === "darwin") {
+		// macOS lets only an app with a paid certificate replace itself.
+		shell.showItemInFolder(file);
+		return;
+	}
+	installOnQuit = true;
+	// Unsaved edits and a running recording are asked about first, as with any other way to quit.
+	app.quit();
+}
+
+/** Everything is closed by now. The setup runs without questions and starts ClipKeep again. */
+function startSetup(event: Electron.Event) {
+	if (!installOnQuit || !file) return;
+	event.preventDefault();
+	installOnQuit = false;
+	log("INFO", "update", "Starting the setup of the new version");
+	// Electron ignores being told to quit again while it is still being told not to.
+	const quit = () => setImmediate(() => app.quit());
+	const setup = spawn(file, ["/S", "--updated", "--force-run"], {
+		detached: true,
+		stdio: "ignore",
+	});
+	setup.once("spawn", () => {
+		setup.unref();
+		quit();
+	});
+	setup.once("error", (error) => {
+		log("ERROR", "update", "The setup couldn't start:", error);
+		dialog.showErrorBox(
+			"The update couldn't start",
+			`Windows didn't let the setup run, so you still have version ${app.getVersion()}. You can get the new version from ${releasePage()}`,
+		);
+		quit();
+	});
+}
+
+export async function updateStep(step: UpdateStep) {
+	if (step === "check") await check();
+	else if (step === "download") await download();
+	else if (step === "install") install();
+	else if (step === "page") await shell.openExternal(releasePage(release?.version));
+}
+
+async function lookByItself() {
+	const { updates } = getSettings();
+	// A message about an update must not end up in a recording.
+	if (updates === "off" || host.isBusy() || Date.now() - lastLook < DAY_MS) return;
+	await check();
+	if (state.status === "available" && updates === "download") await download();
+	if (!release || !["available", "ready"].includes(state.status)) return;
+	if (toldAbout === release.version || host.isBusy()) return;
+	toldAbout = release.version;
+	const notice = new Notification({
+		title: `ClipKeep ${release.version} is ${state.status === "ready" ? "ready to install" : "available"}`,
+		body: "Click to open the settings. Nothing is installed until you say so.",
+	});
+	notice.on("click", host.show);
+	notice.show();
+}
+
+export function startUpdates(updateHost: typeof host) {
+	host = updateHost;
+	app.on("will-quit", startSetup);
+	setTimeout(() => void lookByItself(), FIRST_LOOK_MS);
+	setInterval(() => void lookByItself(), TICK_MS);
+	// The setup that brought this version, or one that was never used.
+	void fs.rm(folder(), { recursive: true, force: true }).catch(() => undefined);
+}
+
+/** Choosing automatic checks looks straight away, so that the choice shows its result. */
+export function updateChoiceChanged() {
+	lastLook = 0;
+	void lookByItself();
+}

@@ -334,7 +334,9 @@ export class AudioProcessor {
 			error: (e: DOMException) => console.error("[AudioProcessor] Encode error:", e),
 		});
 
-		const sampleRate = audioConfig.sampleRate || 48000;
+		// What was decoded decides the rate, because the encoder can't convert it: sound at another
+		// speed comes back at 48 kHz, and some files play at twice the rate they mention.
+		const sampleRate = decodedFrames[0].sampleRate;
 		const channels = audioConfig.numberOfChannels || 2;
 		const selectedCodec =
 			exportCodec ?? (await AudioProcessor.selectSupportedExportCodec(sampleRate, channels));
@@ -344,11 +346,10 @@ export class AudioProcessor {
 			return;
 		}
 
-		const outputSampleRate = selectedCodec.sampleRate || sampleRate;
 		const outputChannels = selectedCodec.numberOfChannels || channels;
 		const encodeConfig: AudioEncoderConfig = {
 			codec: selectedCodec.encoderCodec,
-			sampleRate: outputSampleRate,
+			sampleRate,
 			numberOfChannels: outputChannels,
 			bitrate: AUDIO_BITRATE,
 		};

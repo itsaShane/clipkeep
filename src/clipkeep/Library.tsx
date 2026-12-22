@@ -198,6 +198,11 @@ export default function Library() {
 					onClick={() => setView("settings")}
 				>
 					<Settings size={15} /> Settings
+					{payload && ["available", "ready"].includes(payload.update.status) && (
+						<span className="rounded-full bg-[#34B27B] px-2 text-xs font-semibold text-black">
+							Update
+						</span>
+					)}
 				</button>
 				<button
 					type="button"

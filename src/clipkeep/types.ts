@@ -41,12 +41,21 @@ export interface RecorderState {
 	saving: boolean;
 }
 
-export type RecordingTrouble = "endedEarly" | "notSaved";
+export type RecordingTrouble = "endedEarly" | "notSaved" | "noWebcam";
 
 export interface StartRecordingCommand {
 	/** Area in display-independent pixels, relative to the display being recorded. */
 	region: Rect | null;
 	displaySize: { width: number; height: number };
+}
+
+export type UpdateStep = "check" | "download" | "install" | "page";
+
+export interface UpdateState {
+	status: "idle" | "checking" | "current" | "available" | "downloading" | "ready" | "failed";
+	version?: string;
+	percent?: number;
+	error?: string;
 }
 
 export interface SettingsPayload {
@@ -56,6 +65,8 @@ export interface SettingsPayload {
 	failedHotkeys: string[];
 	/** Where the browser loads the extension from, or null when it could not be put there. */
 	extensionFolder: string | null;
+	version: string;
+	update: UpdateState;
 }
 
 export type ExtensionSetupStep = "chromeAddress" | "edgeAddress" | "folder" | "show";
@@ -66,6 +77,8 @@ export type ActionResult = {
 	path?: string;
 	/** The result is also on the clipboard. */
 	copied?: boolean;
+	/** It worked, but there is something the person should know. */
+	warning?: string;
 };
 
 export interface ClipKeepApi {
@@ -93,7 +106,7 @@ export interface ClipKeepApi {
 	renameItem: (path: string, name: string) => Promise<ActionResult>;
 	dragItem: (path: string) => void;
 	annotateInit: () => Promise<{ path: string; name: string; data: ArrayBuffer } | null>;
-	saveImage: (path: string, png: ArrayBuffer, asCopy: boolean) => Promise<ActionResult>;
+	saveImage: (png: ArrayBuffer, asCopy: boolean) => Promise<ActionResult>;
 	copyImage: (png: ArrayBuffer) => Promise<ActionResult>;
 	setAnnotateDirty: (dirty: boolean) => void;
 	getSettings: () => Promise<SettingsPayload>;
@@ -105,6 +118,8 @@ export interface ClipKeepApi {
 	onSettingsChanged: (callback: () => void) => () => void;
 	/** Copy what the setup steps ask for, or show the extension's folder. */
 	extensionSetup: (step: ExtensionSetupStep) => Promise<ActionResult>;
+	/** Everything about updates that goes online, one click at a time. */
+	updateStep: (step: UpdateStep) => Promise<void>;
 	openLog: () => Promise<ActionResult>;
 	saveLogCopy: () => Promise<ActionResult>;
 }

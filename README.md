@@ -1,6 +1,6 @@
 # ClipKeep
 
-A screen recorder and screenshot tool that keeps everything on your computer. There is no account, no upload and no update check, and the app is started with every internet address blocked.
+A screen recorder and screenshot tool that keeps everything on your computer. There is no account and no upload, and the app is started with every internet address blocked. It can look for updates on GitHub, but only if you let it.
 
 Built on [OpenScreen](https://github.com/siddharthvaddem/openscreen) v1.5.0 by Siddharth Vaddem (MIT). See `LICENSE`.
 
@@ -12,6 +12,14 @@ The builds are not signed with a paid Microsoft or Apple certificate, so both sy
 
 - **Windows:** run the setup file. If SmartScreen appears, choose More info, then Run anyway. It installs for you only and needs no administrator password.
 - **Mac:** move ClipKeep to Applications and open it. When macOS refuses, go to System Settings, Privacy & Security, and choose Open Anyway. Then allow Screen Recording when asked, and reopen the app. Use the AppleSilicon file for M-series Macs and the Intel file for older ones.
+
+## Updates
+
+ClipKeep stays offline until you decide otherwise in Library, Settings, Updates. "Check now" asks GitHub once. You can also let it look once a day, and either tell you about a new version or download it as well. Installing always takes a click: on Windows ClipKeep closes, updates and opens again; on a Mac it shows you the downloaded file.
+
+Those requests go to GitHub only, over HTTPS, and carry nothing but the name ClipKeep. GitHub sees your internet address, as with any website. A download is used only when it matches the checksum GitHub lists for the release. That protects against a damaged or swapped file, but not against someone who can publish releases here, so the account that does should use two-factor sign-in.
+
+A release needs the tag `v<version>` and files named `ClipKeep-Windows-Setup-<version>.zip`, `ClipKeep-Mac-AppleSilicon-<version>.zip` and `ClipKeep-Mac-Intel-<version>.zip`, or the app won't find them.
 
 ## What it does
 
@@ -43,6 +51,7 @@ A recording that a crash or a full disk cut short is saved to the library the ne
 ## Where things are
 
 - `electron/clipkeep/` is the capture flow: hotkeys, area picker, library, settings.
+- `electron/clipkeep/release.ts` is the only code that goes online, for updates.
 - `src/clipkeep/` has the windows for it, with the screenshot annotator in `annotate/`.
 - `src/lib/blurLayer.ts` draws video blur for both the preview and the export.
 - `extension/` is the browser extension. Its capture buttons reach the app through `native-host/`, which the browser starts, and `electron/clipkeep/browser.ts`, which answers. The extension's ID follows from `key` in its manifest, and the app lets in only that ID.

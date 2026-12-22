@@ -154,7 +154,7 @@ interface Window {
 			discarded?: boolean;
 			error?: string;
 		}>;
-		attachNativeMacWebcamRecording: (payload: {
+		attachNativeWebcamRecording: (payload: {
 			screenVideoPath: string;
 			recordingId: number;
 			webcam: import("../src/lib/recordingSession").RecordedVideoAssetInput;

@@ -1,3 +1,4 @@
+import { execFileSync } from "node:child_process";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
@@ -27,6 +28,20 @@ export const libraryIn = (home: string) => path.join(home, "Videos", "ClipKeep")
 export const filesIn = (folder: string, extension: string) =>
 	fs.existsSync(folder) ? fs.readdirSync(folder).filter((name) => name.endsWith(extension)) : [];
 
+/** End the app and clear away its home folder, once it has stopped writing there. */
+export async function endApp(app: ElectronApplication | undefined, home: string) {
+	// Asking for the process of an app that has already quit throws.
+	const running = await Promise.resolve()
+		.then(() => app?.process())
+		.catch(() => undefined);
+	if (app && running && running.exitCode === null && running.signalCode === null) {
+		const gone = new Promise((resolve) => running.once("exit", resolve));
+		await app.evaluate(({ app: electronApp }) => electronApp.exit(0)).catch(() => undefined);
+		await Promise.race([gone, new Promise((resolve) => setTimeout(resolve, 5000))]);
+	}
+	fs.rmSync(home, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
+}
+
 /** Start the real app with its own empty home folder, and wait for the recorder bar. */
 export async function launchApp(home: string) {
 	const app = await electron.launch({ args: APP_ARGS, env: envFor(home) });
@@ -46,3 +61,31 @@ export async function windowOf(app: ElectronApplication, type: string): Promise<
 }
 export const isOpen = (app: ElectronApplication, type: string) =>
 	app.windows().some((page) => page.url().includes(`windowType=${type}`));
+
+/** A short plain video in a home folder. `sound` adds a beep at that many samples a second. */
+export function makeClip(home: string, name: string, seconds = 2, sound?: number) {
+	const file = path.join(home, name);
+	fs.mkdirSync(path.dirname(file), { recursive: true });
+	const codec = name.endsWith(".webm") ? ["-c:v", "libvpx", "-g", "15"] : ["-c:v", "libx264"];
+	const beep = sound
+		? ["-f", "lavfi", "-i", `sine=frequency=440:sample_rate=${sound}:d=${seconds}`]
+		: [];
+	execFileSync("ffmpeg", [
+		...["-v", "error", "-f", "lavfi", "-i", `color=c=0x1040a0:s=320x180:r=30:d=${seconds}`],
+		...[...beep, ...codec, "-pix_fmt", "yuv420p", file],
+	]);
+	return file;
+}
+export function makePicture(home: string, name: string, color = "red") {
+	const file = path.join(libraryIn(home), name);
+	fs.mkdirSync(path.dirname(file), { recursive: true });
+	execFileSync("ffmpeg", [
+		...["-v", "error", "-f", "lavfi", "-i", `color=c=${color}:s=400x300`, "-frames:v", "1", file],
+	]);
+	return file;
+}
+export const pickMenu = (app: ElectronApplication, label: string) =>
+	app.evaluate(({ Menu }, text) => {
+		const file = Menu.getApplicationMenu()?.items.find((item) => item.label === "File");
+		file?.submenu?.items.find((item) => item.label.startsWith(text))?.click();
+	}, label);
