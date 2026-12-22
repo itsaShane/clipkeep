@@ -16,6 +16,7 @@ import {
 	shell,
 	systemPreferences,
 } from "electron";
+import type { Rect } from "../../src/clipkeep/types";
 import type { NativeMacRecordingRequest } from "../../src/lib/nativeMacRecording";
 import type { NativeWindowsRecordingRequest } from "../../src/lib/nativeWindowsRecording";
 import {
@@ -35,6 +36,13 @@ import type {
 	ProjectFileResult,
 	ProjectPathResult,
 } from "../../src/native/contracts";
+import { clearRecordingArea } from "../clipkeep";
+import {
+	cursorSidecarPath,
+	isWithin as isWithinLibraryDir,
+	sessionSidecarPath,
+} from "../clipkeep/library";
+import { getLibraryDir } from "../clipkeep/settings";
 import { mainT } from "../i18n";
 import { RECORDINGS_DIR } from "../main";
 import { createCursorRecordingSession } from "../native-bridge/cursor/recording/factory";
@@ -70,7 +78,7 @@ function approveFilePath(filePath: string): void {
 }
 
 function getAllowedReadDirs(): string[] {
-	return [RECORDINGS_DIR];
+	return [RECORDINGS_DIR, getLibraryDir()];
 }
 
 function isPathWithinDir(filePath: string, dirPath: string): boolean {
@@ -315,7 +323,7 @@ async function getApprovedProjectSession(
 
 	// Only auto-approve media within the project's dir or RECORDINGS_DIR, so a crafted
 	// project file can't approve reads to arbitrary locations.
-	const trustedDirs = [RECORDINGS_DIR];
+	const trustedDirs = [RECORDINGS_DIR, getLibraryDir()];
 	if (projectFilePath) {
 		trustedDirs.push(path.dirname(path.resolve(projectFilePath)));
 	}
@@ -356,6 +364,8 @@ let selectedDesktopSource: DesktopCapturerSource | null = null;
 let lastEnumeratedSources = new Map<string, DesktopCapturerSource>();
 let currentProjectPath: string | null = null;
 let currentRecordingSession: RecordingSession | null = null;
+// Native helpers write finished MP4s; browser recordings still need re-wrapping.
+let lastRecordingWasNative = false;
 
 // Cached source from the user's pick. Used by setDisplayMediaRequestHandler in main.ts for cursor-free capture.
 export function getSelectedDesktopSource(): DesktopCapturerSource | null {
@@ -490,7 +500,7 @@ function normalizeCursorAsset(asset: unknown): NativeCursorAsset | null {
 }
 
 async function readCursorRecordingFile(targetVideoPath: string): Promise<CursorRecordingData> {
-	const telemetryPath = `${targetVideoPath}.cursor.json`;
+	const telemetryPath = cursorSidecarPath(targetVideoPath);
 	try {
 		const content = await fs.readFile(telemetryPath, "utf-8");
 		const parsed = JSON.parse(content);
@@ -571,7 +581,56 @@ function resolveAssetBasePath() {
 	}
 }
 
+/** Area being recorded, in display-independent pixels relative to the selected display. */
+let selectedRegion: Rect | null = null;
+
 function getSelectedSourceBounds() {
+	const bounds = getSelectedDisplayBounds();
+	return selectedRegion
+		? {
+				x: bounds.x + selectedRegion.x,
+				y: bounds.y + selectedRegion.y,
+				width: selectedRegion.width,
+				height: selectedRegion.height,
+			}
+		: bounds;
+}
+
+/** Choose what to record without going through the source picker (hotkeys, area capture). */
+export function selectCaptureSource(source: DesktopCapturerSource, region: Rect | null) {
+	selectedSource = { id: source.id, name: source.name, display_id: source.display_id };
+	selectedDesktopSource = source;
+	selectedRegion = region;
+}
+
+/** The recording stored most recently, if the current session is still that recording. */
+export function getStoredRecording() {
+	const session = currentRecordingSession;
+	if (!session || !isPathWithinDir(session.screenVideoPath, RECORDINGS_DIR)) return null;
+	return {
+		path: session.screenVideoPath,
+		createdAt: session.createdAt,
+		hasWebcam: Boolean(session.webcamVideoPath),
+		native: lastRecordingWasNative,
+	};
+}
+
+/** Follow a recording that has been moved into the library. */
+export async function adoptFinishedRecording(finalPath: string) {
+	if (!currentRecordingSession) return;
+	const session: RecordingSession = { ...currentRecordingSession, screenVideoPath: finalPath };
+	setCurrentRecordingSessionState(session);
+	await fs.writeFile(sessionSidecarPath(finalPath), JSON.stringify(session, null, 2), "utf-8");
+}
+
+/** Make a finished recording the one the editor opens next. */
+export async function loadRecordingForEditor(videoPath: string) {
+	const session = await loadRecordedSessionForVideoPath(videoPath);
+	setCurrentRecordingSessionState(session ?? { screenVideoPath: videoPath, createdAt: Date.now() });
+	currentProjectPath = null;
+}
+
+function getSelectedDisplayBounds() {
 	const cursor = screen.getCursorScreenPoint();
 	const sourceDisplayId = Number(selectedSource?.display_id);
 	const sourceDisplay = Number.isFinite(sourceDisplayId)
@@ -781,7 +840,7 @@ async function resolveDirectShowWebcamClsid(deviceName?: string) {
 	return best.clsid;
 }
 
-async function startCursorRecording(recordingId?: number) {
+async function startCursorRecording(recordingId?: number, positionsOnly = false) {
 	if (cursorRecordingSession) {
 		pendingCursorRecordingData = await cursorRecordingSession.stop();
 		cursorRecordingSession = null;
@@ -794,6 +853,7 @@ async function startCursorRecording(recordingId?: number) {
 		platform: process.platform,
 		sampleIntervalMs: CURSOR_SAMPLE_INTERVAL_MS,
 		sourceId: getSelectedSourceId(),
+		positionsOnly,
 		startTimeMs:
 			typeof recordingId === "number" && Number.isFinite(recordingId) ? recordingId : undefined,
 	});
@@ -1186,6 +1246,9 @@ function setCurrentRecordingSessionState(session: RecordingSession | null) {
 }
 
 function getSessionManifestPathForVideo(videoPath: string) {
+	if (isWithinLibraryDir(videoPath, getLibraryDir())) {
+		return sessionSidecarPath(videoPath);
+	}
 	const parsedPath = path.parse(videoPath);
 	const baseName = parsedPath.name.endsWith("-webcam")
 		? parsedPath.name.slice(0, -"-webcam".length)
@@ -1224,6 +1287,7 @@ async function loadRecordedSessionForVideoPath(
 			const approvedScreen = await approveReadableVideoPath(session.screenVideoPath, [
 				path.dirname(manifestPath),
 				RECORDINGS_DIR,
+				getLibraryDir(),
 			]);
 			if (!approvedScreen) {
 				return null;
@@ -1235,6 +1299,7 @@ async function loadRecordedSessionForVideoPath(
 			const approvedWebcam = await approveReadableVideoPath(session.webcamVideoPath, [
 				path.dirname(manifestPath),
 				RECORDINGS_DIR,
+				getLibraryDir(),
 			]);
 			if (!approvedWebcam) {
 				session.webcamVideoPath = undefined;
@@ -1318,6 +1383,8 @@ export function registerIpcHandlers(
 
 	ipcMain.handle("select-source", async (_, source: SelectedSource) => {
 		selectedSource = source;
+		selectedRegion = null;
+		clearRecordingArea();
 		// Reuse the exact source object returned during enumeration to avoid
 		// Windows window-source id mismatches across separate getSources() calls.
 		selectedDesktopSource =
@@ -1659,16 +1726,12 @@ export function registerIpcHandlers(
 				nativeWindowsIsPaused = false;
 
 				const cursorStartTimeMs = Date.now();
-				if (cursorCaptureMode === "editable-overlay") {
-					nativeWindowsCursorRecordingStartMs = cursorStartTimeMs;
-					await startCursorRecording(cursorStartTimeMs);
-					console.info("[native-wgc] cursor sampler ready", {
-						cursorStartTimeMs,
-						warmupMs: Date.now() - cursorStartTimeMs,
-					});
-				} else {
-					pendingCursorRecordingData = null;
-				}
+				nativeWindowsCursorRecordingStartMs = cursorStartTimeMs;
+				await startCursorRecording(cursorStartTimeMs, cursorCaptureMode === "system");
+				console.info("[native-wgc] cursor sampler ready", {
+					cursorStartTimeMs,
+					warmupMs: Date.now() - cursorStartTimeMs,
+				});
 
 				const proc = spawn(helperPath, [JSON.stringify(config)], {
 					cwd: RECORDINGS_DIR,
@@ -1679,10 +1742,7 @@ export function registerIpcHandlers(
 
 				await waitForNativeWindowsCaptureStart(proc);
 				const captureStartedAtMs = Date.now();
-				nativeWindowsCursorOffsetMs =
-					cursorCaptureMode === "editable-overlay"
-						? Math.max(0, captureStartedAtMs - cursorStartTimeMs)
-						: 0;
+				nativeWindowsCursorOffsetMs = Math.max(0, captureStartedAtMs - cursorStartTimeMs);
 				const webcamFormat = readNativeWindowsWebcamFormat(nativeWindowsCaptureOutput);
 				console.info("[native-wgc] capture started", {
 					captureStartedAtMs,
@@ -1814,12 +1874,8 @@ export function registerIpcHandlers(
 			nativeMacIsPaused = false;
 
 			const cursorStartTimeMs = Date.now();
-			if (cursorCaptureMode === "editable-overlay") {
-				nativeMacCursorRecordingStartMs = cursorStartTimeMs;
-				await startCursorRecording(cursorStartTimeMs);
-			} else {
-				pendingCursorRecordingData = null;
-			}
+			nativeMacCursorRecordingStartMs = cursorStartTimeMs;
+			await startCursorRecording(cursorStartTimeMs, cursorCaptureMode === "system");
 
 			const proc = spawn(helperPath, [JSON.stringify(config)], {
 				cwd: RECORDINGS_DIR,
@@ -1830,10 +1886,7 @@ export function registerIpcHandlers(
 
 			await waitForNativeMacCaptureStart(proc);
 			const captureStartedAtMs = Date.now();
-			nativeMacCursorOffsetMs =
-				cursorCaptureMode === "editable-overlay"
-					? Math.max(0, captureStartedAtMs - cursorStartTimeMs)
-					: 0;
+			nativeMacCursorOffsetMs = Math.max(0, captureStartedAtMs - cursorStartTimeMs);
 
 			const source = selectedSource || { name: "Screen" };
 			if (onRecordingStateChange) {
@@ -1980,11 +2033,7 @@ export function registerIpcHandlers(
 				throw new Error("Native Windows capture did not return an output path.");
 			}
 
-			if (cursorCaptureMode === "editable-overlay") {
-				await stopCursorRecording();
-			} else {
-				pendingCursorRecordingData = null;
-			}
+			await stopCursorRecording();
 			if (discard) {
 				pendingCursorRecordingData = null;
 				await Promise.all([
@@ -1995,11 +2044,9 @@ export function registerIpcHandlers(
 				return { success: true, discarded: true };
 			}
 
-			if (cursorCaptureMode === "editable-overlay") {
-				compactPendingCursorTelemetryPauseRanges(nativeWindowsPauseRanges);
-				shiftPendingCursorTelemetry(nativeWindowsCursorOffsetMs);
-				await writePendingCursorTelemetry(screenVideoPath);
-			}
+			compactPendingCursorTelemetryPauseRanges(nativeWindowsPauseRanges);
+			shiftPendingCursorTelemetry(nativeWindowsCursorOffsetMs);
+			await writePendingCursorTelemetry(screenVideoPath);
 			let webcamVideoPath: string | undefined;
 			if (preferredWebcamPath) {
 				try {
@@ -2013,6 +2060,7 @@ export function registerIpcHandlers(
 				? { screenVideoPath, webcamVideoPath, createdAt: recordingId, cursorCaptureMode }
 				: { screenVideoPath, createdAt: recordingId, cursorCaptureMode };
 			setCurrentRecordingSessionState(session);
+			lastRecordingWasNative = true;
 			currentProjectPath = null;
 
 			const sessionManifestPath = path.join(
@@ -2073,11 +2121,7 @@ export function registerIpcHandlers(
 				throw new Error("Native macOS capture did not return an output path.");
 			}
 
-			if (cursorCaptureMode === "editable-overlay") {
-				await stopCursorRecording();
-			} else {
-				pendingCursorRecordingData = null;
-			}
+			await stopCursorRecording();
 			if (discard) {
 				pendingCursorRecordingData = null;
 				await Promise.all([
@@ -2087,11 +2131,9 @@ export function registerIpcHandlers(
 				return { success: true, discarded: true };
 			}
 
-			if (cursorCaptureMode === "editable-overlay") {
-				compactPendingCursorTelemetryPauseRanges(nativeMacPauseRanges);
-				shiftPendingCursorTelemetry(nativeMacCursorOffsetMs);
-				await writePendingCursorTelemetry(screenVideoPath);
-			}
+			compactPendingCursorTelemetryPauseRanges(nativeMacPauseRanges);
+			shiftPendingCursorTelemetry(nativeMacCursorOffsetMs);
+			await writePendingCursorTelemetry(screenVideoPath);
 
 			const session: RecordingSession = {
 				screenVideoPath,
@@ -2099,6 +2141,7 @@ export function registerIpcHandlers(
 				cursorCaptureMode,
 			};
 			setCurrentRecordingSessionState(session);
+			lastRecordingWasNative = true;
 			currentProjectPath = null;
 
 			const sessionManifestPath = path.join(
@@ -2244,10 +2287,10 @@ export function registerIpcHandlers(
 		// independent per file, so they run together.
 		if (isValidDurationMs(payload.durationMs)) {
 			const patches: Promise<unknown>[] = [];
-			if (screenStreamed) {
+			if (screenStreamed && screenVideoPath.endsWith(".webm")) {
 				patches.push(patchWebmDurationOnDisk(screenVideoPath, payload.durationMs));
 			}
-			if (webcamStreamed && webcamVideoPath) {
+			if (webcamStreamed && webcamVideoPath?.endsWith(".webm")) {
 				patches.push(patchWebmDurationOnDisk(webcamVideoPath, payload.durationMs));
 			}
 			await Promise.all(patches);
@@ -2262,6 +2305,7 @@ export function registerIpcHandlers(
 				}
 			: { screenVideoPath, createdAt, ...(cursorCaptureMode ? { cursorCaptureMode } : {}) };
 		setCurrentRecordingSessionState(session);
+		lastRecordingWasNative = false;
 		currentProjectPath = null;
 
 		await writePendingCursorTelemetry(screenVideoPath);
@@ -2326,8 +2370,8 @@ export function registerIpcHandlers(
 		async (_, recording: boolean, recordingId?: number, cursorCaptureMode?: CursorCaptureMode) => {
 			const normalizedCursorCaptureMode =
 				normalizeCursorCaptureMode(cursorCaptureMode) ?? "editable-overlay";
-			if (recording && normalizedCursorCaptureMode === "editable-overlay") {
-				await startCursorRecording(recordingId);
+			if (recording) {
+				await startCursorRecording(recordingId, normalizedCursorCaptureMode === "system");
 			} else {
 				await stopCursorRecording();
 			}
@@ -2372,9 +2416,9 @@ export function registerIpcHandlers(
 				? [{ name: mainT("dialogs", "fileDialogs.gifImage"), extensions: ["gif"] }]
 				: [{ name: mainT("dialogs", "fileDialogs.mp4Video"), extensions: ["mp4"] }];
 
-			// Prefer the user's last export folder if it still exists, else ~/Downloads.
+			// Prefer the user's last export folder if it still exists, else the library folder.
 			// Validate here because the renderer can't stat the filesystem.
-			let defaultDir = app.getPath("downloads");
+			let defaultDir = getLibraryDir();
 			if (exportFolder) {
 				try {
 					const stats = await fs.stat(exportFolder);
@@ -2383,7 +2427,7 @@ export function registerIpcHandlers(
 					}
 				} catch (err) {
 					console.warn(
-						`Could not access remembered export folder "${exportFolder}", falling back to Downloads:`,
+						`Could not access remembered export folder "${exportFolder}", falling back to the library folder:`,
 						err,
 					);
 				}
@@ -2452,7 +2496,7 @@ export function registerIpcHandlers(
 			const dialogOptions = buildDialogOptions(
 				{
 					title: mainT("dialogs", "fileDialogs.selectVideo"),
-					defaultPath: RECORDINGS_DIR,
+					defaultPath: getLibraryDir(),
 					filters: [
 						{
 							name: mainT("dialogs", "fileDialogs.videoFiles"),
@@ -2594,7 +2638,7 @@ export function registerIpcHandlers(
 			const dialogOptions = buildDialogOptions(
 				{
 					title: mainT("dialogs", "fileDialogs.saveProject"),
-					defaultPath: path.join(RECORDINGS_DIR, defaultName),
+					defaultPath: path.join(getLibraryDir(), defaultName),
 					filters: [
 						{
 							name: mainT("dialogs", "fileDialogs.openscreenProject"),
@@ -2642,7 +2686,7 @@ export function registerIpcHandlers(
 		try {
 			// Prefer the user's last opened-project folder if it still exists, else
 			// RECORDINGS_DIR. Validate here because the renderer can't stat the filesystem.
-			let defaultDir = RECORDINGS_DIR;
+			let defaultDir = getLibraryDir();
 			if (projectFolder) {
 				try {
 					const stats = await fs.stat(projectFolder);

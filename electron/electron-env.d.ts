@@ -23,6 +23,7 @@ declare namespace NodeJS {
 
 // Used in Renderer process, expose in `preload.ts`
 interface Window {
+	clipkeep: import("../src/clipkeep/types").ClipKeepApi;
 	electronAPI: {
 		invokeNativeBridge: <TData = unknown>(
 			request: import("../src/native/contracts").NativeBridgeRequest,

@@ -1,0 +1,626 @@
+import fs from "node:fs/promises";
+import path from "node:path";
+import {
+	app,
+	type BrowserWindow,
+	clipboard,
+	type Display,
+	desktopCapturer,
+	dialog,
+	globalShortcut,
+	ipcMain,
+	type NativeImage,
+	nativeImage,
+	screen,
+	shell,
+	systemPreferences,
+} from "electron";
+import { captureBaseName } from "../../src/clipkeep/names";
+import {
+	type ClipKeepSettings,
+	HOTKEY_ACTIONS,
+	type HotkeyAction,
+} from "../../src/clipkeep/settings";
+import type {
+	ActionResult,
+	CaptureMode,
+	OverlayInit,
+	PopupData,
+	Rect,
+	SettingsPayload,
+	StartRecordingCommand,
+} from "../../src/clipkeep/types";
+import {
+	copyFileToClipboard,
+	isImageFile,
+	isLibraryFile,
+	listLibrary,
+	publishRecording,
+	renameItem,
+	trashItem,
+	uniquePath,
+} from "./library";
+import { getLibraryDir, getSettings, isSyncedFolder, updateSettings } from "./settings";
+import {
+	createAnnotateWindow,
+	createAreaOverlay,
+	createLibraryWindow,
+	createRegionFrame,
+	createSavedPopup,
+} from "./windows";
+
+/** What the capture tools need from the recorder and editor. */
+export interface ClipKeepHost {
+	/** The floating recorder bar, created if needed and finished loading. */
+	getRecorder: () => Promise<BrowserWindow>;
+	peekRecorder: () => BrowserWindow | null;
+	selectSource: (source: Electron.DesktopCapturerSource, region: Rect | null) => void;
+	/** The recording that was just stored, and whether it is already a normal MP4. */
+	getStoredRecording: () => {
+		path: string;
+		createdAt: number;
+		hasWebcam: boolean;
+		native: boolean;
+	} | null;
+	/** Point the current session at the finished file and keep its session info with it. */
+	adoptRecording: (finalPath: string) => Promise<void>;
+	/** Returns false when the person chose to keep working on unsaved edits. */
+	openInEditor: (videoPath: string) => Promise<boolean>;
+}
+
+let host: ClipKeepHost;
+let recording = false;
+let popup: BrowserWindow | null = null;
+let popupData: PopupData | null = null;
+let library: BrowserWindow | null = null;
+let regionFrame: BrowserWindow | null = null;
+let recordingArea: { display: Display; region: Rect } | null = null;
+let failedHotkeys: string[] = [];
+const annotators = new Map<number, { path: string; dirty: boolean }>();
+
+const wait = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
+const alive = (win: BrowserWindow | null): win is BrowserWindow => !!win && !win.isDestroyed();
+const message = (error: unknown) => (error instanceof Error ? error.message : String(error));
+
+// ---------------------------------------------------------------- screen grabs
+
+interface DisplayGrab {
+	display: Display;
+	source: Electron.DesktopCapturerSource;
+	image: NativeImage;
+}
+
+async function grabDisplays(displays: Display[]): Promise<DisplayGrab[]> {
+	const all = screen.getAllDisplays();
+	const grabs: DisplayGrab[] = [];
+	for (const display of displays) {
+		const sources = await desktopCapturer.getSources({
+			types: ["screen"],
+			thumbnailSize: {
+				width: Math.round(display.bounds.width * display.scaleFactor),
+				height: Math.round(display.bounds.height * display.scaleFactor),
+			},
+		});
+		// Some Linux setups leave display_id empty; fall back to matching by position in the list.
+		const source =
+			sources.find((candidate) => candidate.display_id === String(display.id)) ??
+			sources[all.findIndex((candidate) => candidate.id === display.id)] ??
+			sources[0];
+		if (!source || source.thumbnail.isEmpty()) {
+			throw new Error("The screen could not be captured. Check screen recording permission.");
+		}
+		grabs.push({ display, source, image: source.thumbnail });
+	}
+	return grabs;
+}
+
+async function ensureScreenPermission(): Promise<boolean> {
+	if (process.platform !== "darwin") return true;
+	if (systemPreferences.getMediaAccessStatus("screen") === "granted") return true;
+	// Asking for sources is what makes macOS show its permission prompt.
+	await desktopCapturer
+		.getSources({ types: ["screen"], thumbnailSize: { width: 1, height: 1 } })
+		.catch(() => []);
+	if (systemPreferences.getMediaAccessStatus("screen") === "granted") return true;
+	const { response } = await dialog.showMessageBox({
+		type: "info",
+		message: "ClipKeep needs Screen Recording permission",
+		detail:
+			"Turn ClipKeep on under System Settings, Privacy & Security, Screen Recording, then reopen the app.",
+		buttons: ["Open System Settings", "Not now"],
+		defaultId: 0,
+		cancelId: 1,
+	});
+	if (response === 0) {
+		await shell.openExternal(
+			"x-apple.systempreferences:com.apple.preference.security?Privacy_ScreenCapture",
+		);
+	}
+	return false;
+}
+
+/** Take our own floating windows off screen while grabbing, then put them back. */
+async function withoutOwnWindows<T>(work: () => Promise<T>): Promise<T> {
+	closePopup();
+	const recorder = host.peekRecorder();
+	const wasVisible = alive(recorder) && recorder.isVisible() && !recorder.isMinimized();
+	if (wasVisible) {
+		recorder.hide();
+		await wait(150);
+	}
+	try {
+		return await work();
+	} finally {
+		if (wasVisible && alive(recorder)) recorder.showInactive();
+	}
+}
+
+// ---------------------------------------------------------------- area picker
+
+const MIN_AREA = 8;
+
+interface PickedArea {
+	grab: DisplayGrab;
+	/** null means the whole display was chosen with a plain click. */
+	rect: Rect | null;
+}
+
+const overlayInits = new Map<number, OverlayInit>();
+let finishPicking: ((senderId: number | null, rect: Rect | null) => void) | null = null;
+
+function clampRect(rect: Rect, size: { width: number; height: number }): Rect | null {
+	if (![rect.x, rect.y, rect.width, rect.height].every(Number.isFinite)) return null;
+	const x = Math.max(0, Math.min(size.width, rect.x));
+	const y = Math.max(0, Math.min(size.height, rect.y));
+	const width = Math.min(size.width - x, rect.width);
+	const height = Math.min(size.height - y, rect.height);
+	return width >= MIN_AREA && height >= MIN_AREA ? { x, y, width, height } : null;
+}
+
+async function pickArea(mode: CaptureMode): Promise<PickedArea | null> {
+	if (finishPicking) return null;
+	let overlays: Array<{ win: BrowserWindow; grab: DisplayGrab; id: number }> = [];
+	// Claim the slot before the first await, so a second hotkey press can't open a second set.
+	finishPicking = () => undefined;
+	try {
+		const grabs = await grabDisplays(screen.getAllDisplays());
+		return await new Promise<PickedArea | null>((resolve) => {
+			finishPicking = (senderId, rect) => {
+				const chosen = overlays.find((overlay) => overlay.id === senderId);
+				resolve(chosen ? { grab: chosen.grab, rect } : null);
+			};
+			overlays = grabs.map((grab) => {
+				const win = createAreaOverlay(grab.display);
+				const id = win.webContents.id;
+				overlayInits.set(id, {
+					mode,
+					image: `data:image/jpeg;base64,${grab.image.toJPEG(90).toString("base64")}`,
+					width: grab.display.bounds.width,
+					height: grab.display.bounds.height,
+				});
+				win.on("closed", () => finishPicking?.(null, null));
+				win.once("ready-to-show", () => {
+					if (win.isDestroyed()) return;
+					win.show();
+					const cursorDisplay = screen.getDisplayNearestPoint(screen.getCursorScreenPoint());
+					if (cursorDisplay.id === grab.display.id) win.focus();
+				});
+				return { win, grab, id };
+			});
+		});
+	} finally {
+		finishPicking = null;
+		for (const { win, id } of overlays) {
+			overlayInits.delete(id);
+			if (!win.isDestroyed()) win.destroy();
+		}
+	}
+}
+
+// ---------------------------------------------------------------- screenshots
+
+function cropToArea(grab: DisplayGrab, rect: Rect | null): NativeImage {
+	if (!rect) return grab.image;
+	const size = grab.image.getSize();
+	const scaleX = size.width / grab.display.bounds.width;
+	const scaleY = size.height / grab.display.bounds.height;
+	const x = Math.round(rect.x * scaleX);
+	const y = Math.round(rect.y * scaleY);
+	return grab.image.crop({
+		x,
+		y,
+		width: Math.min(size.width - x, Math.round(rect.width * scaleX)),
+		height: Math.min(size.height - y, Math.round(rect.height * scaleY)),
+	});
+}
+
+async function saveScreenshot(image: NativeImage): Promise<void> {
+	const dir = getLibraryDir();
+	await fs.mkdir(dir, { recursive: true });
+	const filePath = await uniquePath(dir, captureBaseName("Screenshot", new Date()), ".png");
+	await fs.writeFile(filePath, image.toPNG());
+
+	const settings = getSettings();
+	if (settings.copyToClipboard) clipboard.writeImage(image);
+	notifyLibrary();
+	if (settings.afterScreenshot === "editor") {
+		openAnnotator(filePath);
+		return;
+	}
+	const { width } = image.getSize();
+	showPopup({
+		path: filePath,
+		name: path.parse(filePath).name,
+		kind: "screenshot",
+		thumbnail: image.resize({ width: Math.min(width, 720), quality: "good" }).toDataURL(),
+		copied: settings.copyToClipboard,
+		hasWebcam: false,
+	});
+}
+
+async function takeScreenshot(kind: "area" | "screen"): Promise<ActionResult> {
+	if (finishPicking) return { success: false, error: "Already choosing an area" };
+	if (!(await ensureScreenPermission())) {
+		return { success: false, error: "Screen recording permission is needed" };
+	}
+	const image = await withoutOwnWindows(async () => {
+		if (kind === "screen") {
+			const display = screen.getDisplayNearestPoint(screen.getCursorScreenPoint());
+			return (await grabDisplays([display]))[0].image;
+		}
+		const picked = await pickArea("screenshot");
+		return picked ? cropToArea(picked.grab, picked.rect) : null;
+	});
+	if (!image) return { success: false };
+	await saveScreenshot(image);
+	return { success: true };
+}
+
+// ---------------------------------------------------------------- recording
+
+async function beginRecording(grab: DisplayGrab, region: Rect | null) {
+	host.selectSource(grab.source, region);
+	const recorder = await host.getRecorder();
+	const command: StartRecordingCommand = {
+		region,
+		displaySize: { width: grab.display.bounds.width, height: grab.display.bounds.height },
+	};
+	recordingArea = region ? { display: grab.display, region } : null;
+	recorder.webContents.send("clipkeep:start-recording", command);
+}
+
+async function startRecording(kind: "area" | "screen"): Promise<ActionResult> {
+	if (recording) {
+		stopRecording();
+		return { success: true };
+	}
+	if (finishPicking) return { success: false, error: "Already choosing an area" };
+	if (!(await ensureScreenPermission())) {
+		return { success: false, error: "Screen recording permission is needed" };
+	}
+	if (kind === "screen") {
+		const display = screen.getDisplayNearestPoint(screen.getCursorScreenPoint());
+		await beginRecording((await grabDisplays([display]))[0], null);
+		return { success: true };
+	}
+	const picked = await withoutOwnWindows(() => pickArea("record"));
+	if (!picked) return { success: false };
+	await beginRecording(picked.grab, picked.rect);
+	return { success: true };
+}
+
+function stopRecording() {
+	host.peekRecorder()?.webContents.send("stop-recording-from-tray");
+}
+
+export function onRecordingStateChanged(isRecording: boolean) {
+	recording = isRecording;
+	if (alive(regionFrame)) regionFrame.destroy();
+	regionFrame =
+		isRecording && recordingArea
+			? createRegionFrame(recordingArea.display, recordingArea.region)
+			: null;
+}
+
+/** Quick save: the recording lands in the library and on the clipboard, no editor needed. */
+async function finishRecording(): Promise<ActionResult> {
+	const stored = host.getStoredRecording();
+	if (!stored) return { success: false, error: "There is no recording to save" };
+	const finalPath = await publishRecording(stored.path, stored.createdAt, stored.native);
+	await host.adoptRecording(finalPath);
+	const settings = getSettings();
+	const copied = settings.copyToClipboard && (await copyFileToClipboard(finalPath));
+	notifyLibrary();
+	if (settings.afterRecording === "editor" && (await host.openInEditor(finalPath))) {
+		return { success: true, path: finalPath };
+	}
+	showPopup({
+		path: finalPath,
+		name: path.parse(finalPath).name,
+		kind: "recording",
+		thumbnail: null,
+		copied,
+		hasWebcam: stored.hasWebcam,
+	});
+	return { success: true, path: finalPath };
+}
+
+// ---------------------------------------------------------------- windows
+
+function closePopup() {
+	if (alive(popup)) popup.destroy();
+	popup = null;
+	popupData = null;
+}
+
+function showPopup(data: PopupData) {
+	closePopup();
+	popupData = data;
+	const win = createSavedPopup();
+	popup = win;
+	win.on("closed", () => {
+		if (popup === win) {
+			popup = null;
+			popupData = null;
+		}
+	});
+}
+
+export function openLibrary() {
+	if (alive(library)) {
+		if (library.isMinimized()) library.restore();
+		library.show();
+		library.focus();
+		return;
+	}
+	library = createLibraryWindow();
+	library.on("closed", () => {
+		library = null;
+	});
+}
+
+function notifyLibrary() {
+	if (alive(library)) library.webContents.send("clipkeep:library-changed");
+}
+
+function openAnnotator(filePath: string) {
+	const win = createAnnotateWindow(path.parse(filePath).name);
+	const id = win.webContents.id;
+	annotators.set(id, { path: filePath, dirty: false });
+	win.on("close", (event) => {
+		if (!annotators.get(id)?.dirty) return;
+		const choice = dialog.showMessageBoxSync(win, {
+			type: "question",
+			message: "Close without saving your changes?",
+			buttons: ["Keep editing", "Close without saving"],
+			defaultId: 0,
+			cancelId: 0,
+		});
+		if (choice === 0) event.preventDefault();
+	});
+	win.on("closed", () => annotators.delete(id));
+}
+
+// ---------------------------------------------------------------- hotkeys and settings
+
+const HOTKEY_HANDLERS: Record<HotkeyAction, () => Promise<ActionResult>> = {
+	screenshotArea: () => takeScreenshot("area"),
+	screenshotScreen: () => takeScreenshot("screen"),
+	recordArea: () => startRecording("area"),
+	recordScreen: () => startRecording("screen"),
+};
+
+/** Run a capture started from a hotkey or menu, where there is no window to show an error in. */
+export function runCapture(action: HotkeyAction) {
+	HOTKEY_HANDLERS[action]().catch((error) => {
+		console.error(`[clipkeep] ${action} failed:`, error);
+		dialog.showErrorBox("ClipKeep couldn't capture the screen", message(error));
+	});
+}
+
+const registered = new Set<string>();
+
+function registerHotkeys() {
+	for (const accelerator of registered) globalShortcut.unregister(accelerator);
+	registered.clear();
+	failedHotkeys = [];
+	const { hotkeys } = getSettings();
+	for (const action of HOTKEY_ACTIONS) {
+		const accelerator = hotkeys[action];
+		if (!accelerator) continue;
+		let ok = false;
+		try {
+			ok =
+				!registered.has(accelerator) &&
+				globalShortcut.register(accelerator, () => runCapture(action));
+		} catch {
+			// Electron throws on an accelerator it can't parse.
+		}
+		if (ok) registered.add(accelerator);
+		else failedHotkeys.push(action);
+	}
+}
+
+function settingsPayload(): SettingsPayload {
+	const settings = getSettings();
+	return {
+		settings,
+		platform: process.platform,
+		libraryIsSynced: isSyncedFolder(settings.libraryDir),
+		failedHotkeys,
+	};
+}
+
+async function applySettings(patch: Partial<ClipKeepSettings>): Promise<SettingsPayload> {
+	await updateSettings(patch);
+	if (patch.hotkeys) registerHotkeys();
+	if (patch.openAtLogin !== undefined && app.isPackaged) {
+		app.setLoginItemSettings({ openAtLogin: getSettings().openAtLogin });
+	}
+	return settingsPayload();
+}
+
+// ---------------------------------------------------------------- wiring
+
+/** Only files in the library can be opened, copied, renamed or binned from a window. */
+function handleFile(channel: string, work: (filePath: string) => Promise<ActionResult>) {
+	ipcMain.handle(channel, async (_event, filePath: unknown): Promise<ActionResult> => {
+		if (!isLibraryFile(filePath)) return { success: false, error: "Not a ClipKeep file" };
+		try {
+			return await work(filePath);
+		} catch (error) {
+			return { success: false, error: message(error) };
+		}
+	});
+}
+
+const DRAG_ICON = nativeImage.createFromDataURL(
+	"data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAACAAAAAgCAYAAABzenr0AAAAMUlEQVR42u3OIQEAAAgDsPcv/Q0RiInZEixdu4mAgICAgICAgICAgICAgICAgIDAcxA4Q0dQb8WgJ2oAAAAASUVORK5CYII=",
+);
+
+/** The recorder bar went back to recording a whole screen or window. */
+export function clearRecordingArea() {
+	recordingArea = null;
+}
+
+export function registerClipKeep(clipKeepHost: ClipKeepHost) {
+	host = clipKeepHost;
+
+	ipcMain.handle("clipkeep:recording-saved", async (): Promise<ActionResult> => {
+		try {
+			return await finishRecording();
+		} catch (error) {
+			console.error("[clipkeep] saving the recording failed:", error);
+			return { success: false, error: message(error) };
+		}
+	});
+	ipcMain.handle("clipkeep:capture-area", async (_event, mode: CaptureMode) => {
+		try {
+			return await (mode === "record" ? startRecording("area") : takeScreenshot("area"));
+		} catch (error) {
+			return { success: false, error: message(error) };
+		}
+	});
+	ipcMain.handle("clipkeep:countdown", () => getSettings().countdownSeconds);
+
+	ipcMain.handle("clipkeep:overlay-init", (event) => overlayInits.get(event.sender.id) ?? null);
+	ipcMain.on("clipkeep:overlay-done", (event, rect: Rect | null) => {
+		const init = overlayInits.get(event.sender.id);
+		if (!init) return;
+		finishPicking?.(event.sender.id, rect ? clampRect(rect, init) : null);
+	});
+	ipcMain.on("clipkeep:overlay-cancel", () => finishPicking?.(null, null));
+
+	ipcMain.handle("clipkeep:popup-data", () => popupData);
+	ipcMain.on("clipkeep:popup-close", () => closePopup());
+
+	ipcMain.handle("clipkeep:open-library", () => openLibrary());
+	ipcMain.handle("clipkeep:list-library", () => listLibrary());
+	ipcMain.handle("clipkeep:open-library-dir", async () => {
+		await fs.mkdir(getLibraryDir(), { recursive: true });
+		await shell.openPath(getLibraryDir());
+	});
+
+	handleFile("clipkeep:edit-item", async (filePath) => {
+		if (isImageFile(filePath)) {
+			openAnnotator(filePath);
+			return { success: true };
+		}
+		if (recording) return { success: false, error: "Stop the current recording first" };
+		return { success: await host.openInEditor(filePath) };
+	});
+	handleFile("clipkeep:open-item", async (filePath) => {
+		const error = await shell.openPath(path.normalize(filePath));
+		return error ? { success: false, error } : { success: true };
+	});
+	handleFile("clipkeep:copy-item", async (filePath) =>
+		(await copyFileToClipboard(filePath))
+			? { success: true }
+			: { success: false, error: "The file couldn't be copied" },
+	);
+	handleFile("clipkeep:reveal-item", async (filePath) => {
+		shell.showItemInFolder(path.normalize(filePath));
+		return { success: true };
+	});
+	handleFile("clipkeep:trash-item", async (filePath) => {
+		const result = await trashItem(filePath);
+		notifyLibrary();
+		return result;
+	});
+	ipcMain.handle("clipkeep:rename-item", async (_event, filePath: string, name: string) => {
+		try {
+			const result = await renameItem(filePath, name);
+			notifyLibrary();
+			return result;
+		} catch (error) {
+			return { success: false, error: message(error) };
+		}
+	});
+	ipcMain.on("clipkeep:drag-item", (event, filePath: unknown) => {
+		if (isLibraryFile(filePath)) event.sender.startDrag({ file: filePath, icon: DRAG_ICON });
+	});
+
+	ipcMain.handle("clipkeep:annotate-init", async (event) => {
+		const entry = annotators.get(event.sender.id);
+		if (!entry) return null;
+		const data = await fs.readFile(entry.path);
+		return {
+			path: entry.path,
+			name: path.parse(entry.path).name,
+			data: data.buffer.slice(data.byteOffset, data.byteOffset + data.byteLength),
+		};
+	});
+	ipcMain.on("clipkeep:annotate-dirty", (event, dirty: boolean) => {
+		const entry = annotators.get(event.sender.id);
+		if (entry) entry.dirty = dirty === true;
+	});
+	ipcMain.handle(
+		"clipkeep:save-image",
+		async (event, filePath: unknown, png: ArrayBuffer, asCopy: boolean): Promise<ActionResult> => {
+			if (!isLibraryFile(filePath) || !isImageFile(filePath)) {
+				return { success: false, error: "Not a ClipKeep file" };
+			}
+			try {
+				const parsed = path.parse(filePath);
+				const target =
+					asCopy || parsed.ext.toLowerCase() !== ".png"
+						? await uniquePath(parsed.dir, `${parsed.name} edited`, ".png")
+						: filePath;
+				await fs.writeFile(target, Buffer.from(png));
+				const entry = annotators.get(event.sender.id);
+				if (entry) entry.dirty = false;
+				notifyLibrary();
+				return { success: true, path: target };
+			} catch (error) {
+				return { success: false, error: message(error) };
+			}
+		},
+	);
+	ipcMain.handle("clipkeep:copy-image", (_event, png: ArrayBuffer): ActionResult => {
+		const image = nativeImage.createFromBuffer(Buffer.from(png));
+		if (image.isEmpty()) return { success: false, error: "The image couldn't be copied" };
+		clipboard.writeImage(image);
+		return { success: true };
+	});
+
+	ipcMain.handle("clipkeep:get-settings", () => settingsPayload());
+	ipcMain.handle("clipkeep:update-settings", (_event, patch: Partial<ClipKeepSettings>) => {
+		// The folder is only ever changed through the system folder picker below.
+		const { libraryDir: _ignored, ...safe } = patch ?? {};
+		return applySettings(safe);
+	});
+	ipcMain.handle("clipkeep:choose-library-dir", async () => {
+		const result = await dialog.showOpenDialog({
+			title: "Choose where captures are saved",
+			defaultPath: getLibraryDir(),
+			properties: ["openDirectory", "createDirectory"],
+		});
+		if (!result.canceled && result.filePaths[0]) {
+			await applySettings({ libraryDir: result.filePaths[0] });
+			notifyLibrary();
+		}
+		return settingsPayload();
+	});
+
+	registerHotkeys();
+}

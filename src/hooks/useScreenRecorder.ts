@@ -13,6 +13,8 @@ import {
 } from "@/lib/nativeWindowsRecording";
 import type { CursorCaptureMode, RecordedVideoAssetInput } from "@/lib/recordingSession";
 import { requestCameraAccess } from "@/lib/requestCameraAccess";
+import { cropVideoTrack } from "../clipkeep/cropStream";
+import type { StartRecordingCommand } from "../clipkeep/types";
 import { createRecorderHandle, type RecorderHandle } from "./recorderHandle";
 
 const TARGET_FRAME_RATE = 60;
@@ -39,6 +41,17 @@ const BITS_PER_MEGABIT = 1_000_000;
 const CHROME_MEDIA_SOURCE = "desktop";
 const RECORDING_FILE_PREFIX = "recording-";
 const VIDEO_FILE_EXTENSION = ".webm";
+
+/** File extension for whatever container the recorder was asked to write. */
+const extensionFor = (mimeType: string) =>
+	mimeType.startsWith("video/mp4") ? ".mp4" : VIDEO_FILE_EXTENSION;
+
+async function finishAndQuickSave() {
+	const result = await window.clipkeep.recordingSaved();
+	if (!result.success) {
+		toast.error(result.error ?? "The recording could not be saved to your library");
+	}
+}
 const WEBCAM_FILE_SUFFIX = "-webcam";
 
 const AUDIO_BITRATE_VOICE = 128_000;
@@ -72,6 +85,7 @@ type UseScreenRecorderReturn = {
 	setWebcamEnabled: (enabled: boolean) => Promise<boolean>;
 	cursorCaptureMode: CursorCaptureMode;
 	setCursorCaptureMode: (mode: CursorCaptureMode) => void;
+	clearCaptureArea: () => void;
 };
 
 type NativeWindowsRecordingHandle = {
@@ -99,7 +113,7 @@ export function useScreenRecorder(): UseScreenRecorderReturn {
 	const [webcamDeviceName, setWebcamDeviceName] = useState<string | undefined>(undefined);
 	const [systemAudioEnabled, setSystemAudioEnabled] = useState(false);
 	const [webcamEnabled, setWebcamEnabledState] = useState(false);
-	const [cursorCaptureMode, setCursorCaptureMode] = useState<CursorCaptureMode>("editable-overlay");
+	const [cursorCaptureMode, setCursorCaptureMode] = useState<CursorCaptureMode>("system");
 	const screenRecorder = useRef<RecorderHandle | null>(null);
 	const webcamRecorder = useRef<RecorderHandle | null>(null);
 	const nativeWindowsRecording = useRef<NativeWindowsRecordingHandle | null>(null);
@@ -117,6 +131,7 @@ export function useScreenRecorder(): UseScreenRecorderReturn {
 	const discardRecordingId = useRef<number | null>(null);
 	const restarting = useRef(false);
 	const countdownRunId = useRef(0);
+	const captureRegion = useRef<StartRecordingCommand | null>(null);
 	const [countdownActive, setCountdownActive] = useState(false);
 	const webcamReady = useRef(false);
 	const webcamAcquireId = useRef(0);
@@ -147,6 +162,17 @@ export function useScreenRecorder(): UseScreenRecorderReturn {
 		];
 
 		return preferred.find((type) => MediaRecorder.isTypeSupported(type)) ?? "video/webm";
+	};
+
+	/**
+	 * MP4 first, so quick save only has to re-wrap the file. AAC audio plays everywhere;
+	 * Opus is the fallback where the platform has no AAC encoder (Linux).
+	 */
+	const selectScreenMimeType = (hasAudio: boolean) => {
+		const preferred = hasAudio
+			? ["video/mp4;codecs=avc1.640033,mp4a.40.2", "video/mp4;codecs=avc1.640033,opus"]
+			: ["video/mp4;codecs=avc1.640033"];
+		return preferred.find((type) => MediaRecorder.isTypeSupported(type)) ?? selectMimeType();
 	};
 
 	const computeBitrate = (width: number, height: number) => {
@@ -343,14 +369,18 @@ export function useScreenRecorder(): UseScreenRecorderReturn {
 						return;
 					}
 
-					const screenFileName = `${RECORDING_FILE_PREFIX}${activeRecordingId}${VIDEO_FILE_EXTENSION}`;
+					const screenExtension = extensionFor(activeScreenRecorder.recorder.mimeType);
+					const screenFileName = `${RECORDING_FILE_PREFIX}${activeRecordingId}${screenExtension}`;
 					const webcamFileName = `${RECORDING_FILE_PREFIX}${activeRecordingId}${WEBCAM_FILE_SUFFIX}${VIDEO_FILE_EXTENSION}`;
 
 					// Only fix duration / convert to ArrayBuffer for in-memory data;
 					// streamed recordings are patched on disk by the main process.
 					let screenVideoData: ArrayBuffer = new ArrayBuffer(0);
 					if (!activeScreenRecorder.isStreaming() && screenBlob.size > 0) {
-						const fixedScreenBlob = await fixWebmDuration(screenBlob, duration);
+						const fixedScreenBlob =
+							screenExtension === VIDEO_FILE_EXTENSION
+								? await fixWebmDuration(screenBlob, duration)
+								: screenBlob;
 						screenVideoData = await fixedScreenBlob.arrayBuffer();
 					}
 
@@ -393,7 +423,7 @@ export function useScreenRecorder(): UseScreenRecorderReturn {
 						await window.electronAPI.setCurrentVideoPath(result.path);
 					}
 
-					await window.electronAPI.switchToEditor();
+					await finishAndQuickSave();
 				} catch (error) {
 					console.error("Error saving recording:", error);
 				} finally {
@@ -500,7 +530,7 @@ export function useScreenRecorder(): UseScreenRecorderReturn {
 					await window.electronAPI.setCurrentVideoPath(result.path);
 				}
 
-				await window.electronAPI.switchToEditor();
+				await finishAndQuickSave();
 				return true;
 			} catch (error) {
 				console.error("Error saving native Windows recording:", error);
@@ -600,7 +630,7 @@ export function useScreenRecorder(): UseScreenRecorderReturn {
 					await window.electronAPI.setCurrentVideoPath(result.path);
 				}
 
-				await window.electronAPI.switchToEditor();
+				await finishAndQuickSave();
 				return true;
 			} catch (error) {
 				console.error("Error saving native macOS recording:", error);
@@ -905,15 +935,14 @@ export function useScreenRecorder(): UseScreenRecorderReturn {
 
 			const availability = await window.electronAPI.isNativeMacCaptureAvailable();
 			if (!availability.success || !availability.available) {
-				if (availability.reason === "unsupported-platform") {
+				if (
+					availability.reason === "unsupported-platform" ||
+					availability.reason === "missing-helper"
+				) {
 					return false;
 				}
 
-				throw new Error(
-					availability.reason === "missing-helper"
-						? "Native macOS capture helper is not available."
-						: (availability.error ?? "Native macOS capture is not available."),
-				);
+				throw new Error(availability.error ?? "Native macOS capture is not available.");
 			}
 
 			if (!isCountdownRunActive(countdownRunToken)) {
@@ -1087,6 +1116,14 @@ export function useScreenRecorder(): UseScreenRecorderReturn {
 
 		let overlayHiddenBeforeStart = false;
 		try {
+			const seconds = await window.clipkeep.getCountdownSeconds();
+			if (seconds <= 0) {
+				overlayHiddenBeforeStart = true;
+				setCountdownActive(false);
+				await startRecording(runId);
+				return;
+			}
+
 			const values = [3, 2, 1];
 			const overlayShown = await safeShowCountdownOverlay(values[0], runId);
 
@@ -1144,10 +1181,13 @@ export function useScreenRecorder(): UseScreenRecorderReturn {
 				return;
 			}
 
-			if (await startNativeWindowsRecordingIfAvailable(selectedSource, countdownRunToken)) {
-				return;
-			}
-			if (await startNativeMacRecordingIfAvailable(selectedSource, countdownRunToken)) {
+			// The native helpers can only capture a whole display or window.
+			const area = captureRegion.current;
+			if (
+				!area?.region &&
+				((await startNativeWindowsRecordingIfAvailable(selectedSource, countdownRunToken)) ||
+					(await startNativeMacRecordingIfAvailable(selectedSource, countdownRunToken)))
+			) {
 				return;
 			}
 
@@ -1272,7 +1312,6 @@ export function useScreenRecorder(): UseScreenRecorderReturn {
 			if (!videoTrack) {
 				throw new Error("Video track is not available.");
 			}
-			stream.current.addTrack(videoTrack);
 
 			const systemAudioTrack = screenMediaStream.getAudioTracks()[0];
 			const micAudioTrack = microphoneStream.current?.getAudioTracks()[0];
@@ -1318,11 +1357,21 @@ export function useScreenRecorder(): UseScreenRecorderReturn {
 				frameRate = TARGET_FRAME_RATE,
 			} = videoTrack.getSettings();
 
+			if (area?.region) {
+				const cropped = cropVideoTrack(videoTrack, area.region, area.displaySize);
+				stream.current.addTrack(cropped.track);
+				({ width, height } = cropped.size);
+			} else {
+				stream.current.addTrack(videoTrack);
+			}
+
 			width = Math.floor(width / CODEC_ALIGNMENT) * CODEC_ALIGNMENT;
 			height = Math.floor(height / CODEC_ALIGNMENT) * CODEC_ALIGNMENT;
 
 			const videoBitsPerSecond = computeBitrate(width, height);
-			const mimeType = selectMimeType();
+			const hasAudio = stream.current.getAudioTracks().length > 0;
+			const webcamMimeType = selectMimeType();
+			const mimeType = selectScreenMimeType(hasAudio);
 
 			console.log(
 				`Recording at ${width}x${height} @ ${frameRate ?? TARGET_FRAME_RATE}fps using ${mimeType} / ${Math.round(
@@ -1330,7 +1379,6 @@ export function useScreenRecorder(): UseScreenRecorderReturn {
 				)} Mbps`,
 			);
 
-			const hasAudio = stream.current.getAudioTracks().length > 0;
 			if (!isCountdownRunActive(countdownRunToken)) {
 				teardownMedia();
 				return;
@@ -1347,7 +1395,7 @@ export function useScreenRecorder(): UseScreenRecorderReturn {
 						? { audioBitsPerSecond: systemAudioTrack ? AUDIO_BITRATE_SYSTEM : AUDIO_BITRATE_VOICE }
 						: {}),
 				},
-				`${RECORDING_FILE_PREFIX}${activeRecordingId}${VIDEO_FILE_EXTENSION}`,
+				`${RECORDING_FILE_PREFIX}${activeRecordingId}${extensionFor(mimeType)}`,
 			);
 			screenRecorder.current.recorder.addEventListener(
 				"error",
@@ -1360,7 +1408,7 @@ export function useScreenRecorder(): UseScreenRecorderReturn {
 			if (webcamStream.current) {
 				webcamRecorder.current = createRecorderHandle(
 					webcamStream.current,
-					{ mimeType, videoBitsPerSecond: Math.min(videoBitsPerSecond, BITRATE_BASE) },
+					{ mimeType: webcamMimeType, videoBitsPerSecond: Math.min(videoBitsPerSecond, BITRATE_BASE) },
 					`${RECORDING_FILE_PREFIX}${activeRecordingId}${WEBCAM_FILE_SUFFIX}${VIDEO_FILE_EXTENSION}`,
 				);
 			}
@@ -1535,8 +1583,32 @@ export function useScreenRecorder(): UseScreenRecorderReturn {
 			return;
 		}
 
+		void (async () => {
+			if (captureRegion.current) {
+				// The last recording was of an area; the record button means the whole source.
+				captureRegion.current = null;
+				const source = await window.electronAPI.getSelectedSource();
+				if (source) await window.electronAPI.selectSource(source);
+			}
+			await startRecordCountdown();
+		})();
+	};
+
+	const startFromCommand = useRef<(command: StartRecordingCommand) => void>(() => undefined);
+	startFromCommand.current = (command) => {
+		if (recording || countdownActive) return;
+		captureRegion.current = command;
 		void startRecordCountdown();
 	};
+	useEffect(
+		() => window.clipkeep?.onStartRecording((command) => startFromCommand.current(command)),
+		[],
+	);
+
+	/** Go back to recording the whole of whatever the source picker says. */
+	const clearCaptureArea = useCallback(() => {
+		captureRegion.current = null;
+	}, []);
 
 	const restartRecording = async () => {
 		if (restarting.current) return;
@@ -1682,5 +1754,6 @@ export function useScreenRecorder(): UseScreenRecorderReturn {
 		setWebcamEnabled,
 		cursorCaptureMode,
 		setCursorCaptureMode,
+		clearCaptureArea,
 	};
 }

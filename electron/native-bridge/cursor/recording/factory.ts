@@ -8,6 +8,8 @@ interface CreateCursorRecordingSessionOptions {
 	getDisplayBounds: () => Rectangle | null;
 	maxSamples: number;
 	platform: NodeJS.Platform;
+	/** Track positions for auto zoom only; the cursor itself is already in the video. */
+	positionsOnly?: boolean;
 	sampleIntervalMs: number;
 	sourceId?: string | null;
 	startTimeMs?: number;
@@ -16,7 +18,7 @@ interface CreateCursorRecordingSessionOptions {
 export function createCursorRecordingSession(
 	options: CreateCursorRecordingSessionOptions,
 ): CursorRecordingSession {
-	if (options.platform === "win32") {
+	if (options.platform === "win32" && !options.positionsOnly) {
 		return new WindowsNativeRecordingSession({
 			getDisplayBounds: options.getDisplayBounds,
 			maxSamples: options.maxSamples,
@@ -26,7 +28,7 @@ export function createCursorRecordingSession(
 		});
 	}
 
-	if (options.platform === "darwin") {
+	if (options.platform === "darwin" && !options.positionsOnly) {
 		return new MacNativeCursorRecordingSession({
 			getDisplayBounds: options.getDisplayBounds,
 			maxSamples: options.maxSamples,

@@ -1,0 +1,95 @@
+export const HOTKEY_ACTIONS = [
+	"screenshotArea",
+	"screenshotScreen",
+	"recordArea",
+	"recordScreen",
+] as const;
+export type HotkeyAction = (typeof HOTKEY_ACTIONS)[number];
+
+export const HOTKEY_LABELS: Record<HotkeyAction, string> = {
+	screenshotArea: "Screenshot an area",
+	screenshotScreen: "Screenshot the whole screen",
+	recordArea: "Record an area (press again to stop)",
+	recordScreen: "Record the whole screen (press again to stop)",
+};
+
+export interface ClipKeepSettings {
+	libraryDir: string;
+	/** Electron accelerators; an empty string turns that hotkey off. */
+	hotkeys: Record<HotkeyAction, string>;
+	countdownSeconds: 0 | 3;
+	afterRecording: "popup" | "editor";
+	afterScreenshot: "popup" | "editor";
+	copyToClipboard: boolean;
+	openAtLogin: boolean;
+}
+
+export const DEFAULT_HOTKEYS: Record<HotkeyAction, string> = {
+	screenshotArea: "CommandOrControl+Alt+5",
+	screenshotScreen: "CommandOrControl+Alt+6",
+	recordArea: "CommandOrControl+Alt+7",
+	recordScreen: "CommandOrControl+Alt+8",
+};
+
+export function normalizeSettings(raw: unknown, defaultLibraryDir: string): ClipKeepSettings {
+	const value = (raw && typeof raw === "object" ? raw : {}) as Partial<ClipKeepSettings>;
+	const hotkeys = { ...DEFAULT_HOTKEYS };
+	for (const action of HOTKEY_ACTIONS) {
+		const candidate = value.hotkeys?.[action];
+		if (typeof candidate === "string") hotkeys[action] = candidate;
+	}
+	return {
+		libraryDir:
+			typeof value.libraryDir === "string" && value.libraryDir.trim()
+				? value.libraryDir
+				: defaultLibraryDir,
+		hotkeys,
+		countdownSeconds: value.countdownSeconds === 3 ? 3 : 0,
+		afterRecording: value.afterRecording === "editor" ? "editor" : "popup",
+		afterScreenshot: value.afterScreenshot === "editor" ? "editor" : "popup",
+		copyToClipboard: value.copyToClipboard !== false,
+		openAtLogin: value.openAtLogin === true,
+	};
+}
+
+const MODIFIER_KEYS = new Set(["Control", "Shift", "Alt", "Meta", "AltGraph", "Dead"]);
+
+/** Build an Electron accelerator from a key press, or null while only modifiers are held. */
+export function acceleratorFromKeyEvent(
+	event: Pick<KeyboardEvent, "key" | "code" | "ctrlKey" | "metaKey" | "shiftKey" | "altKey">,
+	isMac: boolean,
+): string | null {
+	// `code` is layout-independent, so Alt+5 on a Mac stays "5" rather than "∞".
+	const digitOrLetter = /^(?:Digit|Key)([0-9A-Z])$/.exec(event.code);
+	if (!digitOrLetter && MODIFIER_KEYS.has(event.key)) return null;
+
+	let key = "";
+	if (digitOrLetter) key = digitOrLetter[1];
+	else if (/^F\d{1,2}$/.test(event.key)) key = event.key;
+	else if (event.key === "PrintScreen") key = "PrintScreen";
+	else return null;
+
+	const parts: string[] = [];
+	const primary = isMac ? event.metaKey : event.ctrlKey;
+	const secondary = isMac ? event.ctrlKey : event.metaKey;
+	if (primary) parts.push("CommandOrControl");
+	if (secondary) parts.push(isMac ? "Control" : "Super");
+	if (event.altKey) parts.push("Alt");
+	if (event.shiftKey) parts.push("Shift");
+
+	// A plain letter or Shift+letter would swallow normal typing in every app.
+	const worksWithoutModifier = /^F\d/.test(key) || key === "PrintScreen";
+	if (parts.every((part) => part === "Shift") && !worksWithoutModifier) return null;
+	return [...parts, key].join("+");
+}
+
+export function formatAccelerator(accelerator: string, isMac: boolean): string {
+	if (!accelerator) return "Off";
+	const names: Record<string, string> = isMac
+		? { CommandOrControl: "⌘", Alt: "⌥", Shift: "⇧", Control: "⌃" }
+		: { CommandOrControl: "Ctrl", Super: "Win" };
+	return accelerator
+		.split("+")
+		.map((part) => names[part] ?? part)
+		.join(isMac ? " " : " + ");
+}

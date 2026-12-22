@@ -1,4 +1,6 @@
 import { lazy, Suspense, useEffect, useState } from "react";
+import { AreaOverlay } from "./clipkeep/AreaOverlay";
+import { SavedPopup } from "./clipkeep/SavedPopup";
 import { CountdownOverlay } from "./components/launch/CountdownOverlay.tsx";
 import { LaunchWindow } from "./components/launch/LaunchWindow";
 import { SourceSelector } from "./components/launch/SourceSelector";
@@ -6,8 +8,9 @@ import { Toaster } from "./components/ui/sonner";
 import { TooltipProvider } from "./components/ui/tooltip";
 import { useScopedT } from "./contexts/I18nContext";
 import { ShortcutsProvider } from "./contexts/ShortcutsContext";
-import { loadAllCustomFonts } from "./lib/customFonts";
 
+const Library = lazy(() => import("./clipkeep/Library"));
+const Annotator = lazy(() => import("./clipkeep/annotate/Annotator"));
 const VideoEditor = lazy(() => import("./components/video-editor/VideoEditor"));
 const ShortcutsConfigDialog = lazy(() =>
 	import("./components/video-editor/ShortcutsConfigDialog").then((module) => ({
@@ -48,13 +51,6 @@ export default function App() {
 		}
 	}, [windowType]);
 
-	useEffect(() => {
-		// Load custom fonts on app initialization
-		loadAllCustomFonts().catch((error) => {
-			console.error("Failed to load custom fonts:", error);
-		});
-	}, []);
-
 	const content = (() => {
 		switch (windowType) {
 			case "hud-overlay":
@@ -63,6 +59,22 @@ export default function App() {
 				return <SourceSelector />;
 			case "countdown-overlay":
 				return <CountdownOverlay />;
+			case "area-overlay":
+				return <AreaOverlay />;
+			case "saved-popup":
+				return <SavedPopup />;
+			case "library":
+				return (
+					<Suspense fallback={null}>
+						<Library />
+					</Suspense>
+				);
+			case "annotate":
+				return (
+					<Suspense fallback={null}>
+						<Annotator />
+					</Suspense>
+				);
 			case "editor":
 				return (
 					<ShortcutsProvider>
@@ -103,7 +115,7 @@ export default function App() {
 			default:
 				return (
 					<div className="w-full h-full bg-background text-foreground">
-						<h1>Openscreen</h1>
+						<h1>ClipKeep</h1>
 					</div>
 				);
 		}

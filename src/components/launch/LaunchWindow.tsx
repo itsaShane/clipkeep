@@ -1,4 +1,14 @@
-import { Check, ChevronDown, Clapperboard, Columns3, Languages, Rows3 } from "lucide-react";
+import {
+	Camera,
+	Check,
+	ChevronDown,
+	Clapperboard,
+	Columns3,
+	Crop,
+	Images,
+	Languages,
+	Rows3,
+} from "lucide-react";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { BsPauseCircle, BsPlayCircle, BsRecordCircle } from "react-icons/bs";
@@ -19,6 +29,8 @@ import {
 	MdVolumeUp,
 } from "react-icons/md";
 import { RxDragHandleDots2 } from "react-icons/rx";
+import { toast } from "sonner";
+import type { CaptureMode } from "@/clipkeep/types";
 import { useI18n, useScopedT } from "@/contexts/I18nContext";
 import { getAvailableLocales, getLocaleName } from "@/i18n/loader";
 import { loadUserPreferences, saveUserPreferences } from "@/lib/userPreferences";
@@ -126,6 +138,7 @@ export function LaunchWindow() {
 		setWebcamDeviceName,
 		cursorCaptureMode,
 		setCursorCaptureMode,
+		clearCaptureArea,
 	} = useScreenRecorder();
 
 	const showMicControls = microphoneEnabled && !recording;
@@ -446,11 +459,17 @@ export function LaunchWindow() {
 
 	const openSourceSelector = async () => {
 		if (window.electronAPI) {
+			clearCaptureArea();
 			await openSourceSelectorWithPermissionRetry({
 				openSourceSelector: () => window.electronAPI.openSourceSelector(),
 				requestScreenAccess: () => window.electronAPI.requestScreenAccess(),
 			});
 		}
+	};
+
+	const captureArea = async (mode: CaptureMode) => {
+		const result = await window.clipkeep.captureArea(mode);
+		if (!result.success && result.error) toast.error(result.error);
 	};
 
 	const sendHudOverlayHide = () => {
@@ -895,6 +914,43 @@ export function LaunchWindow() {
 						<Tooltip content={t("tooltips.cancelRecording")}>
 							<button className={hudAuxIconBtnClasses} onClick={cancelRecording}>
 								{getIcon("cancel", "text-white/60")}
+							</button>
+						</Tooltip>
+					</div>
+				)}
+
+				{!recording && (
+					<div
+						className={`${hudGroupClasses} ${trayLayout === "vertical" ? "flex-col py-1" : ""} ${styles.electronNoDrag}`}
+					>
+						<Tooltip content="Record an area">
+							<button
+								data-testid="launch-record-area-button"
+								aria-label="Record an area"
+								className={hudIconBtnClasses}
+								onClick={() => captureArea("record")}
+							>
+								<Crop size={ICON_SIZE - 2} className="text-white/80" />
+							</button>
+						</Tooltip>
+						<Tooltip content="Screenshot an area">
+							<button
+								data-testid="launch-screenshot-button"
+								aria-label="Screenshot an area"
+								className={hudIconBtnClasses}
+								onClick={() => captureArea("screenshot")}
+							>
+								<Camera size={ICON_SIZE - 2} className="text-white/80" />
+							</button>
+						</Tooltip>
+						<Tooltip content="Library and settings">
+							<button
+								data-testid="launch-library-button"
+								aria-label="Library and settings"
+								className={hudIconBtnClasses}
+								onClick={() => void window.clipkeep.openLibrary()}
+							>
+								<Images size={ICON_SIZE - 2} className="text-white/80" />
 							</button>
 						</Tooltip>
 					</div>

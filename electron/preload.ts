@@ -1,4 +1,5 @@
 import { contextBridge, ipcRenderer, webUtils } from "electron";
+import type { ClipKeepApi, StartRecordingCommand } from "../src/clipkeep/types";
 import type { NativeMacRecordingRequest } from "../src/lib/nativeMacRecording";
 import type { NativeWindowsRecordingRequest } from "../src/lib/nativeWindowsRecording";
 import type { RecordingSession, StoreRecordedSessionInput } from "../src/lib/recordingSession";
@@ -281,3 +282,44 @@ contextBridge.exposeInMainWorld("electronAPI", {
 		ipcRenderer.send("close-confirm-response", choice);
 	},
 });
+
+function subscribe<T>(channel: string, callback: (payload: T) => void) {
+	const listener = (_event: unknown, payload: T) => callback(payload);
+	ipcRenderer.on(channel, listener);
+	return () => {
+		ipcRenderer.removeListener(channel, listener);
+	};
+}
+
+const clipkeep: ClipKeepApi = {
+	recordingSaved: () => ipcRenderer.invoke("clipkeep:recording-saved"),
+	captureArea: (mode) => ipcRenderer.invoke("clipkeep:capture-area", mode),
+	onStartRecording: (callback) =>
+		subscribe<StartRecordingCommand>("clipkeep:start-recording", callback),
+	getCountdownSeconds: () => ipcRenderer.invoke("clipkeep:countdown"),
+	overlayInit: () => ipcRenderer.invoke("clipkeep:overlay-init"),
+	overlayDone: (rect) => ipcRenderer.send("clipkeep:overlay-done", rect),
+	overlayCancel: () => ipcRenderer.send("clipkeep:overlay-cancel"),
+	popupData: () => ipcRenderer.invoke("clipkeep:popup-data"),
+	popupClose: () => ipcRenderer.send("clipkeep:popup-close"),
+	openLibrary: () => ipcRenderer.invoke("clipkeep:open-library"),
+	listLibrary: () => ipcRenderer.invoke("clipkeep:list-library"),
+	onLibraryChanged: (callback) => subscribe<void>("clipkeep:library-changed", callback),
+	editItem: (path) => ipcRenderer.invoke("clipkeep:edit-item", path),
+	openItem: (path) => ipcRenderer.invoke("clipkeep:open-item", path),
+	copyItem: (path) => ipcRenderer.invoke("clipkeep:copy-item", path),
+	revealItem: (path) => ipcRenderer.invoke("clipkeep:reveal-item", path),
+	trashItem: (path) => ipcRenderer.invoke("clipkeep:trash-item", path),
+	renameItem: (path, name) => ipcRenderer.invoke("clipkeep:rename-item", path, name),
+	dragItem: (path) => ipcRenderer.send("clipkeep:drag-item", path),
+	annotateInit: () => ipcRenderer.invoke("clipkeep:annotate-init"),
+	saveImage: (path, png, asCopy) => ipcRenderer.invoke("clipkeep:save-image", path, png, asCopy),
+	copyImage: (png) => ipcRenderer.invoke("clipkeep:copy-image", png),
+	setAnnotateDirty: (dirty) => ipcRenderer.send("clipkeep:annotate-dirty", dirty),
+	getSettings: () => ipcRenderer.invoke("clipkeep:get-settings"),
+	updateSettings: (patch) => ipcRenderer.invoke("clipkeep:update-settings", patch),
+	chooseLibraryDir: () => ipcRenderer.invoke("clipkeep:choose-library-dir"),
+	openLibraryDir: () => ipcRenderer.invoke("clipkeep:open-library-dir"),
+};
+
+contextBridge.exposeInMainWorld("clipkeep", clipkeep);

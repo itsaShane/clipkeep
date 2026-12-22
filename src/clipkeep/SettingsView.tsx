@@ -1,0 +1,207 @@
+import { type ReactNode, useEffect, useState } from "react";
+import {
+	acceleratorFromKeyEvent,
+	type ClipKeepSettings,
+	formatAccelerator,
+	HOTKEY_ACTIONS,
+	HOTKEY_LABELS,
+	type HotkeyAction,
+} from "./settings";
+import type { SettingsPayload } from "./types";
+
+function Section({ title, children }: { title: string; children: ReactNode }) {
+	return (
+		<section className="mb-8">
+			<h2 className="mb-3 text-base font-semibold">{title}</h2>
+			<div className="divide-y divide-white/10 rounded-xl border border-white/10 bg-white/[0.04]">
+				{children}
+			</div>
+		</section>
+	);
+}
+
+function Row({ label, hint, children }: { label: string; hint?: string; children: ReactNode }) {
+	return (
+		<div className="flex items-center gap-4 px-4 py-3">
+			<div className="min-w-0 flex-1">
+				<div className="text-sm">{label}</div>
+				{hint && <div className="mt-0.5 break-all text-xs text-white/60">{hint}</div>}
+			</div>
+			{children}
+		</div>
+	);
+}
+
+const buttonClass =
+	"shrink-0 rounded-lg bg-white/10 px-3 py-1.5 text-sm hover:bg-white/20 focus-visible:outline focus-visible:outline-2 focus-visible:outline-[#34B27B]";
+const selectClass =
+	"shrink-0 rounded-lg border border-white/15 bg-[#1b1e25] px-2 py-1.5 text-sm text-white";
+
+export function SettingsView({
+	payload,
+	onChange,
+}: {
+	payload: SettingsPayload;
+	onChange: (payload: SettingsPayload) => void;
+}) {
+	const { settings, platform, libraryIsSynced, failedHotkeys } = payload;
+	const isMac = platform === "darwin";
+	const [listeningFor, setListeningFor] = useState<HotkeyAction | null>(null);
+	const [hotkeyError, setHotkeyError] = useState<string | null>(null);
+
+	const update = async (patch: Partial<ClipKeepSettings>) =>
+		onChange(await window.clipkeep.updateSettings(patch));
+
+	useEffect(() => {
+		if (!listeningFor) return;
+		const onKey = async (event: KeyboardEvent) => {
+			event.preventDefault();
+			event.stopPropagation();
+			if (event.key === "Escape") {
+				setListeningFor(null);
+				return;
+			}
+			const isClear = event.key === "Backspace" || event.key === "Delete";
+			const accelerator = isClear ? "" : acceleratorFromKeyEvent(event, isMac);
+			if (accelerator === null) return;
+			const clash = HOTKEY_ACTIONS.find(
+				(action) => action !== listeningFor && settings.hotkeys[action] === accelerator,
+			);
+			if (accelerator && clash) {
+				setHotkeyError(`That is already used for "${HOTKEY_LABELS[clash]}".`);
+				return;
+			}
+			setHotkeyError(null);
+			setListeningFor(null);
+			onChange(
+				await window.clipkeep.updateSettings({
+					hotkeys: { ...settings.hotkeys, [listeningFor]: accelerator },
+				}),
+			);
+		};
+		window.addEventListener("keydown", onKey, true);
+		return () => window.removeEventListener("keydown", onKey, true);
+	}, [listeningFor, isMac, settings.hotkeys, onChange]);
+
+	return (
+		<div className="mx-auto max-w-2xl">
+			<Section title="Where captures are saved">
+				<Row label="Folder" hint={settings.libraryDir}>
+					<button
+						type="button"
+						className={buttonClass}
+						onClick={async () => onChange(await window.clipkeep.chooseLibraryDir())}
+					>
+						Change
+					</button>
+				</Row>
+				{libraryIsSynced && (
+					<p className="px-4 py-3 text-sm text-amber-300">
+						This folder looks like it syncs to the cloud, so your captures may be uploaded. Pick a
+						folder outside it to keep them only on this computer.
+					</p>
+				)}
+			</Section>
+
+			<Section title="Hotkeys">
+				{HOTKEY_ACTIONS.map((action) => (
+					<Row
+						key={action}
+						label={HOTKEY_LABELS[action]}
+						hint={
+							failedHotkeys.includes(action)
+								? "Another app is using this one. Choose a different combination."
+								: undefined
+						}
+					>
+						<button
+							type="button"
+							className={`${buttonClass} min-w-[130px] ${
+								listeningFor === action ? "ring-2 ring-[#34B27B]" : ""
+							} ${failedHotkeys.includes(action) ? "text-amber-300" : ""}`}
+							onClick={() => {
+								setHotkeyError(null);
+								setListeningFor(listeningFor === action ? null : action);
+							}}
+						>
+							{listeningFor === action
+								? "Press keys…"
+								: formatAccelerator(settings.hotkeys[action], isMac)}
+						</button>
+					</Row>
+				))}
+				<p className="px-4 py-3 text-xs text-white/60">
+					{hotkeyError ?? "Click a hotkey and press the new keys. Backspace turns it off."}
+				</p>
+			</Section>
+
+			<Section title="After a capture">
+				<Row label="When a recording stops">
+					<select
+						aria-label="When a recording stops"
+						className={selectClass}
+						value={settings.afterRecording}
+						onChange={(event) =>
+							void update({ afterRecording: event.target.value as "popup" | "editor" })
+						}
+					>
+						<option value="popup">Save it and show the popup</option>
+						<option value="editor">Save it and open the editor</option>
+					</select>
+				</Row>
+				<Row label="When a screenshot is taken">
+					<select
+						aria-label="When a screenshot is taken"
+						className={selectClass}
+						value={settings.afterScreenshot}
+						onChange={(event) =>
+							void update({ afterScreenshot: event.target.value as "popup" | "editor" })
+						}
+					>
+						<option value="popup">Save it and show the popup</option>
+						<option value="editor">Save it and open the annotator</option>
+					</select>
+				</Row>
+				<Row label="Copy each capture so it's ready to paste">
+					<input
+						type="checkbox"
+						aria-label="Copy each capture so it's ready to paste"
+						className="h-4 w-4 accent-[#34B27B]"
+						checked={settings.copyToClipboard}
+						onChange={(event) => void update({ copyToClipboard: event.target.checked })}
+					/>
+				</Row>
+			</Section>
+
+			<Section title="General">
+				<Row label="Countdown before recording">
+					<select
+						aria-label="Countdown before recording"
+						className={selectClass}
+						value={settings.countdownSeconds}
+						onChange={(event) =>
+							void update({ countdownSeconds: event.target.value === "3" ? 3 : 0 })
+						}
+					>
+						<option value="0">None</option>
+						<option value="3">3 seconds</option>
+					</select>
+				</Row>
+				<Row label="Start ClipKeep when I sign in">
+					<input
+						type="checkbox"
+						aria-label="Start ClipKeep when I sign in"
+						className="h-4 w-4 accent-[#34B27B]"
+						checked={settings.openAtLogin}
+						onChange={(event) => void update({ openAtLogin: event.target.checked })}
+					/>
+				</Row>
+			</Section>
+
+			<p className="text-xs leading-relaxed text-white/60">
+				ClipKeep has no account and makes no internet connections. It is based on OpenScreen by
+				Siddharth Vaddem, used under the MIT licence.
+			</p>
+		</div>
+	);
+}

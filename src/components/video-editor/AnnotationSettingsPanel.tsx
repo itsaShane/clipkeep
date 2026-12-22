@@ -32,7 +32,6 @@ import { normalizeTextAnimation, TEXT_ANIMATION_OPTIONS } from "@/lib/annotation
 import { type CustomFont, getCustomFonts } from "@/lib/customFonts";
 import { cn } from "@/lib/utils";
 import ColorPicker from "../ui/color-picker";
-import { AddCustomFontDialog } from "./AddCustomFontDialog";
 import { getArrowComponent } from "./ArrowSvgs";
 import {
 	type AnnotationRegion,
@@ -293,16 +292,6 @@ export function AnnotationSettingsPanel({
 										</SelectContent>
 									</Select>
 								</div>
-							</div>
-
-							{/* Add Custom Font Button */}
-							<div>
-								<AddCustomFontDialog
-									onFontAdded={(font) => {
-										setCustomFonts(getCustomFonts());
-										onStyleChange({ fontFamily: font.fontFamily });
-									}}
-								/>
 							</div>
 
 							<div>

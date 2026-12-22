@@ -125,6 +125,8 @@ export function createHudOverlayWindow(): BrowserWindow {
 		},
 	});
 	win.setIgnoreMouseEvents(true, { forward: true });
+	// Leave the recorder bar out of recordings and screenshots.
+	win.setContentProtection(true);
 
 	// Follow the user across macOS Spaces, else the HUD stays pinned to the Space
 	// it was first opened on.
@@ -181,7 +183,7 @@ export function createEditorWindow(): BrowserWindow {
 		resizable: true,
 		alwaysOnTop: false,
 		skipTaskbar: false,
-		title: "OpenScreen",
+		title: "ClipKeep editor",
 		backgroundColor: "#09090b",
 		show: false, // shown via ready-to-show to avoid white flash on first load
 		webPreferences: {

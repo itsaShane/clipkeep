@@ -4,6 +4,7 @@ import { fileURLToPath } from "node:url";
 import {
 	app,
 	BrowserWindow,
+	dialog,
 	ipcMain,
 	Menu,
 	nativeImage,
@@ -12,13 +13,21 @@ import {
 	Tray,
 } from "electron";
 import { ShortcutBinding } from "../src/lib/shortcuts";
+import { onRecordingStateChanged, openLibrary, registerClipKeep, runCapture } from "./clipkeep";
 import {
 	loadAndRegisterGlobalShortcut,
 	registerOpenAppShortcut,
 	unregisterAllGlobalShortcuts,
 } from "./globalShortcut";
 import { mainT, setMainLocale } from "./i18n";
-import { getSelectedDesktopSource, registerIpcHandlers } from "./ipc/handlers";
+import {
+	adoptFinishedRecording,
+	getSelectedDesktopSource,
+	getStoredRecording,
+	loadRecordingForEditor,
+	registerIpcHandlers,
+	selectCaptureSource,
+} from "./ipc/handlers";
 import {
 	createCountdownOverlayWindow,
 	createEditorWindow,
@@ -78,8 +87,11 @@ process.env.VITE_PUBLIC = VITE_DEV_SERVER_URL
 	? path.join(process.env.APP_ROOT, "public")
 	: RENDERER_DIST;
 
-// Window references
-let mainWindow: BrowserWindow | null = null;
+// Window references. The recorder bar lives for the whole session (hotkeys need it);
+// the editor is opened and closed on demand.
+let hudWindow: BrowserWindow | null = null;
+let editorWindow: BrowserWindow | null = null;
+let hideHudAfterRecording = false;
 let sourceSelectorWindow: BrowserWindow | null = null;
 let countdownOverlayWindow: BrowserWindow | null = null;
 let tray: Tray | null = null;
@@ -92,20 +104,45 @@ const defaultTrayIcon = getTrayIcon("openscreen.png", trayIconSize);
 const recordingTrayIcon = getTrayIcon("rec-button.png", trayIconSize);
 
 function createWindow() {
-	mainWindow = createHudOverlayWindow();
+	const win = createHudOverlayWindow();
+	hudWindow = win;
+	win.on("closed", () => {
+		if (hudWindow === win) hudWindow = null;
+	});
+	return win;
 }
 
 function showMainWindow() {
-	if (mainWindow && !mainWindow.isDestroyed()) {
-		if (mainWindow.isMinimized()) {
-			mainWindow.restore();
+	if (hudWindow && !hudWindow.isDestroyed()) {
+		if (hudWindow.isMinimized()) {
+			hudWindow.restore();
 		}
-		mainWindow.show();
-		mainWindow.focus();
+		hudWindow.show();
+		hudWindow.focus();
 		return;
 	}
 
 	createWindow();
+}
+
+/** The recorder bar, ready to receive commands and visible so there is a timer to look at. */
+async function getRecorder(): Promise<BrowserWindow> {
+	const win = hudWindow && !hudWindow.isDestroyed() ? hudWindow : createWindow();
+	if (win.webContents.isLoading()) {
+		await new Promise<void>((resolve) => {
+			win.webContents.once("did-finish-load", () => setTimeout(resolve, 300));
+		});
+	}
+	if (process.env["HEADLESS"] !== "true" && (!win.isVisible() || win.isMinimized())) {
+		hideHudAfterRecording = true;
+		if (win.isMinimized()) win.restore();
+		win.showInactive();
+	}
+	return win;
+}
+
+function activeAppWindow() {
+	return editorWindow && !editorWindow.isDestroyed() ? editorWindow : hudWindow;
 }
 
 function isEditorWindow(window: BrowserWindow) {
@@ -115,11 +152,11 @@ function isEditorWindow(window: BrowserWindow) {
 function sendEditorMenuAction(
 	channel: "menu-load-project" | "menu-save-project" | "menu-save-project-as" | "menu-new-project",
 ) {
-	let targetWindow = BrowserWindow.getFocusedWindow() ?? mainWindow;
+	let targetWindow = BrowserWindow.getFocusedWindow() ?? editorWindow;
 
 	if (!targetWindow || targetWindow.isDestroyed() || !isEditorWindow(targetWindow)) {
 		createEditorWindowWrapper();
-		targetWindow = mainWindow;
+		targetWindow = editorWindow;
 		if (!targetWindow || targetWindow.isDestroyed()) return;
 
 		targetWindow.webContents.once("did-finish-load", () => {
@@ -142,7 +179,7 @@ function setupApplicationMenu() {
 			submenu: [
 				{
 					role: "about",
-					label: mainT("common", "actions.about") || "About OpenScreen",
+					label: mainT("common", "actions.about") || "About ClipKeep",
 				},
 				{ type: "separator" },
 				{
@@ -152,7 +189,7 @@ function setupApplicationMenu() {
 				{ type: "separator" },
 				{
 					role: "hide",
-					label: mainT("common", "actions.hide") || "Hide OpenScreen",
+					label: mainT("common", "actions.hide") || "Hide ClipKeep",
 				},
 				{
 					role: "hideOthers",
@@ -310,21 +347,27 @@ function updateTrayMenu(recording: boolean = false) {
 		? mainT("common", "actions.recordingStatus", {
 				source: selectedSourceName,
 			}) || `Recording: ${selectedSourceName}`
-		: "OpenScreen";
-	const menuTemplate = recording
+		: "ClipKeep";
+	const menuTemplate: Electron.MenuItemConstructorOptions[] = recording
 		? [
 				{
 					label: mainT("common", "actions.stopRecording") || "Stop Recording",
 					click: () => {
-						if (mainWindow && !mainWindow.isDestroyed()) {
-							mainWindow.webContents.send("stop-recording-from-tray");
+						if (hudWindow && !hudWindow.isDestroyed()) {
+							hudWindow.webContents.send("stop-recording-from-tray");
 						}
 					},
 				},
 			]
 		: [
+				{ label: "Record area", click: () => runCapture("recordArea") },
+				{ label: "Record screen", click: () => runCapture("recordScreen") },
+				{ label: "Screenshot area", click: () => runCapture("screenshotArea") },
+				{ label: "Screenshot screen", click: () => runCapture("screenshotScreen") },
+				{ type: "separator" },
+				{ label: "Library and settings", click: () => openLibrary() },
 				{
-					label: mainT("common", "actions.open") || "Open",
+					label: "Show recorder bar",
 					click: () => {
 						showMainWindow();
 					},
@@ -364,23 +407,60 @@ function forceCloseEditorWindow(windowToClose: BrowserWindow | null) {
 	});
 }
 
-function createEditorWindowWrapper() {
-	if (mainWindow) {
-		isForceClosing = true;
-		mainWindow.close();
-		isForceClosing = false;
-		mainWindow = null;
-	}
-	mainWindow = createEditorWindow();
+function closeEditorNow() {
+	if (!editorWindow) return;
+	isForceClosing = true;
+	editorWindow.close();
+	isForceClosing = false;
+	editorWindow = null;
 	editorHasUnsavedChanges = false;
+}
 
-	mainWindow.on("close", (event) => {
+/** Open a finished recording in the editor, checking first if that would lose work. */
+async function openInEditor(videoPath: string): Promise<boolean> {
+	if (editorWindow && !editorWindow.isDestroyed() && editorHasUnsavedChanges) {
+		const { response } = await dialog.showMessageBox(editorWindow, {
+			type: "question",
+			message: "Open this recording and lose your unsaved edits?",
+			detail: "Another recording is open in the editor with changes you haven't saved.",
+			buttons: ["Keep editing", "Discard and open"],
+			defaultId: 0,
+			cancelId: 0,
+		});
+		if (response === 0) {
+			editorWindow?.focus();
+			return false;
+		}
+	}
+	await loadRecordingForEditor(videoPath);
+	createEditorWindowWrapper();
+	return true;
+}
+
+function createEditorWindowWrapper() {
+	closeEditorNow();
+	const restoreHud = Boolean(hudWindow && !hudWindow.isDestroyed() && hudWindow.isVisible());
+	if (restoreHud) hudWindow?.hide();
+
+	const win = createEditorWindow();
+	editorWindow = win;
+	editorHasUnsavedChanges = false;
+	win.on("closed", () => {
+		if (editorWindow === win) {
+			editorWindow = null;
+			editorHasUnsavedChanges = false;
+			isCloseConfirmInFlight = false;
+			if (restoreHud && hudWindow && !hudWindow.isDestroyed()) hudWindow.showInactive();
+		}
+	});
+
+	win.on("close", (event) => {
 		if (isForceClosing || !editorHasUnsavedChanges || isCloseConfirmInFlight) return;
 
 		event.preventDefault();
 		isCloseConfirmInFlight = true;
 
-		const windowToClose = mainWindow;
+		const windowToClose: BrowserWindow = win;
 		if (!windowToClose || windowToClose.isDestroyed()) return;
 
 		// Ask renderer to show the in-app close dialog.
@@ -427,11 +507,15 @@ function createCountdownOverlayWindowWrapper() {
 	return countdownOverlayWindow;
 }
 
-// Closing every window quits the app (tray goes too). The in-app "Return to Recorder"
-// button covers the editor-to-HUD round-trip, so closing the last window means "I'm done".
-app.on("window-all-closed", () => {
+// Stay in the tray when every window is closed, so the capture hotkeys keep working.
+// Quit is in the tray menu.
+app.on("window-all-closed", () => undefined);
+
+// Opening the app again brings back the copy that is already running.
+if (!app.requestSingleInstanceLock()) {
 	app.quit();
-});
+}
+app.on("second-instance", () => showMainWindow());
 
 app.on("activate", () => {
 	// On macOS, re-open a window when the dock icon is clicked and none are open.
@@ -460,6 +544,17 @@ app.whenReady().then(async () => {
 	if (process.platform === "darwin") {
 		app.dock?.show();
 	}
+
+	// Nothing leaves this computer: refuse every web request the app could make.
+	session.defaultSession.webRequest.onBeforeRequest(
+		{ urls: ["http://*/*", "https://*/*", "ws://*/*", "wss://*/*"] },
+		(details, callback) => {
+			const { hostname } = new URL(details.url);
+			const isDevServer =
+				Boolean(VITE_DEV_SERVER_URL) && (hostname === "localhost" || hostname === "127.0.0.1");
+			callback({ cancel: !isDevServer });
+		},
+	);
 
 	session.defaultSession.setPermissionCheckHandler((_webContents, permission) => {
 		const allowed = [
@@ -512,8 +607,16 @@ app.whenReady().then(async () => {
 		}
 	}
 
+	let toldAboutTray = false;
 	ipcMain.on("hud-overlay-close", () => {
-		app.quit();
+		hudWindow?.hide();
+		if (!toldAboutTray && process.platform === "win32") {
+			toldAboutTray = true;
+			tray?.displayBalloon({
+				title: "ClipKeep is still running",
+				content: "Your hotkeys keep working. Right-click this icon to record, open or quit.",
+			});
+		}
 	});
 	ipcMain.handle("set-locale", (_, locale: string) => {
 		setMainLocale(locale);
@@ -532,12 +635,7 @@ app.whenReady().then(async () => {
 	await ensureRecordingsDir();
 
 	function switchToHudWrapper() {
-		if (mainWindow) {
-			isForceClosing = true;
-			mainWindow.close();
-			isForceClosing = false;
-			mainWindow = null;
-		}
+		closeEditorNow();
 		showMainWindow();
 	}
 
@@ -545,21 +643,31 @@ app.whenReady().then(async () => {
 		createEditorWindowWrapper,
 		createSourceSelectorWindowWrapper,
 		createCountdownOverlayWindowWrapper,
-		() => mainWindow,
+		activeAppWindow,
 		() => sourceSelectorWindow,
 		() => countdownOverlayWindow,
 		(recording: boolean, sourceName: string) => {
 			selectedSourceName = sourceName;
 			if (!tray) createTray();
 			updateTrayMenu(recording);
-			if (!recording) {
-				showMainWindow();
+			onRecordingStateChanged(recording);
+			if (!recording && hideHudAfterRecording) {
+				hideHudAfterRecording = false;
+				hudWindow?.hide();
 			}
 		},
 		switchToHudWrapper,
 	);
 
 	await loadAndRegisterGlobalShortcut(showMainWindow);
+	registerClipKeep({
+		getRecorder,
+		peekRecorder: () => hudWindow,
+		selectSource: selectCaptureSource,
+		getStoredRecording,
+		adoptRecording: adoptFinishedRecording,
+		openInEditor,
+	});
 
 	createWindow();
 });
