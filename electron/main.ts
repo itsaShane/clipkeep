@@ -439,6 +439,7 @@ function forceCloseEditorWindow(windowToClose: BrowserWindow | null) {
 
 function closeEditorNow() {
 	if (!editorWindow) return;
+	quitWhenEditorCloses = false;
 	isForceClosing = true;
 	editorWindow.close();
 	isForceClosing = false;
@@ -471,6 +472,9 @@ async function openInEditor(videoPath: string): Promise<boolean> {
 
 /** Close the editor and go back to the recorder bar, once any unsaved edits are dealt with. */
 let showRecorderWhenEditorCloses = false;
+/** True while quitting is closing the windows. The editor's question interrupts that. */
+let isQuitting = false;
+let quitWhenEditorCloses = false;
 function switchToRecorder() {
 	if (editorWindow && !editorWindow.isDestroyed() && editorHasUnsavedChanges) {
 		showRecorderWhenEditorCloses = true;
@@ -491,67 +495,82 @@ function createEditorWindowWrapper() {
 	editorHasUnsavedChanges = false;
 	isCloseConfirmInFlight = false;
 	showRecorderWhenEditorCloses = false;
+	quitWhenEditorCloses = false;
 	win.on("closed", () => {
 		if (editorWindow === win) {
 			editorWindow = null;
 			editorHasUnsavedChanges = false;
 			isCloseConfirmInFlight = false;
-			if (showRecorderWhenEditorCloses) showMainWindow();
+			if (quitWhenEditorCloses) app.quit();
+			else if (showRecorderWhenEditorCloses) showMainWindow();
 			else if (restoreHud && hudWindow && !hudWindow.isDestroyed()) hudWindow.showInactive();
 		}
 	});
-	// An editor that crashed or hangs can't ask anything, so let it be closed.
-	let canAsk = true;
+	let crashed = false;
+	let responding = true;
 	win.on("unresponsive", () => {
-		canAsk = false;
+		responding = false;
 	});
 	win.on("responsive", () => {
-		canAsk = true;
+		responding = true;
 	});
 	win.webContents.on("render-process-gone", () => {
-		canAsk = false;
+		crashed = true;
 	});
 	win.webContents.on("did-finish-load", () => {
-		canAsk = true;
+		crashed = false;
+		responding = true;
 		isCloseConfirmInFlight = false;
 	});
 
+	const keepEditing = () => {
+		showRecorderWhenEditorCloses = false;
+		quitWhenEditorCloses = false;
+	};
 	win.on("close", (event) => {
-		if (isForceClosing || !editorHasUnsavedChanges || !canAsk) return;
+		// A crashed editor has nothing left to save, so let it be closed.
+		if (isForceClosing || !editorHasUnsavedChanges || crashed) return;
 
 		event.preventDefault();
+		if (isQuitting) quitWhenEditorCloses = true;
 		// Still asking. A second click on the close button is not an answer.
 		if (isCloseConfirmInFlight) return;
 		isCloseConfirmInFlight = true;
-
-		const windowToClose: BrowserWindow = win;
-		if (!windowToClose || windowToClose.isDestroyed()) return;
-
-		// Ask renderer to show the in-app close dialog.
-		windowToClose.webContents.send("request-close-confirm");
-
-		ipcMain.once("close-confirm-response", (event, choice: "save" | "discard" | "cancel") => {
-			if (event.sender.id !== windowToClose?.webContents.id) return;
+		if (responding) {
+			// Ask renderer to show the in-app close dialog.
+			win.webContents.send("request-close-confirm");
+			return;
+		}
+		void dialog
+			.showMessageBox({
+				type: "question",
+				message: "The editor isn't responding. Close it and lose your unsaved edits?",
+				detail: "It may only be busy, for example with an export.",
+				buttons: ["Wait", "Close without saving"],
+				defaultId: 0,
+				cancelId: 0,
+			})
+			.then(({ response }) => {
+				isCloseConfirmInFlight = false;
+				if (response === 0) keepEditing();
+				else if (!win.isDestroyed()) win.destroy();
+			});
+	});
+	// These belong to this window, so an unanswered question goes away with it.
+	win.webContents.ipc.on(
+		"close-confirm-response",
+		(_event, choice: "save" | "discard" | "cancel") => {
+			if (!isCloseConfirmInFlight) return;
 			isCloseConfirmInFlight = false;
-			if (!windowToClose || windowToClose.isDestroyed()) return;
-
-			if (choice === "save") {
-				// Save first, then close when the renderer reports done.
-				windowToClose.webContents.send("request-save-before-close");
-				ipcMain.once("save-before-close-done", (event, shouldClose: boolean) => {
-					if (event.sender.id !== windowToClose?.webContents.id) return;
-					if (!shouldClose) {
-						showRecorderWhenEditorCloses = false;
-						return;
-					}
-					forceCloseEditorWindow(windowToClose);
-				});
-			} else if (choice === "discard") {
-				forceCloseEditorWindow(windowToClose);
-			} else {
-				showRecorderWhenEditorCloses = false;
-			}
-		});
+			// Save first, then close when the renderer reports done.
+			if (choice === "save") win.webContents.send("request-save-before-close");
+			else if (choice === "discard") forceCloseEditorWindow(win);
+			else keepEditing();
+		},
+	);
+	win.webContents.ipc.on("save-before-close-done", (_event, shouldClose: boolean) => {
+		if (shouldClose) forceCloseEditorWindow(win);
+		else keepEditing();
 	});
 }
 
@@ -739,6 +758,15 @@ app.whenReady().then(async () => {
 		getStoredRecording,
 		adoptRecording: adoptFinishedRecording,
 		openInEditor,
+	});
+
+	// After the capture tools' own check, which may put quitting off to save a recording.
+	app.on("before-quit", (event) => {
+		if (event.defaultPrevented) return;
+		isQuitting = true;
+		setTimeout(() => {
+			isQuitting = false;
+		}, 500);
 	});
 
 	createWindow();

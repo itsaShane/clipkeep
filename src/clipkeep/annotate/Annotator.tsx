@@ -139,7 +139,6 @@ export default function Annotator() {
 	const dragRef = useRef<Drag | null>(null);
 
 	const doc = history.present;
-	const dirty = doc !== savedDoc || Boolean(textDraft?.text.trim());
 
 	useEffect(() => {
 		void (async () => {
@@ -154,8 +153,6 @@ export default function Annotator() {
 			}
 		})();
 	}, []);
-
-	useEffect(() => window.clipkeep.setAnnotateDirty(dirty), [dirty]);
 
 	useLayoutEffect(() => {
 		const element = stageRef.current;
@@ -284,6 +281,12 @@ export default function Annotator() {
 		[cropDraft, image],
 	);
 
+	const dirty =
+		doc !== savedDoc ||
+		Boolean(textDraft?.text.trim()) ||
+		(tool === "crop" && withCropDraft(doc) !== doc);
+	useEffect(() => window.clipkeep.setAnnotateDirty(dirty), [dirty]);
+
 	const applyCrop = useCallback(() => {
 		change(withCropDraft);
 		setTool("select");
@@ -359,9 +362,11 @@ export default function Annotator() {
 
 	useEffect(() => {
 		const onKey = (event: KeyboardEvent) => {
-			if (event.target instanceof HTMLTextAreaElement) return;
 			const key = event.key.toLowerCase();
-			if (event.ctrlKey || event.metaKey) {
+			const isCommand = event.ctrlKey || event.metaKey;
+			// While typing, every other key belongs to the text.
+			if (event.target instanceof HTMLTextAreaElement && !(isCommand && key === "s")) return;
+			if (isCommand) {
 				if (key === "z") setHistory(event.shiftKey ? redo : undo);
 				else if (key === "y") setHistory(redo);
 				else if (key === "s") void save();
@@ -384,6 +389,12 @@ export default function Annotator() {
 		window.addEventListener("keydown", onKey);
 		return () => window.removeEventListener("keydown", onKey);
 	}, [applyCrop, chooseTool, copy, deleteSelected, save, tool]);
+
+	/** Text being typed is finished first, or it would come back as a second copy. */
+	const step = (direction: typeof undo) => {
+		finishText();
+		setHistory(direction);
+	};
 
 	const toImage = (event: { clientX: number; clientY: number }): Point => {
 		const box = canvasRef.current?.getBoundingClientRect();
@@ -429,7 +440,13 @@ export default function Annotator() {
 				dragRef.current = { kind: "resize", handle, original: selected };
 				return;
 			}
-			const hit = shapeAt(doc.shapes, p, slop, measureText);
+			// Shapes outside the crop can't be seen, so a click out there isn't meant for them.
+			const isOnPicture =
+				p.x >= view.x - slop &&
+				p.y >= view.y - slop &&
+				p.x <= view.x + view.width + slop &&
+				p.y <= view.y + view.height + slop;
+			const hit = isOnPicture ? shapeAt(doc.shapes, p, slop, measureText) : undefined;
 			setSelectedId(hit?.id ?? null);
 			if (hit) dragRef.current = { kind: "move", start: p, original: hit };
 			return;
@@ -617,7 +634,7 @@ export default function Annotator() {
 					title="Undo"
 					className={iconButton(false)}
 					disabled={history.past.length === 0}
-					onClick={() => setHistory(undo)}
+					onClick={() => step(undo)}
 				>
 					<Undo2 size={18} />
 				</button>
@@ -627,7 +644,7 @@ export default function Annotator() {
 					title="Redo"
 					className={iconButton(false)}
 					disabled={history.future.length === 0}
-					onClick={() => setHistory(redo)}
+					onClick={() => step(redo)}
 				>
 					<Redo2 size={18} />
 				</button>

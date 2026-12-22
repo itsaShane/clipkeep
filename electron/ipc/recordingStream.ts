@@ -62,9 +62,8 @@ export class RecordingStreamRegistry {
 			return false;
 		}
 		this.streams.delete(fileName);
-		await new Promise<void>((resolve, reject) => {
-			ws.end((error?: Error | null) => (error ? reject(error) : resolve()));
-		});
+		// Closing fails when the disk filled up. What was written before that is still a recording.
+		await closeStream(ws);
 		return true;
 	}
 
@@ -83,8 +82,17 @@ export class RecordingStreamRegistry {
 			return;
 		}
 		this.streams.delete(fileName);
-		await new Promise<void>((resolve) => ws.end(() => resolve()));
+		await closeStream(ws);
 	}
+}
+
+/** Wait until a stream lets go of its file, whether or not everything could be written. */
+async function closeStream(ws: WriteStream): Promise<void> {
+	if (ws.closed) return;
+	await new Promise<void>((resolve) => {
+		ws.once("close", () => resolve());
+		if (!ws.destroyed) ws.end();
+	});
 }
 
 /**
@@ -127,9 +135,14 @@ export function registerRecordingStreamHandlers(
 
 	ipcMain.handle(
 		"close-recording-stream",
-		async (_, fileName: string): Promise<{ success: boolean; error?: string }> => {
+		async (
+			_,
+			fileName: string,
+			keepFile: boolean,
+		): Promise<{ success: boolean; error?: string }> => {
 			try {
-				await registry.discard(fileName, resolveRecordingOutputPath(fileName));
+				if (keepFile) await registry.finalize(fileName);
+				else await registry.discard(fileName, resolveRecordingOutputPath(fileName));
 				return { success: true };
 			} catch (error) {
 				return { success: false, error: String(error) };

@@ -10,7 +10,7 @@ const path = require("node:path");
 const CAPTURES = ["screenshotArea", "screenshotScreen", "recordArea", "recordScreen"];
 const ACTIONS = [...CAPTURES, "stop", "status"];
 const START_TIMEOUT_MS = 25_000;
-const RESTART_AFTER_MS = 6000;
+const RESTART_AFTER_MS = 12_000;
 const MAX_MESSAGE_BYTES = 1024;
 
 function dataDir() {

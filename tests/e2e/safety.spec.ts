@@ -1,5 +1,6 @@
 import { execFileSync } from "node:child_process";
 import fs from "node:fs";
+import net from "node:net";
 import path from "node:path";
 import { type ElectronApplication, expect, type Page, test } from "@playwright/test";
 import { filesIn, isOpen, launchApp, libraryIn, makeHome, windowOf } from "./launch";
@@ -29,10 +30,10 @@ const pickMenu = (label: string) =>
 	}, label);
 const answerDialogs = (response: number) =>
 	app.evaluate(({ dialog }, answer) => {
-		const shown = { count: 0 };
-		(globalThis as { shown?: typeof shown }).shown = shown;
-		dialog.showMessageBox = (async () => {
-			shown.count++;
+		const said: string[] = [];
+		(globalThis as { said?: string[] }).said = said;
+		dialog.showMessageBox = (async (...args: unknown[]) => {
+			said.push((args.at(-1) as { message: string }).message);
 			return { response: answer, checkboxChecked: false };
 		}) as typeof dialog.showMessageBox;
 	}, response);
@@ -165,7 +166,8 @@ test("a recording cut off by a crash is saved at the next start", async () => {
 	await expect.poll(() => (fs.existsSync(libraryIn(home)) ? saved().length : 0)).toBe(2);
 	expect(saved().filter((name) => name.endsWith(".mp4"))).toHaveLength(2);
 	// What can't be read is kept rather than thrown away, but not passed off as a recording.
-	await expect.poll(() => filesIn(work, ".webm")).toEqual(["recording-1766400180000.webm"]);
+	const kept = ["unreadable-recording-1766400180000.webm"];
+	await expect.poll(() => filesIn(work, ".webm")).toEqual(kept);
 	await windowOf(app, "saved-popup");
 });
 
@@ -231,4 +233,172 @@ test("hotkeys rest while a new one is being chosen", async () => {
 	await expect.poll(isOn).toBe(false);
 	await library.getByRole("button", { name: "Press keys…" }).click();
 	await expect.poll(isOn).toBe(true);
+});
+
+/** What the message boxes said, once `answerDialogs` stands in for them. */
+const messages = () =>
+	app.evaluate(() => (globalThis as { said?: string[] }).said ?? ([] as string[]));
+const startArea = async () => {
+	await hud.getByTestId("launch-record-area-button").click();
+	const overlay = await windowOf(app, "area-overlay");
+	await overlay.getByTestId("area-overlay").waitFor();
+	await overlay.mouse.click(300, 300).catch(() => undefined);
+};
+
+test("a disk that fills up ends the recording, and keeps what there is", async () => {
+	await start();
+	await answerDialogs(0);
+	await app.evaluate(() => {
+		const { WriteStream } = process.getBuiltinModule("node:fs");
+		const write = WriteStream.prototype._write;
+		let chunks = 0;
+		WriteStream.prototype._write = function (chunk, encoding, done) {
+			if (String(this.path).endsWith(".log")) return write.call(this, chunk, encoding, done);
+			if (++chunks > 3) return done(new Error("ENOSPC: no space left on device"));
+			return write.call(this, chunk, encoding, done);
+		};
+	});
+	await startArea();
+	// Nobody presses stop.
+	await expect.poll(() => filesIn(libraryIn(home), ".mp4").length, { timeout: 20_000 }).toBe(1);
+	const [saved] = filesIn(libraryIn(home), ".mp4");
+	const duration = execFileSync("ffprobe", [
+		...["-v", "error", "-show_entries", "format=duration", "-of", "csv=p=0"],
+		path.join(libraryIn(home), saved),
+	]);
+	expect(Number(duration)).toBeGreaterThan(1);
+	await expect.poll(messages).toContain("The recording ended early");
+	expect(await isRecording()).toBe(false);
+});
+
+test("a recording that can't be saved is kept, and saved at the next start", async () => {
+	await start();
+	await answerDialogs(0);
+	const work = await app.evaluate(({ app: a }) => `${a.getPath("userData")}/recordings`);
+	await startArea();
+	await expect.poll(isRecording, { timeout: 15_000 }).toBe(true);
+	await hud.waitForTimeout(2500);
+	// The library folder can't be made: a file is in its place.
+	fs.rmSync(libraryIn(home), { recursive: true, force: true });
+	fs.mkdirSync(path.dirname(libraryIn(home)), { recursive: true });
+	fs.writeFileSync(libraryIn(home), "");
+	await app.evaluate(({ BrowserWindow }) => {
+		for (const win of BrowserWindow.getAllWindows()) {
+			if (win.webContents.getURL().includes("hud-overlay")) {
+				win.webContents.send("stop-recording-from-tray");
+			}
+		}
+	});
+	await expect.poll(messages).toContain("The recording isn't in your library yet");
+	expect(filesIn(work, ".webm").concat(filesIn(work, ".mp4"))).toHaveLength(1);
+	await app.evaluate(({ app: electronApp }) => electronApp.exit(0)).catch(() => undefined);
+
+	fs.unlinkSync(libraryIn(home));
+	await start();
+	await expect.poll(() => filesIn(libraryIn(home), ".mp4").length).toBe(1);
+});
+
+test("quitting with unsaved edits asks once, then quits", async () => {
+	const file = clip("Videos/ClipKeep/clip.mp4");
+	await start();
+	const makeEdit = async () => {
+		const editor = await windowOf(app, "editor");
+		await expect(editor.getByText("Loading video...")).not.toBeVisible({ timeout: 15_000 });
+		await editor.waitForTimeout(1200);
+		await editor.keyboard.press("b");
+		await expect(editor.getByText("Blur 1")).toBeVisible();
+		await editor.waitForTimeout(400);
+		return editor;
+	};
+	const quit = () => app.evaluate(({ app: electronApp }) => electronApp.quit());
+	const asked = (editor: Page) => editor.getByText("You have unsaved changes.");
+
+	// A question left open when another recording takes over doesn't get in the way later.
+	await hud.evaluate((target) => window.clipkeep.editItem(target), file);
+	const first = await makeEdit();
+	await quit();
+	await expect(asked(first)).toBeVisible();
+	await answerDialogs(1);
+	const closed = first.waitForEvent("close");
+	// Quitting has closed the other windows by now, so ask from the editor itself.
+	await first
+		.evaluate((target) => void window.clipkeep.editItem(target), file)
+		.catch(() => undefined);
+	await closed;
+
+	const editor = await makeEdit();
+	await quit();
+	await expect(asked(editor)).toBeVisible();
+	await editor.getByRole("button", { name: "Cancel" }).click();
+	await editor.waitForTimeout(700);
+	await expect(editor.getByText("Blur 1")).toBeVisible();
+
+	const exited = new Promise((resolve) => app.process().once("exit", resolve));
+	await quit();
+	await editor
+		.getByRole("button", { name: "Discard & Close" })
+		.click()
+		.catch((error: Error) => {
+			if (!error.message.includes("has been closed")) throw error;
+		});
+	await exited;
+});
+
+test("undo while editing a text on a screenshot leaves one text", async () => {
+	const file = path.join(libraryIn(home), "shot.png");
+	fs.mkdirSync(path.dirname(file), { recursive: true });
+	execFileSync("ffmpeg", [
+		...["-v", "error", "-f", "lavfi", "-i", "color=c=white:s=400x300", "-frames:v", "1", file],
+	]);
+	await start();
+	await hud.evaluate((target) => window.clipkeep.editItem(target), file);
+	const editor = await windowOf(app, "annotate");
+	const canvas = editor.getByTestId("annotate-canvas");
+	await expect(canvas).toBeVisible();
+	const box = await canvas.boundingBox();
+	if (!box) throw new Error("no canvas");
+	const at: [number, number] = [box.x + 40, box.y + 40];
+	await editor.getByTestId("tool-text").click();
+	await editor.mouse.click(...at);
+	await editor.keyboard.type("Hello");
+	await editor.keyboard.press("Enter");
+	await editor.getByTestId("tool-select").click();
+	await editor.mouse.dblclick(at[0] + 15, at[1]);
+	await editor.getByTestId("annotate-text-input").fill("Hello again");
+	await editor.getByRole("button", { name: "Undo" }).click();
+	await expect(editor.getByTestId("annotate-text-input")).toHaveCount(0);
+	const { undo, redo } = {
+		undo: editor.getByRole("button", { name: "Undo" }),
+		redo: editor.getByRole("button", { name: "Redo" }),
+	};
+	await expect(redo).toBeEnabled();
+	// One step back is the first text on its own, and one more is the empty picture.
+	await undo.click();
+	await expect(undo).toBeDisabled();
+	await redo.click();
+	await redo.click();
+	await expect(redo).toBeDisabled();
+
+	// Ctrl+S also works in the middle of typing.
+	await editor.mouse.dblclick(at[0] + 15, at[1]);
+	await editor.getByTestId("annotate-text-input").press("Control+s");
+	await expect(editor.getByText("Saved and copied, ready to paste")).toBeVisible();
+});
+
+test("a shortcut pressed right after the extension's button wins", async () => {
+	await start();
+	const userData = await app.evaluate(({ app: a }) => a.getPath("userData"));
+	const bridge = JSON.parse(fs.readFileSync(path.join(userData, "bridge.json"), "utf8"));
+	await new Promise<void>((resolve) => {
+		const socket = net.connect(bridge.address, () =>
+			socket.write(`${JSON.stringify({ token: bridge.token, action: "recordScreen" })}\n`),
+		);
+		socket.on("data", () => undefined);
+		socket.on("close", () => resolve());
+	});
+	void hud.evaluate(() => window.clipkeep.captureArea("record")).catch(() => undefined);
+	await windowOf(app, "area-overlay");
+	await hud.waitForTimeout(1500);
+	expect(isOpen(app, "area-overlay")).toBe(true);
+	expect(await isRecording()).toBe(false);
 });

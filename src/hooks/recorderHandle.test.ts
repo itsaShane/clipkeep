@@ -147,22 +147,30 @@ describe("createRecorderHandle", () => {
 		expect(appendRecordingChunk).toHaveBeenCalledTimes(1);
 	});
 
-	it("rejects when a chunk fails to write mid-stream", async () => {
+	it("keeps what was written when a chunk fails, and says so at once", async () => {
 		stubElectronAPI({
 			openRecordingStream: vi.fn(async () => ({ success: true })),
 			appendRecordingChunk: vi.fn(async () => ({ success: false, error: "disk full" })),
 			closeRecordingStream: vi.fn(async () => ({ success: true })),
 		});
 
-		const handle = createRecorderHandle({} as MediaStream, { mimeType: "video/webm" }, "rec.webm");
+		const onWriteFailed = vi.fn();
+		const handle = createRecorderHandle(
+			{} as MediaStream,
+			{ mimeType: "video/webm" },
+			"rec.webm",
+			onWriteFailed,
+		);
 		const fake = driver(handle);
 
 		await tick();
 		fake.emit(new Blob(["a"]));
 		fake.stop();
 
-		await expect(handle.recordedBlobPromise).rejects.toThrow(/disk full/);
-		expect(handle.isStreaming()).toBe(false);
+		expect((await handle.recordedBlobPromise).size).toBe(0);
+		expect(handle.isStreaming()).toBe(true);
+		expect(onWriteFailed).toHaveBeenCalledTimes(1);
+		expect(handle.writeFailed()).toBe(true);
 	});
 
 	it("treats a rejected append the same as a failed write", async () => {
@@ -181,8 +189,9 @@ describe("createRecorderHandle", () => {
 		fake.emit(new Blob(["a"]));
 		fake.stop();
 
-		await expect(handle.recordedBlobPromise).rejects.toThrow(/kernel said no/);
-		expect(handle.isStreaming()).toBe(false);
+		expect((await handle.recordedBlobPromise).size).toBe(0);
+		expect(handle.isStreaming()).toBe(true);
+		expect(handle.writeFailed()).toBe(true);
 	});
 
 	it("buffers in memory and never opens a stream when no file name is given", async () => {
@@ -241,7 +250,9 @@ describe("createRecorderHandle", () => {
 		await handle.recordedBlobPromise;
 
 		await handle.discard();
-		expect(closeRecordingStream).toHaveBeenCalledWith("rec.webm");
+		expect(closeRecordingStream).toHaveBeenCalledWith("rec.webm", false);
+		await handle.keep();
+		expect(closeRecordingStream).toHaveBeenLastCalledWith("rec.webm", true);
 	});
 
 	it("discard is a no-op when the stream never opened", async () => {

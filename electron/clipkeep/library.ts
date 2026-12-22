@@ -159,7 +159,7 @@ export async function publishRecording(
 		finished = await placeFile(part, libraryDir, base, ".mp4");
 		await removeQuietly(rawPath);
 	} else if (keepIfUnreadable) {
-		throw new Error("It can't be read as a video");
+		throw new UnreadableRecording();
 	} else {
 		finished = await moveInto(rawPath, libraryDir, base, path.extname(rawPath).toLowerCase());
 	}
@@ -172,12 +172,13 @@ export async function publishRecording(
  * Recordings leave the work folder once they are saved to the library. Any still there when the
  * app starts were cut off by a crash, a full disk or a missing folder, so save them now.
  */
-export async function recoverRecordings(): Promise<string[]> {
+export async function recoverRecordings(): Promise<{ recovered: string[]; unreadable: string[] }> {
 	const libraryDir = getLibraryDir();
 	for (const name of await fs.readdir(libraryDir).catch(() => [])) {
 		if (name.endsWith(PART)) await removeQuietly(path.join(libraryDir, name));
 	}
 	const recovered: string[] = [];
+	const unreadable: string[] = [];
 	for (const name of await fs.readdir(workDir()).catch(() => [])) {
 		const createdAt = Number(/^recording-(\d+)\.(?:webm|mp4)$/.exec(name)?.[1]);
 		if (!createdAt) continue;
@@ -203,9 +204,29 @@ export async function recoverRecordings(): Promise<string[]> {
 			log("INFO", "capture", "Saved a recording that was left over from an earlier run");
 		} catch (error) {
 			log("WARN", "capture", `Could not save the left over recording ${rawPath}:`, error);
+			if (error instanceof UnreadableRecording && (await hasRoomFor(rawPath))) {
+				// Under another name it isn't tried, or mentioned, at every start.
+				const kept = path.join(workDir(), `unreadable-${name}`);
+				await fs.rename(rawPath, kept).then(
+					() => unreadable.push(kept),
+					() => undefined,
+				);
+			}
 		}
 	}
-	return recovered;
+	return { recovered, unreadable };
+}
+
+class UnreadableRecording extends Error {
+	constructor() {
+		super("It can't be read as a video");
+	}
+}
+
+/** A full disk also stops a good recording from being converted. That one is worth another try. */
+async function hasRoomFor(file: string): Promise<boolean> {
+	const { bavail, bsize } = await fs.statfs(getLibraryDir());
+	return bavail * bsize > (await fs.stat(file)).size * 2 + 50 * 1024 ** 2;
 }
 
 async function readSession(videoPath: string): Promise<Record<string, unknown> | null> {

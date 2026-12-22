@@ -41,6 +41,8 @@ export interface RecorderState {
 	saving: boolean;
 }
 
+export type RecordingTrouble = "endedEarly" | "notSaved";
+
 export interface StartRecordingCommand {
 	/** Area in display-independent pixels, relative to the display being recorded. */
 	region: Rect | null;
@@ -72,6 +74,8 @@ export interface ClipKeepApi {
 	onStartRecording: (callback: (command: StartRecordingCommand) => void) => () => void;
 	onCancelCountdown: (callback: () => void) => () => void;
 	setRecorderState: (state: RecorderState) => void;
+	/** Tell the person about a recording that ended early or isn't in the library yet. */
+	recordingTrouble: (kind: RecordingTrouble) => void;
 	getCountdownSeconds: () => Promise<number>;
 	overlayInit: () => Promise<OverlayInit | null>;
 	overlayDone: (rect: Rect | null) => void;

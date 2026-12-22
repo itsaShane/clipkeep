@@ -4,8 +4,8 @@ export type RecorderHandle = {
 	recorder: MediaRecorder;
 	/**
 	 * Resolves once the recording drains. Empty blob when streamed (bytes already on
-	 * disk), full WebM when in-memory. Rejects on a mid-stream write failure so a
-	 * truncated recording surfaces as an error instead of a silent partial save.
+	 * disk), full WebM when in-memory. After a write failure it still resolves, because
+	 * what reached the disk before it is worth saving: ask `writeFailed`.
 	 */
 	recordedBlobPromise: Promise<Blob>;
 	/**
@@ -13,11 +13,15 @@ export type RecorderHandle = {
 	 * so a stream that fails to open reports as not-streamed and uses its memory fallback.
 	 */
 	isStreaming: () => boolean;
+	/** Whether the disk stopped taking the recording, so that it ends early. */
+	writeFailed: () => boolean;
 	/**
 	 * Close the disk stream (if any) and delete its partial file. Called when a recording
 	 * is discarded or fails before save, so cancelled runs don't leak. No-op in-memory.
 	 */
 	discard: () => Promise<void>;
+	/** Close the disk stream (if any) and leave its file, to be saved at the next start. */
+	keep: () => Promise<void>;
 };
 
 /**
@@ -32,6 +36,7 @@ export function createRecorderHandle(
 	stream: MediaStream,
 	options: MediaRecorderOptions,
 	fileName?: string,
+	onWriteFailed?: () => void,
 ): RecorderHandle {
 	const recorder = new MediaRecorder(stream, options);
 	const mimeType = options.mimeType || "video/webm";
@@ -47,6 +52,11 @@ export function createRecorderHandle(
 	// Serialize writes so chunks land in arrival order and stop can await every in-flight
 	// write before the stream closes (a late chunk after close truncates the recording).
 	let writeChain: Promise<void> = Promise.resolve();
+	const failWrite = (error: Error) => {
+		appendError = error;
+		console.error("Writing the recording to disk failed:", error);
+		onWriteFailed?.();
+	};
 	const enqueueWrite = (chunk: Blob) => {
 		writeChain = writeChain.then(async () => {
 			if (appendError || !fileName || !api?.appendRecordingChunk) {
@@ -58,10 +68,10 @@ export function createRecorderHandle(
 				const buffer = await chunk.arrayBuffer();
 				const result = await api.appendRecordingChunk(fileName, buffer);
 				if (!result.success) {
-					appendError = new Error(result.error ?? "Failed to write recording chunk to disk");
+					failWrite(new Error(result.error ?? "Failed to write recording chunk to disk"));
 				}
 			} catch (error) {
-				appendError = error instanceof Error ? error : new Error(String(error));
+				failWrite(error instanceof Error ? error : new Error(String(error)));
 			}
 		});
 	};
@@ -95,7 +105,7 @@ export function createRecorderHandle(
 		},
 	);
 
-	const recordedBlobPromise = new Promise<Blob>((resolve, reject) => {
+	const recordedBlobPromise = new Promise<Blob>((resolve) => {
 		recorder.ondataavailable = (event: BlobEvent) => {
 			if (!event.data || event.data.size === 0) {
 				return;
@@ -108,8 +118,10 @@ export function createRecorderHandle(
 			}
 		};
 
-		recorder.onerror = () => {
-			reject(new Error("Recording failed"));
+		// The browser stops the recorder after an error. Keep what it recorded until then.
+		recorder.onerror = (event) => {
+			console.error("Recording failed:", event);
+			setTimeout(() => resolve(finalizeBlob()), 3000);
 		};
 
 		recorder.onstop = () => {
@@ -123,18 +135,16 @@ export function createRecorderHandle(
 		// about-to-close stream.
 		await openPromise.catch(() => undefined);
 		await writeChain;
-		if (appendError) {
-			throw appendError;
-		}
 		if (mode === "streaming") {
 			return new Blob([], { type: mimeType });
 		}
 		return new Blob(memoryChunks, { type: mimeType });
 	}
 
-	async function discard(): Promise<void> {
+	async function closeStream(keepFile: boolean): Promise<void> {
+		await openPromise.catch(() => undefined);
 		if (streamOpened && fileName && api?.closeRecordingStream) {
-			await api.closeRecordingStream(fileName);
+			await api.closeRecordingStream(fileName, keepFile);
 		}
 	}
 
@@ -142,7 +152,9 @@ export function createRecorderHandle(
 	return {
 		recorder,
 		recordedBlobPromise,
-		isStreaming: () => mode === "streaming" && !appendError,
-		discard,
+		isStreaming: () => mode === "streaming",
+		writeFailed: () => appendError !== null,
+		discard: () => closeStream(false),
+		keep: () => closeStream(true),
 	};
 }

@@ -28,6 +28,7 @@ import type {
 	OverlayInit,
 	PopupData,
 	RecorderState,
+	RecordingTrouble,
 	Rect,
 	SettingsPayload,
 	StartRecordingCommand,
@@ -528,7 +529,8 @@ function handleBrowserAction(action: BrowserAction): BrowserReply {
 	log("INFO", "browser", `The extension asked for ${action}`);
 	browserCapture = setTimeout(() => {
 		browserCapture = null;
-		runCapture(action);
+		// A hotkey pressed in the meantime was quicker. Running this too would stop that one.
+		if (captureState() === "idle") runCapture(action);
 	}, BROWSER_WINDOW_CLOSES_MS);
 	return { success: true, state: "starting" };
 }
@@ -615,7 +617,8 @@ async function applySettings(patch: Partial<ClipKeepSettings>): Promise<Settings
 
 /** Quitting halfway through a recording would lose it, so finish it first. */
 function guardQuit() {
-	const isBusy = () => recording || isSaving();
+	// A recorder that crashed never finishes. Its recording is picked up at the next start.
+	const isBusy = () => (recording && recorderWorks()) || isSaving();
 	let asking = false;
 	let gaveUp = false;
 	const finishThenQuit = async () => {
@@ -648,10 +651,43 @@ function guardQuit() {
 	});
 }
 
+async function tellAboutUnreadable(files: string[]) {
+	const { response } = await dialog.showMessageBox({
+		type: "info",
+		message: "A recording from an earlier run can't be read",
+		detail:
+			"ClipKeep was cut off before enough of it was written to play. The file is kept in case another tool can repair it. You can delete it if you don't need it.",
+		buttons: ["OK", "Show the file"],
+		defaultId: 0,
+		cancelId: 0,
+	});
+	if (response === 1) shell.showItemInFolder(files[files.length - 1]);
+}
+
+function tellAboutTrouble(kind: RecordingTrouble) {
+	log("WARN", "capture", `Recording trouble: ${kind}`);
+	void dialog.showMessageBox({
+		type: "warning",
+		...(kind === "endedEarly"
+			? {
+					message: "The recording ended early",
+					detail:
+						"Your disk stopped taking the video, most likely because it's full. Everything up to that point is saved.",
+				}
+			: {
+					message: "The recording isn't in your library yet",
+					detail:
+						"It couldn't be saved, for example because the disk is full or the library folder is missing. What was recorded is kept. Sort that out, then restart ClipKeep and it tries again.",
+				}),
+		buttons: ["OK"],
+	});
+}
+
 /** Save recordings an earlier run couldn't finish, and show the newest so it isn't a surprise. */
 async function recoverEarlierRecordings() {
 	publishing++;
-	const recovered = await recoverRecordings().finally(() => publishing--);
+	const { recovered, unreadable } = await recoverRecordings().finally(() => publishing--);
+	if (unreadable.length > 0) void tellAboutUnreadable(unreadable);
 	const newest = recovered.at(-1);
 	if (!newest) return;
 	notifyLibrary();
@@ -704,10 +740,8 @@ export function registerClipKeep(clipKeepHost: ClipKeepHost) {
 			return await finishRecording();
 		} catch (error) {
 			console.error("[clipkeep] saving the recording failed:", error);
-			return {
-				success: false,
-				error: `The recording couldn't be saved to your library. It is safe, and ClipKeep tries again the next time it starts. (${message(error)})`,
-			};
+			tellAboutTrouble("notSaved");
+			return { success: false, error: message(error) };
 		}
 	});
 	ipcMain.handle("clipkeep:capture-area", async (_event, mode: CaptureMode) => {
@@ -718,6 +752,9 @@ export function registerClipKeep(clipKeepHost: ClipKeepHost) {
 		}
 	});
 	ipcMain.handle("clipkeep:countdown", () => getSettings().countdownSeconds);
+	ipcMain.on("clipkeep:recording-trouble", (event, kind: RecordingTrouble) => {
+		if (event.sender === host.peekRecorder()?.webContents) tellAboutTrouble(kind);
+	});
 	ipcMain.on("clipkeep:recorder-state", (event, state: RecorderState) => {
 		if (event.sender !== host.peekRecorder()?.webContents) return;
 		starting = state.starting === true;

@@ -75,8 +75,8 @@ contextBridge.exposeInMainWorld("electronAPI", {
 	appendRecordingChunk: (fileName: string, chunk: ArrayBuffer) => {
 		return ipcRenderer.invoke("append-recording-chunk", fileName, chunk);
 	},
-	closeRecordingStream: (fileName: string) => {
-		return ipcRenderer.invoke("close-recording-stream", fileName);
+	closeRecordingStream: (fileName: string, keepFile: boolean) => {
+		return ipcRenderer.invoke("close-recording-stream", fileName, keepFile);
 	},
 
 	getRecordedVideoPath: () => {
@@ -294,6 +294,7 @@ const clipkeep: ClipKeepApi = {
 	onStartRecording: (callback) =>
 		subscribe<StartRecordingCommand>("clipkeep:start-recording", callback),
 	onCancelCountdown: (callback) => subscribe<void>("clipkeep:cancel-countdown", callback),
+	recordingTrouble: (kind) => ipcRenderer.send("clipkeep:recording-trouble", kind),
 	setRecorderState: (state) => ipcRenderer.send("clipkeep:recorder-state", state),
 	getCountdownSeconds: () => ipcRenderer.invoke("clipkeep:countdown"),
 	overlayInit: () => ipcRenderer.invoke("clipkeep:overlay-init"),

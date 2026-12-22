@@ -46,13 +46,9 @@ const VIDEO_FILE_EXTENSION = ".webm";
 const extensionFor = (mimeType: string) =>
 	mimeType.startsWith("video/mp4") ? ".mp4" : VIDEO_FILE_EXTENSION;
 
+/** The app itself says when this fails, because the recorder bar may be hidden by then. */
 async function finishAndQuickSave() {
-	const result = await window.clipkeep.recordingSaved();
-	if (!result.success) {
-		toast.error(result.error ?? "The recording could not be saved to your library", {
-			duration: 15_000,
-		});
-	}
+	await window.clipkeep.recordingSaved();
 }
 const WEBCAM_FILE_SUFFIX = "-webcam";
 
@@ -380,15 +376,19 @@ export function useScreenRecorder(): UseScreenRecorderReturn {
 				// store-recorded-session finalizes the streams included in a successful
 				// save; the finally block discards everything else.
 				let storeSucceeded = false;
+				/** Only what the person threw away is deleted. A failed save keeps its files. */
+				let thrownAway = false;
 				let webcamIncludedInSave = false;
 				try {
 					const screenBlob = await activeScreenRecorder.recordedBlobPromise;
 					if (discardRecordingId.current === activeRecordingId) {
+						thrownAway = true;
 						window.electronAPI?.discardCursorTelemetry(activeRecordingId);
 						return;
 					}
 					// When streaming succeeded the blob is empty; the data is already on disk.
 					if (!activeScreenRecorder.isStreaming() && screenBlob.size === 0) {
+						thrownAway = true;
 						return;
 					}
 
@@ -450,14 +450,18 @@ export function useScreenRecorder(): UseScreenRecorderReturn {
 				} catch (error) {
 					console.error("Error saving recording:", error);
 				} finally {
-					// Discard any recorder whose data wasn't part of a successful save (discarded
-					// run, failed save, or a webcam whose disk write failed while the screen still
-					// saved) so no stream or partial file is left open or orphaned.
+					// Leave no stream open. After a failed save the files stay in the work folder, where
+					// the next start finds them and tries again.
 					if (!storeSucceeded) {
-						await activeScreenRecorder.discard().catch(() => undefined);
+						await activeScreenRecorder[thrownAway ? "discard" : "keep"]().catch(() => undefined);
 					}
 					if (activeWebcamRecorder && !(storeSucceeded && webcamIncludedInSave)) {
-						await activeWebcamRecorder.discard().catch(() => undefined);
+						const drop = thrownAway || storeSucceeded;
+						await activeWebcamRecorder[drop ? "discard" : "keep"]().catch(() => undefined);
+					}
+					if (!storeSucceeded && !thrownAway) window.clipkeep.recordingTrouble("notSaved");
+					else if (!thrownAway && activeScreenRecorder.writeFailed()) {
+						window.clipkeep.recordingTrouble("endedEarly");
 					}
 					if (finalizingRecordingId.current === activeRecordingId) {
 						finalizingRecordingId.current = null;
@@ -676,7 +680,7 @@ export function useScreenRecorder(): UseScreenRecorderReturn {
 		[cursorCaptureMode, getRecordingDurationMs, countSave],
 	);
 
-	const stopRecording = useRef(() => {
+	const stopNow = () => {
 		if (nativeWindowsRecording.current) {
 			void finalizeNativeWindowsRecording(false);
 			return;
@@ -724,7 +728,10 @@ export function useScreenRecorder(): UseScreenRecorderReturn {
 				}
 			}
 		}
-	});
+	};
+	// Always the latest one: it saves the recording with the pointer setting it was made with.
+	const stopRecording = useRef(stopNow);
+	stopRecording.current = stopNow;
 
 	const safeHideCountdownOverlay = useCallback(async (runId: number) => {
 		try {
@@ -1207,6 +1214,8 @@ export function useScreenRecorder(): UseScreenRecorderReturn {
 	};
 
 	const startRecording = async (countdownRunToken?: number) => {
+		/** From then on, whatever ends the recording also saves it. */
+		let savesItself = false;
 		try {
 			const selectedSource = await window.electronAPI.getSelectedSource();
 			if (!selectedSource) {
@@ -1434,6 +1443,8 @@ export function useScreenRecorder(): UseScreenRecorderReturn {
 						: {}),
 				},
 				`${RECORDING_FILE_PREFIX}${activeRecordingId}${extensionFor(mimeType)}`,
+				// Nothing more can be kept, so don't let the person go on for another hour.
+				() => stopRecording.current(),
 			);
 			screenRecorder.current.recorder.addEventListener(
 				"error",
@@ -1469,6 +1480,7 @@ export function useScreenRecorder(): UseScreenRecorderReturn {
 			const activeScreenRecorder = screenRecorder.current;
 			const activeWebcamRecorder = webcamRecorder.current;
 			if (activeScreenRecorder) {
+				savesItself = true;
 				activeScreenRecorder.recorder.addEventListener(
 					"stop",
 					() => {
@@ -1499,9 +1511,12 @@ export function useScreenRecorder(): UseScreenRecorderReturn {
 			setElapsedSeconds(0);
 			accumulatedDurationMs.current = 0;
 			segmentStartedAt.current = null;
+			// Failed before it was running: leave no scrap for the next start to mistake for one.
+			const scraps = savesItself ? [] : [screenRecorder.current, webcamRecorder.current];
 			screenRecorder.current = null;
 			webcamRecorder.current = null;
 			teardownMedia();
+			for (const scrap of scraps) void scrap?.discard().catch(() => undefined);
 		}
 	};
 
