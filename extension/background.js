@@ -35,7 +35,7 @@ chrome.commands.onCommand.addListener(async (command, tab) => {
 
 // The popup's capture buttons go through here, because the popup can close before the app answers.
 const NOT_FOUND =
-	"ClipKeep 0.1.5 or newer has to be on this computer, and opened once. Do that, then try again.";
+	"These buttons need the ClipKeep app, version 0.1.5 or newer. Install it, open it once, then click the ClipKeep icon here again.";
 chrome.runtime.onMessage.addListener((message, sender, respond) => {
 	// Only the popup may ask, never the part of the extension that runs inside web pages.
 	if (message.type !== "app" || sender.url !== chrome.runtime.getURL("popup.html")) return;
@@ -43,6 +43,7 @@ chrome.runtime.onMessage.addListener((message, sender, respond) => {
 		.sendNativeMessage("com.clipkeep.app", { action: message.action })
 		.catch(({ message: reason }) => ({
 			success: false,
+			unreachable: true,
 			error: /not found|forbidden/i.test(reason)
 				? NOT_FOUND
 				: `ClipKeep couldn't be reached. (${reason})`,

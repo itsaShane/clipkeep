@@ -86,7 +86,12 @@ test.afterAll(async () => {
 
 test("says what to do when ClipKeep isn't installed", async () => {
 	const popup = await openPopup();
-	await expect(popup.getByText("ClipKeep 0.1.5 or newer has to be on this computer")).toBeVisible();
+	await expect(popup.getByText("These buttons need the ClipKeep app")).toBeVisible();
+	await expect(popup.getByRole("button", { name: "Screenshot area" })).toBeDisabled();
+	await expect(popup.getByRole("button", { name: "Record screen" })).toBeDisabled();
+	if (process.env.SHOTS) {
+		await popup.screenshot({ path: path.join(process.env.SHOTS, "ext-popup-missing.png") });
+	}
 	await popup.close();
 
 	// From here on it is installed.

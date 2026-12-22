@@ -14,6 +14,12 @@ async function startCaptures() {
 		$("stop").hidden = !running;
 		$("stop").textContent = state === "starting" ? "Cancel" : "Stop recording";
 	};
+	const failed = ({ error, state, unreachable }) => {
+		say(error);
+		if (state) show(state);
+		// Greyed out while there is no app to press them for. Opening this again checks afresh.
+		for (const button of buttons) button.disabled = unreachable === true;
+	};
 	const press = async ({ currentTarget }) => {
 		for (const button of buttons) button.disabled = true;
 		say("");
@@ -26,14 +32,12 @@ async function startCaptures() {
 			window.close();
 			return;
 		}
-		for (const button of buttons) button.disabled = false;
-		say(reply.error);
-		if (reply.state) show(reply.state);
+		failed(reply);
 	};
 	for (const button of buttons) button.onclick = press;
-	const { success, state, error } = await ask("status");
-	if (success) show(state);
-	else say(error);
+	const status = await ask("status");
+	if (status.success) show(status.state);
+	else failed(status);
 }
 
 async function startBlur() {

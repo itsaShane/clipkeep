@@ -1,7 +1,7 @@
 {
 	"manifest_version": 3,
 	"name": "ClipKeep",
-	"version": "0.2.0",
+	"version": "0.2.1",
 	"key": "MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEA6kJPdYoh+7Pe4az+qOa9RXHAp/T5yddGlBQ+XwPMPhziOF5wzaFq4+3cfg9c8PmlSUAfRm8lZy6P1gfXFxA7u6b3EIiz7rj33n5iOICE/mRcgyLNpUJE3kKCHP9qQHkg4S+z0OF3oEz909Yb+ZKZExiN+C9/fCzfuf/zjgdkValpT3tuynOi3O3+f4D4gNsiF+UlA9LnR0g6RZtYtNWvKmuF6cp8ZhtImz+4kgh5CRf2BF724t1I4Gs/Oyoiy7g5eyowxMN7rasP2aWNPAXQKf2zsHa9oER+oZy6ucEGYq7Ywi04ZhrKsoYexrSYpP6HNrjXp6LBRuzSCaAqMVflJQIDAQAB",
 	"description": "Record or screenshot with the ClipKeep app, and blur parts of a page first. Nothing leaves your computer.",
 	"minimum_chrome_version": "111",
