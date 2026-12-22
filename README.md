@@ -26,7 +26,7 @@ Each capture is saved straight away and copied, ready to paste. A small popup of
 
 **Recordings** open in a timeline editor: zooms, trims, speed, text, arrows, boxes, numbered steps, highlights, spotlight, and blur boxes that can follow moving content. Exports to MP4 or GIF. A zoom moves in and out inside its piece on the timeline; drag the green square to aim it and its corners to set how far it zooms. A new blur covers the whole video until you shorten it.
 
-**The browser extension** in `extension/` starts recordings and screenshots in the installed app from the browser's toolbar, and blurs parts of a web page before you record it. The app tells Chrome, Edge and Brave where it is each time it starts, so open it once after installing. To install the extension, open `chrome://extensions` (or `edge://extensions`), turn on Developer mode, choose Load unpacked and pick the folder.
+**The browser extension** in `extension/` starts recordings and screenshots in the installed app from the browser's toolbar, and blurs parts of a web page before you record it. It comes with the app: Library, Settings, Browser extension has the setup steps, once per browser. The app keeps the extension's files in its own data folder and replaces them when it updates; the browser reads them again when it restarts, or straight away with "Finish updating this extension" in its popup. Raise `version` in `extension/manifest.json` with every change, and never change `key`: it gives the extension its ID, so a different one would install as a second extension without the saved blurs.
 
 ## If something goes wrong
 

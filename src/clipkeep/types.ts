@@ -52,7 +52,11 @@ export interface SettingsPayload {
 	platform: string;
 	libraryIsSynced: boolean;
 	failedHotkeys: string[];
+	/** Where the browser loads the extension from, or null when it could not be put there. */
+	extensionFolder: string | null;
 }
+
+export type ExtensionSetupStep = "chromeAddress" | "edgeAddress" | "folder" | "show";
 
 export type ActionResult = {
 	success: boolean;
@@ -94,6 +98,9 @@ export interface ClipKeepApi {
 	pauseHotkeys: (paused: boolean) => void;
 	chooseLibraryDir: () => Promise<SettingsPayload>;
 	openLibraryDir: () => Promise<void>;
+	onSettingsChanged: (callback: () => void) => () => void;
+	/** Copy what the setup steps ask for, or show the extension's folder. */
+	extensionSetup: (step: ExtensionSetupStep) => Promise<ActionResult>;
 	openLog: () => Promise<ActionResult>;
 	saveLogCopy: () => Promise<ActionResult>;
 }

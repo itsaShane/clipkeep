@@ -290,7 +290,14 @@
 
 	// Acting before the saved blurs are read would replace them.
 	const ready = chrome.storage.local.get(KEY).then(
-		(stored) => setRules(stored[KEY]),
+		(stored) => {
+			setRules(stored[KEY]);
+			// After an update, the copy from before it stays in open pages but no longer hears about
+			// changes, so what it blurred could never be cleared. This one has the same rules by now.
+			for (const other of document.querySelectorAll("style")) {
+				if (other !== style && other.textContent.includes(HIDE)) other.textContent = "";
+			}
+		},
 		() => applyRules(),
 	);
 

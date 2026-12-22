@@ -151,13 +151,16 @@ export default function Library() {
 
 	useEffect(() => {
 		refresh();
-		void window.clipkeep.getSettings().then(setPayload);
+		const readSettings = () => void window.clipkeep.getSettings().then(setPayload);
+		readSettings();
 		// Files can also be changed in Explorer or Finder while the window is in the background.
 		window.addEventListener("focus", refresh);
 		const stop = window.clipkeep.onLibraryChanged(refresh);
+		const stopSettings = window.clipkeep.onSettingsChanged(readSettings);
 		return () => {
 			window.removeEventListener("focus", refresh);
 			stop();
+			stopSettings();
 		};
 	}, [refresh]);
 

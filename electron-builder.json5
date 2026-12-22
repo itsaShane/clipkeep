@@ -47,6 +47,10 @@
     },
     // What the browser extension starts to reach the app. See electron/clipkeep/browser.ts.
     {
+      "from": "extension",
+      "to": "extension"
+    },
+    {
       "from": "native-host",
       "to": "native-host"
     }

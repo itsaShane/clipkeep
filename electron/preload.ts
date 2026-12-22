@@ -320,6 +320,8 @@ const clipkeep: ClipKeepApi = {
 	pauseHotkeys: (paused) => ipcRenderer.send("clipkeep:pause-hotkeys", paused),
 	chooseLibraryDir: () => ipcRenderer.invoke("clipkeep:choose-library-dir"),
 	openLibraryDir: () => ipcRenderer.invoke("clipkeep:open-library-dir"),
+	onSettingsChanged: (callback) => subscribe<void>("clipkeep:settings-changed", callback),
+	extensionSetup: (step) => ipcRenderer.invoke("clipkeep:extension-setup", step),
 	openLog: () => ipcRenderer.invoke("clipkeep:open-log"),
 	saveLogCopy: () => ipcRenderer.invoke("clipkeep:save-log"),
 };

@@ -85,5 +85,14 @@ async function startBlur() {
 	};
 }
 
+/** ClipKeep replaces these files when it updates. The browser picks them up when it restarts. */
+async function offerUpdate() {
+	const onDisk = await (await fetch(chrome.runtime.getURL("manifest.json"))).json();
+	if (onDisk.version === chrome.runtime.getManifest().version) return;
+	$("update").hidden = false;
+	$("update").querySelector("button").onclick = () => chrome.runtime.reload();
+}
+
 startCaptures();
 startBlur();
+offerUpdate();

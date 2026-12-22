@@ -40,7 +40,10 @@ chrome.runtime.onMessage.addListener((message, sender, respond) => {
 	// Only the popup may ask, never the part of the extension that runs inside web pages.
 	if (message.type !== "app" || sender.url !== chrome.runtime.getURL("popup.html")) return;
 	chrome.runtime
-		.sendNativeMessage("com.clipkeep.app", { action: message.action })
+		.sendNativeMessage("com.clipkeep.app", {
+			action: message.action,
+			version: chrome.runtime.getManifest().version,
+		})
 		.catch(({ message: reason }) => ({
 			success: false,
 			unreachable: true,

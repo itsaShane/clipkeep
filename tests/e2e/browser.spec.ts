@@ -23,6 +23,7 @@ const EXTENSION = path.join(ROOT, "extension");
 test.describe.configure({ mode: "serial" });
 let home: string;
 let userData: string;
+let hud: Page;
 let app: ElectronApplication | null = null;
 let context: BrowserContext;
 let extensionId: string;
@@ -49,7 +50,7 @@ const press = async (name: string) => {
 
 test.beforeAll(async () => {
 	home = makeHome();
-	({ app, userData } = await launchApp(home));
+	({ app, hud, userData } = await launchApp(home));
 
 	const profile = path.join(home, "profile");
 	const host = path.join(home, "host.sh");
@@ -112,6 +113,10 @@ test("says what to do when ClipKeep isn't installed", async () => {
 test("takes a screenshot and copies it", async () => {
 	await press("Screenshot screen");
 	await expect.poll(() => captured(".png"), { timeout: 15_000 }).toBe(1);
+	const { version } = JSON.parse(fs.readFileSync(path.join(EXTENSION, "manifest.json"), "utf8"));
+	const seen = async () =>
+		(await hud.evaluate(() => window.clipkeep.getSettings())).settings.extensionSeen;
+	await expect.poll(seen).toBe(version);
 	const size = await app?.evaluate(({ clipboard }) => clipboard.readImage().getSize());
 	expect(size?.width).toBeGreaterThan(600);
 });

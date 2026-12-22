@@ -22,6 +22,8 @@ export interface ClipKeepSettings {
 	afterScreenshot: "popup" | "editor";
 	copyToClipboard: boolean;
 	openAtLogin: boolean;
+	/** The version of the browser extension that last reached the app, or empty if none has. */
+	extensionSeen: string;
 }
 
 export const DEFAULT_HOTKEYS: Record<HotkeyAction, string> = {
@@ -30,6 +32,10 @@ export const DEFAULT_HOTKEYS: Record<HotkeyAction, string> = {
 	recordArea: "CommandOrControl+Alt+7",
 	recordScreen: "CommandOrControl+Alt+8",
 };
+
+/** As a browser extension writes it: one to four numbers with dots between them. */
+export const isVersion = (value: unknown): value is string =>
+	typeof value === "string" && /^\d{1,5}(\.\d{1,5}){0,3}$/.test(value);
 
 export function normalizeSettings(raw: unknown, defaultLibraryDir: string): ClipKeepSettings {
 	const value = (raw && typeof raw === "object" ? raw : {}) as Partial<ClipKeepSettings>;
@@ -49,6 +55,7 @@ export function normalizeSettings(raw: unknown, defaultLibraryDir: string): Clip
 		afterScreenshot: value.afterScreenshot === "editor" ? "editor" : "popup",
 		copyToClipboard: value.copyToClipboard !== false,
 		openAtLogin: value.openAtLogin === true,
+		extensionSeen: isVersion(value.extensionSeen) ? value.extensionSeen : "",
 	};
 }
 

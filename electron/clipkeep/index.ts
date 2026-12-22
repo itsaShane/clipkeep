@@ -24,6 +24,7 @@ import {
 import type {
 	ActionResult,
 	CaptureMode,
+	ExtensionSetupStep,
 	OverlayInit,
 	PopupData,
 	RecorderState,
@@ -31,7 +32,13 @@ import type {
 	SettingsPayload,
 	StartRecordingCommand,
 } from "../../src/clipkeep/types";
-import { type BrowserAction, type BrowserReply, startBrowserBridge } from "./browser";
+import {
+	type BrowserAction,
+	type BrowserReply,
+	extensionFolder,
+	installExtensionFolder,
+	startBrowserBridge,
+} from "./browser";
 import {
 	copyFileToClipboard,
 	isImageFile,
@@ -81,6 +88,7 @@ let starting = false;
 let saving = false;
 let publishing = 0;
 let hotkeysPaused = false;
+let extensionReady = false;
 let popup: BrowserWindow | null = null;
 let popupData: PopupData | null = null;
 let library: BrowserWindow | null = null;
@@ -525,6 +533,17 @@ function handleBrowserAction(action: BrowserAction): BrowserReply {
 	return { success: true, state: "starting" };
 }
 
+/** Remember that the extension works here, so that Settings can say so. */
+function noteExtension(version: string) {
+	if (getSettings().extensionSeen === version) return;
+	log("INFO", "browser", `The extension is connected, version ${version}`);
+	void updateSettings({ extensionSeen: version }).then(settingsChanged);
+}
+
+function settingsChanged() {
+	if (alive(library)) library.webContents.send("clipkeep:settings-changed");
+}
+
 /** Starts listening once the recorder is up, so a request that opened the app finds it ready. */
 export async function listenToBrowsers() {
 	try {
@@ -535,7 +554,7 @@ export async function listenToBrowsers() {
 			});
 			await wait(300);
 		}
-		await startBrowserBridge(handleBrowserAction);
+		await startBrowserBridge(handleBrowserAction, noteExtension);
 	} catch (error) {
 		log("WARN", "browser", "The browser extension can't start captures:", error);
 	}
@@ -576,6 +595,7 @@ function settingsPayload(): SettingsPayload {
 		platform: process.platform,
 		libraryIsSynced: isSyncedFolder(settings.libraryDir),
 		failedHotkeys,
+		extensionFolder: extensionReady ? extensionFolder() : null,
 	};
 }
 
@@ -814,7 +834,7 @@ export function registerClipKeep(clipKeepHost: ClipKeepHost) {
 	});
 	ipcMain.handle("clipkeep:update-settings", (_event, patch: Partial<ClipKeepSettings>) => {
 		// The folder is only ever changed through the system folder picker below.
-		const { libraryDir: _ignored, ...safe } = patch ?? {};
+		const { libraryDir: _dir, extensionSeen: _seen, ...safe } = patch ?? {};
 		return applySettings(safe);
 	});
 	ipcMain.handle("clipkeep:choose-library-dir", async () => {
@@ -830,6 +850,15 @@ export function registerClipKeep(clipKeepHost: ClipKeepHost) {
 		return settingsPayload();
 	});
 
+	ipcMain.handle("clipkeep:extension-setup", (_event, step: ExtensionSetupStep): ActionResult => {
+		if (step === "show") shell.showItemInFolder(extensionFolder());
+		else if (step === "folder") clipboard.writeText(extensionFolder());
+		else if (step === "chromeAddress") clipboard.writeText("chrome://extensions");
+		else if (step === "edgeAddress") clipboard.writeText("edge://extensions");
+		else return { success: false, error: "Unknown step" };
+		return { success: true };
+	});
+
 	ipcMain.handle("clipkeep:open-log", async (): Promise<ActionResult> => {
 		const error = await openLog();
 		return error ? { success: false, error } : { success: true };
@@ -843,6 +872,13 @@ export function registerClipKeep(clipKeepHost: ClipKeepHost) {
 		}
 	});
 
+	installExtensionFolder().then(
+		() => {
+			extensionReady = true;
+			settingsChanged();
+		},
+		(error) => log("WARN", "browser", "The browser extension couldn't be put in place:", error),
+	);
 	registerHotkeys();
 	guardQuit();
 	void recoverEarlierRecordings();

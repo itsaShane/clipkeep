@@ -6,7 +6,7 @@ import os from "node:os";
 import path from "node:path";
 import { promisify } from "node:util";
 import { app } from "electron";
-import { HOTKEY_ACTIONS, type HotkeyAction } from "../../src/clipkeep/settings";
+import { HOTKEY_ACTIONS, type HotkeyAction, isVersion } from "../../src/clipkeep/settings";
 import { log } from "./log";
 
 /**
@@ -76,8 +76,38 @@ async function registerWithBrowsers() {
 	}
 }
 
+export const extensionFolder = () => path.join(app.getPath("userData"), "extension");
+
+/**
+ * Keep a copy of the extension that came with the app in a folder that stays put. The browser
+ * loads it from there and reads it again at every start, so updating ClipKeep updates it too.
+ */
+export async function installExtensionFolder(
+	source = app.isPackaged
+		? path.join(process.resourcesPath, "extension")
+		: path.join(process.env.APP_ROOT ?? "", "extension"),
+	target = extensionFolder(),
+): Promise<void> {
+	const names = (await fs.promises.readdir(source, { recursive: true })).sort();
+	// The manifest goes last: its version number is what says the new files are all there.
+	names.sort((a, b) => Number(a === "manifest.json") - Number(b === "manifest.json"));
+	for (const name of names) {
+		const from = path.join(source, name);
+		const to = path.join(target, name);
+		if ((await fs.promises.stat(from)).isDirectory()) continue;
+		const data = await fs.promises.readFile(from);
+		const current = await fs.promises.readFile(to).catch(() => null);
+		if (current?.equals(data)) continue;
+		await fs.promises.mkdir(path.dirname(to), { recursive: true });
+		await fs.promises.writeFile(to, data);
+	}
+}
+
 /** Listen for the extension's requests until the app quits. */
-export async function startBrowserBridge(handle: (action: BrowserAction) => BrowserReply) {
+export async function startBrowserBridge(
+	handle: (action: BrowserAction) => BrowserReply,
+	onSeen: (version: string) => void,
+) {
 	const userData = app.getPath("userData");
 	const infoFile = path.join(userData, "bridge.json");
 	const token = randomBytes(24);
@@ -99,7 +129,7 @@ export async function startBrowserBridge(handle: (action: BrowserAction) => Brow
 			}
 			if (!text.includes("\n")) return;
 			socket.removeAllListeners("data");
-			let request: { token?: unknown; action?: unknown };
+			let request: { token?: unknown; action?: unknown; version?: unknown };
 			try {
 				request = JSON.parse(text) ?? {};
 			} catch {
@@ -111,6 +141,7 @@ export async function startBrowserBridge(handle: (action: BrowserAction) => Brow
 				socket.destroy();
 				return;
 			}
+			if (isVersion(request.version)) onSeen(request.version);
 			const reply = isBrowserAction(request.action)
 				? handle(request.action)
 				: { success: false, error: "This ClipKeep is older than the extension. Update it first." };

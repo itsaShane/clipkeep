@@ -7,7 +7,7 @@ import {
 	HOTKEY_LABELS,
 	type HotkeyAction,
 } from "./settings";
-import type { SettingsPayload } from "./types";
+import type { ExtensionSetupStep, SettingsPayload } from "./types";
 
 function Section({ title, children }: { title: string; children: ReactNode }) {
 	return (
@@ -25,7 +25,7 @@ function Row({ label, hint, children }: { label: string; hint?: string; children
 		<div className="flex items-center gap-4 px-4 py-3">
 			<div className="min-w-0 flex-1">
 				<div className="text-sm">{label}</div>
-				{hint && <div className="mt-0.5 break-all text-xs text-white/60">{hint}</div>}
+				{hint && <div className="mt-0.5 break-words text-xs text-white/60">{hint}</div>}
 			</div>
 			{children}
 		</div>
@@ -36,6 +36,94 @@ const buttonClass =
 	"shrink-0 rounded-lg bg-white/10 px-3 py-1.5 text-sm hover:bg-white/20 focus-visible:outline focus-visible:outline-2 focus-visible:outline-[#34B27B]";
 const selectClass =
 	"shrink-0 rounded-lg border border-white/15 bg-[#1b1e25] px-2 py-1.5 text-sm text-white";
+
+function SetupStep({ number, children }: { number: number; children: ReactNode }) {
+	return (
+		<li className="flex items-start gap-3">
+			<span className="mt-1 flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-white/15 text-xs font-semibold">
+				{number}
+			</span>
+			<div className="flex min-w-0 flex-1 flex-wrap items-center gap-2">{children}</div>
+		</li>
+	);
+}
+
+/** The browser only lets a person add an extension, so walk them through it. */
+function ExtensionSection({ payload }: { payload: SettingsPayload }) {
+	const { extensionFolder, settings } = payload;
+	const [open, setOpen] = useState(false);
+	const [copied, setCopied] = useState<ExtensionSetupStep | null>(null);
+	const copyButton = (step: ExtensionSetupStep, label: string) => (
+		<button
+			type="button"
+			className={buttonClass}
+			onClick={async () => {
+				if ((await window.clipkeep.extensionSetup(step)).success) setCopied(step);
+			}}
+		>
+			{copied === step ? "Copied" : label}
+		</button>
+	);
+	return (
+		<Section title="Browser extension">
+			<Row
+				label={
+					settings.extensionSeen
+						? `Connected, version ${settings.extensionSeen}`
+						: "Capture from your browser's toolbar, and blur parts of a page first"
+				}
+				hint={
+					extensionFolder
+						? "For Chrome, Edge and Brave. It is set up once in each browser, and updates along with ClipKeep."
+						: "The extension's files couldn't be put in place. The problem log says why."
+				}
+			>
+				{extensionFolder && (
+					<button
+						type="button"
+						aria-expanded={open}
+						className={buttonClass}
+						onClick={() => setOpen(!open)}
+					>
+						{open ? "Hide steps" : settings.extensionSeen ? "Set up again" : "Set up"}
+					</button>
+				)}
+			</Row>
+			{open && extensionFolder && (
+				<ol className="space-y-3 px-4 py-4 text-sm">
+					<SetupStep number={1}>
+						<span>Paste this into your browser's address bar:</span>
+						{copyButton("chromeAddress", "Copy for Chrome or Brave")}
+						{copyButton("edgeAddress", "Copy for Edge")}
+					</SetupStep>
+					<SetupStep number={2}>
+						<span>Turn on Developer mode at the top of that page, and leave it on.</span>
+					</SetupStep>
+					<SetupStep number={3}>
+						<span>
+							Click Load unpacked, paste this folder where it asks for one, and select it:
+						</span>
+						{copyButton("folder", "Copy folder")}
+						<button
+							type="button"
+							className={buttonClass}
+							onClick={() => void window.clipkeep.extensionSetup("show")}
+						>
+							Show it
+						</button>
+						<div className="w-full break-all text-xs text-white/60">{extensionFolder}</div>
+					</SetupStep>
+					<SetupStep number={4}>
+						<span>
+							Click the puzzle piece in the toolbar, pin ClipKeep, and click its icon. This page
+							then says Connected.
+						</span>
+					</SetupStep>
+				</ol>
+			)}
+		</Section>
+	);
+}
 
 export function SettingsView({
 	payload,
@@ -143,6 +231,8 @@ export function SettingsView({
 					{hotkeyError ?? "Click a hotkey and press the new keys. Backspace turns it off."}
 				</p>
 			</Section>
+
+			<ExtensionSection payload={payload} />
 
 			<Section title="After a capture">
 				<Row label="When a recording stops">

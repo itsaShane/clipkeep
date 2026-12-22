@@ -158,6 +158,13 @@ describe("settings", () => {
 		expect([0, 3]).toContain(settings.countdownSeconds);
 	});
 
+	it("remembers only a real extension version", () => {
+		const seen = (extensionSeen: unknown) =>
+			normalizeSettings({ extensionSeen }, "/v").extensionSeen;
+		expect(seen("0.3.0")).toBe("0.3.0");
+		for (const wrong of ["", "0.3.0<b>", "1.2.3.4.5", 3, null]) expect(seen(wrong)).toBe("");
+	});
+
 	it("needs a modifier for a hotkey, and shows it the way each system does", () => {
 		const key = (init: object) =>
 			({

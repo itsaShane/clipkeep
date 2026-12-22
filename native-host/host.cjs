@@ -56,7 +56,7 @@ function writeReply(reply) {
 }
 
 /** Resolves to null when ClipKeep isn't running, and only then, so nothing is ever asked twice. */
-function ask(action) {
+function ask(request) {
 	return new Promise((resolve, reject) => {
 		let bridge;
 		try {
@@ -72,7 +72,7 @@ function ask(action) {
 		socket.setTimeout(8000, () => socket.destroy(new Error("ClipKeep didn't answer")));
 		socket.on("connect", () => {
 			connected = true;
-			socket.write(`${JSON.stringify({ token: bridge.token, action })}\n`);
+			socket.write(`${JSON.stringify({ ...request, token: bridge.token })}\n`);
 		});
 		socket.on("data", (chunk) => {
 			answer += chunk;
@@ -109,9 +109,10 @@ function startClipKeep() {
 	child.unref();
 }
 
-async function handle(action) {
+async function handle({ action, version }) {
 	if (!ACTIONS.includes(action)) throw new Error("ClipKeep doesn't know that button");
-	const reply = await ask(action);
+	const request = { action, version: String(version ?? "").slice(0, 32) };
+	const reply = await ask(request);
 	if (reply) return reply;
 	if (!CAPTURES.includes(action)) return { success: true, state: "closed" };
 	const started = Date.now();
@@ -123,13 +124,13 @@ async function handle(action) {
 			starts++;
 		}
 		await new Promise((resolve) => setTimeout(resolve, 250));
-		const later = await ask(action);
+		const later = await ask(request);
 		if (later) return later;
 	}
 	throw new Error("ClipKeep didn't start. Open it yourself, then try again.");
 }
 
 readRequest()
-	.then((request) => handle(request?.action))
+	.then((request) => handle(request ?? {}))
 	.catch((error) => ({ success: false, error: error.message }))
 	.then(writeReply);
