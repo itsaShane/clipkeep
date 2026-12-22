@@ -26,6 +26,13 @@ import { INITIAL_EDITOR_STATE, useEditorHistory } from "@/hooks/useEditorHistory
 import { type Locale } from "@/i18n/config";
 import { getAvailableLocales, getLocaleName } from "@/i18n/loader";
 import {
+	type BlurRect,
+	removeBlurKeyframe,
+	setBlurFollows,
+	withBlurRect,
+	withSpan,
+} from "@/lib/blurRegion";
+import {
 	captionSegmentsToAnnotationRegions,
 	extractMono16kFromVideoUrl,
 	MAX_CAPTION_AUDIO_SEC,
@@ -1415,11 +1422,7 @@ export default function VideoEditor() {
 					"auto-caption";
 				const next = prev.annotationRegions.map((region) =>
 					region.id === id
-						? {
-								...region,
-								startMs: Math.round(span.start),
-								endMs: Math.round(span.end),
-							}
+						? withSpan(region, Math.round(span.start), Math.round(span.end))
 						: region,
 				);
 				return {
@@ -1548,60 +1551,89 @@ export default function VideoEditor() {
 		[pushState],
 	);
 
+	const changeRegion = useCallback(
+		(
+			id: string,
+			change: (region: AnnotationRegion) => AnnotationRegion,
+			/** Leave the change open, for a drag that is committed when it ends. */
+			live = false,
+		) => {
+			(live ? updateState : pushState)((prev) => ({
+				annotationRegions: prev.annotationRegions.map((region) =>
+					region.id === id ? change(region) : region,
+				),
+			}));
+		},
+		[pushState, updateState],
+	);
+
 	const handleAnnotationFigureDataChange = useCallback(
-		(id: string, figureData: FigureData) => {
+		(id: string, figureData: FigureData) =>
 			pushState((prev) => ({
-				annotationRegions: prev.annotationRegions.map((region) =>
-					region.id === id ? { ...region, figureData } : region,
-				),
-			}));
-		},
+				annotationRegions: prev.annotationRegions.map((region) => {
+					if (region.id !== id) return region;
+					const becomesStep = figureData.kind === "step" && region.figureData?.kind !== "step";
+					if (!becomesStep) return { ...region, figureData };
+					const highest = prev.annotationRegions.reduce(
+						(max, other) =>
+							other.type === "figure" && other.figureData?.kind === "step" && other.id !== id
+								? Math.max(max, other.figureData.number ?? 0)
+								: max,
+						0,
+					);
+					return {
+						...region,
+						figureData: { ...figureData, number: highest + 1 },
+						size: { width: 8, height: 10 },
+					};
+				}),
+			})),
 		[pushState],
 	);
 
-	const handleBlurDataPreviewChange = useCallback(
-		(id: string, blurData: BlurData) => {
-			updateState((prev) => ({
-				annotationRegions: prev.annotationRegions.map((region) =>
-					region.id === id
-						? {
-								...region,
-								blurData,
-								// Freehand drawing area is the full video surface.
-								...(blurData.shape === "freehand"
-									? {
-											position: { x: 0, y: 0 },
-											size: { width: 100, height: 100 },
-										}
-									: {}),
-							}
-						: region,
-				),
-			}));
-		},
-		[updateState],
+	const handleBlurDataChange = useCallback(
+		(id: string, blurData: BlurData) =>
+			changeRegion(id, (region) => ({ ...region, blurData }), true),
+		[changeRegion],
 	);
 
-	const handleBlurDataPanelChange = useCallback(
-		(id: string, blurData: BlurData) => {
-			pushState((prev) => ({
-				annotationRegions: prev.annotationRegions.map((region) =>
-					region.id === id
-						? {
-								...region,
-								blurData,
-								...(blurData.shape === "freehand"
-									? {
-											position: { x: 0, y: 0 },
-											size: { width: 100, height: 100 },
-										}
-									: {}),
-							}
-						: region,
-				),
-			}));
-		},
-		[pushState],
+	/** The playhead right now, which can be ahead of the last rendered `currentTime`. */
+	const playheadMs = useCallback(
+		() => (videoPlaybackRef.current?.video?.currentTime ?? 0) * 1000,
+		[],
+	);
+
+	const handleBlurRectChange = useCallback(
+		(id: string, rect: BlurRect) =>
+			changeRegion(id, (region) => withBlurRect(region, playheadMs(), rect), true),
+		[changeRegion, playheadMs],
+	);
+
+	const handleBlurFollowChange = useCallback(
+		(id: string, follows: boolean) =>
+			changeRegion(id, (region) => setBlurFollows(region, follows, playheadMs())),
+		[changeRegion, playheadMs],
+	);
+
+	const handleBlurKeyframeDelete = useCallback(
+		(id: string, timeMs: number) =>
+			changeRegion(id, (region) => removeBlurKeyframe(region, timeMs)),
+		[changeRegion],
+	);
+
+	const handleBlurCoverWholeVideo = useCallback(
+		(id: string) =>
+			changeRegion(id, (region) => ({
+				...region,
+				startMs: 0,
+				endMs: Math.max(region.endMs, Math.round(durationRef.current * 1000)),
+			})),
+		[changeRegion],
+	);
+
+	const handleAnnotationPinnedChange = useCallback(
+		(id: string, pinned: boolean) => changeRegion(id, (region) => ({ ...region, pinned })),
+		[changeRegion],
 	);
 
 	const handleAnnotationPositionChange = useCallback(
@@ -2629,11 +2661,8 @@ export default function VideoEditor() {
 													onAnnotationSizeChange={handleAnnotationSizeChange}
 													blurRegions={blurRegions}
 													selectedBlurId={selectedBlurId}
-													onSelectBlur={handleSelectBlur}
-													onBlurPositionChange={handleAnnotationPositionChange}
-													onBlurSizeChange={handleAnnotationSizeChange}
-													onBlurDataChange={handleBlurDataPreviewChange}
-													onBlurDataCommit={commitState}
+													onBlurRectChange={handleBlurRectChange}
+													onBlurRectCommit={commitState}
 													cursorTelemetry={cursorTelemetry}
 													cursorClickTimestamps={cursorClickTimestamps}
 													showCursor={effectiveShowCursor}
@@ -2804,9 +2833,18 @@ export default function VideoEditor() {
 										onAnnotationDelete={handleAnnotationDelete}
 										selectedBlurId={selectedBlurId}
 										blurRegions={blurRegions}
-										onBlurDataChange={handleBlurDataPanelChange}
+										onBlurDataChange={handleBlurDataChange}
 										onBlurDataCommit={commitState}
 										onBlurDelete={handleAnnotationDelete}
+										onBlurFollowChange={handleBlurFollowChange}
+										onBlurKeyframeDelete={handleBlurKeyframeDelete}
+										onBlurCoverWholeVideo={handleBlurCoverWholeVideo}
+										onAnnotationPinnedChange={handleAnnotationPinnedChange}
+										onSeek={(timeMs) => handleSeek(timeMs / 1000)}
+										onDeselect={() => {
+											setSelectedAnnotationId(null);
+											setSelectedBlurId(null);
+										}}
 										selectedSpeedId={selectedSpeedId}
 										selectedSpeedValue={
 											selectedSpeedId

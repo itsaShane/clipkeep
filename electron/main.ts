@@ -100,7 +100,7 @@ const isMac = process.platform === "darwin";
 const trayIconSize = isMac ? 16 : 24;
 
 // Tray Icons
-const defaultTrayIcon = getTrayIcon("openscreen.png", trayIconSize);
+const defaultTrayIcon = getTrayIcon("clipkeep.png", trayIconSize);
 const recordingTrayIcon = getTrayIcon("rec-button.png", trayIconSize);
 
 function createWindow() {
@@ -545,7 +545,9 @@ app.whenReady().then(async () => {
 		app.dock?.show();
 	}
 
-	// Nothing leaves this computer: refuse every web request the app could make.
+	// Nothing leaves this computer: refuse every web request the app could make. The spell
+	// checker is off because Chromium downloads its dictionaries outside of these requests.
+	session.defaultSession.setSpellCheckerEnabled(false);
 	session.defaultSession.webRequest.onBeforeRequest(
 		{ urls: ["http://*/*", "https://*/*", "ws://*/*", "wss://*/*"] },
 		(details, callback) => {

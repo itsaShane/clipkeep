@@ -12,10 +12,10 @@ import {
 	Minus,
 	MousePointer2,
 	Pencil,
+	RectangleHorizontal,
 	Redo2,
 	Save,
 	Square,
-	SquareDashedBottom,
 	Trash2,
 	Type,
 	Undo2,
@@ -74,7 +74,7 @@ const TOOLS: Array<{ tool: Tool; label: string; key: string; icon: LucideIcon }>
 	{ tool: "step", label: "Numbered step", key: "N", icon: Hash },
 	{ tool: "spotlight", label: "Spotlight", key: "S", icon: Focus },
 	{ tool: "blur", label: "Blur", key: "B", icon: Grid3x3 },
-	{ tool: "redact", label: "Solid cover, for passwords", key: "X", icon: SquareDashedBottom },
+	{ tool: "redact", label: "Solid cover, for passwords", key: "X", icon: RectangleHorizontal },
 ];
 
 const COLORS = [
@@ -535,7 +535,7 @@ export default function Annotator() {
 	};
 
 	const iconButton = (active: boolean) =>
-		`flex h-9 w-9 items-center justify-center rounded-lg transition-colors focus-visible:outline focus-visible:outline-2 focus-visible:outline-[#34B27B] disabled:opacity-35 ${
+		`flex h-9 w-8 items-center justify-center rounded-lg transition-colors focus-visible:outline focus-visible:outline-2 focus-visible:outline-[#34B27B] disabled:opacity-35 ${
 			active ? "bg-[#34B27B] text-[#06150e]" : "text-white/80 hover:bg-white/10 hover:text-white"
 		}`;
 	const textButton =
@@ -559,24 +559,24 @@ export default function Annotator() {
 						className={iconButton(tool === id)}
 						onClick={() => chooseTool(id)}
 					>
-						<Icon size={18} />
+						<Icon size={18} fill={id === "redact" ? "currentColor" : "none"} />
 					</button>
 				))}
-				<div className="mx-2 h-6 w-px bg-white/15" />
+				<div className="mx-1.5 h-6 w-px bg-white/15" />
 				{COLORS.map((value) => (
 					<button
 						key={value}
 						type="button"
 						aria-label={`Colour ${value}`}
 						aria-pressed={color === value}
-						className={`h-6 w-6 rounded-full border border-white/40 ${
+						className={`h-5 w-5 rounded-full border border-white/40 ${
 							color === value ? "ring-2 ring-white ring-offset-2 ring-offset-[#111318]" : ""
 						}`}
 						style={{ backgroundColor: value }}
 						onClick={() => restyle({ color: value })}
 					/>
 				))}
-				<div className="mx-2 h-6 w-px bg-white/15" />
+				<div className="mx-1.5 h-6 w-px bg-white/15" />
 				{SIZES.map(({ label }, index) => (
 					<button
 						key={label}
@@ -584,7 +584,7 @@ export default function Annotator() {
 						title={label}
 						aria-label={`${label} size`}
 						aria-pressed={sizeIndex === index}
-						className={`flex h-9 w-8 items-center justify-center rounded-lg ${
+						className={`flex h-9 w-7 items-center justify-center rounded-lg ${
 							sizeIndex === index ? "bg-white/15" : "hover:bg-white/10"
 						}`}
 						onClick={() => restyle({ sizeIndex: index })}
@@ -595,7 +595,7 @@ export default function Annotator() {
 						/>
 					</button>
 				))}
-				<div className="mx-2 h-6 w-px bg-white/15" />
+				<div className="mx-1.5 h-6 w-px bg-white/15" />
 				<button
 					type="button"
 					aria-label="Undo"

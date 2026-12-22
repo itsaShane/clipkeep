@@ -1,7 +1,7 @@
 import * as SliderPrimitive from "@radix-ui/react-slider";
 import {
 	Brackets,
-	Bug,
+	ChevronLeft,
 	Crop,
 	Download,
 	FileDown,
@@ -14,7 +14,6 @@ import {
 	Palette,
 	SlidersHorizontal,
 	Sparkles,
-	Star,
 	Trash2,
 	Unlock,
 	Upload,
@@ -69,7 +68,6 @@ import {
 	DEFAULT_SOURCE_DIMENSIONS,
 	DEFAULT_WEBCAM_SETTINGS,
 } from "./editorDefaults";
-import { BLUR_REGIONS_ENABLED } from "./featureFlags";
 import { KeyboardShortcutsHelp } from "./KeyboardShortcutsHelp";
 import type {
 	AnnotationRegion,
@@ -315,6 +313,13 @@ interface SettingsPanelProps {
 	onBlurDataChange?: (id: string, blurData: BlurData) => void;
 	onBlurDataCommit?: () => void;
 	onBlurDelete?: (id: string) => void;
+	onBlurFollowChange?: (id: string, follows: boolean) => void;
+	onBlurKeyframeDelete?: (id: string, timeMs: number) => void;
+	onBlurCoverWholeVideo?: (id: string) => void;
+	onAnnotationPinnedChange?: (id: string, pinned: boolean) => void;
+	onSeek?: (timeMs: number) => void;
+	/** Leave the settings of the selected blur or annotation. */
+	onDeselect?: () => void;
 	selectedSpeedId?: string | null;
 	selectedSpeedValue?: PlaybackSpeed | null;
 	onSpeedChange?: (speed: PlaybackSpeed) => void;
@@ -451,6 +456,12 @@ export function SettingsPanel({
 	onBlurDataChange,
 	onBlurDataCommit,
 	onBlurDelete,
+	onBlurFollowChange,
+	onBlurKeyframeDelete,
+	onBlurCoverWholeVideo,
+	onAnnotationPinnedChange,
+	onSeek,
+	onDeselect,
 	selectedSpeedId,
 	selectedSpeedValue,
 	onSpeedChange,
@@ -740,39 +751,15 @@ export function SettingsPanel({
 	const selectedBlur = selectedBlurId
 		? blurRegions.find((region) => region.id === selectedBlurId)
 		: null;
-	const commonFooterLinks = (
-		<div className="flex gap-2 mt-3">
+	const commonFooterLinks = onSaveDiagnostic && (
+		<div className="flex mt-3">
 			<button
 				type="button"
-				onClick={() => {
-					window.electronAPI?.openExternalUrl(
-						"https://github.com/siddharthvaddem/openscreen/issues/new/choose",
-					);
-				}}
+				onClick={onSaveDiagnostic}
 				className="flex-1 flex items-center justify-center gap-1.5 text-[10px] text-slate-500 hover:text-slate-300 py-1.5 transition-colors"
 			>
-				<Bug className="w-3 h-3 text-[#34B27B]" />
-				{t("support.reportBug")}
-			</button>
-			{onSaveDiagnostic && (
-				<button
-					type="button"
-					onClick={onSaveDiagnostic}
-					className="flex-1 flex items-center justify-center gap-1.5 text-[10px] text-slate-500 hover:text-slate-300 py-1.5 transition-colors"
-				>
-					<FileDown className="w-3 h-3 text-slate-400" />
-					{t("support.saveDiagnostics")}
-				</button>
-			)}
-			<button
-				type="button"
-				onClick={() => {
-					window.electronAPI?.openExternalUrl("https://github.com/siddharthvaddem/openscreen");
-				}}
-				className="flex-1 flex items-center justify-center gap-1.5 text-[10px] text-slate-500 hover:text-slate-300 py-1.5 transition-colors"
-			>
-				<Star className="w-3 h-3 text-yellow-400" />
-				{t("support.starOnGithub")}
+				<FileDown className="w-3 h-3 text-slate-400" />
+				{t("support.saveDiagnostics")}
 			</button>
 		</div>
 	);
@@ -787,6 +774,14 @@ export function SettingsPanel({
 	) {
 		return (
 			<div className="editor-inspector-shell flex min-w-0 flex-col h-full overflow-hidden">
+				<button
+					type="button"
+					data-testid="panel-back"
+					onClick={() => onDeselect?.()}
+					className="flex shrink-0 items-center gap-1 px-3 pt-3 text-xs font-medium text-slate-400 hover:text-white"
+				>
+					<ChevronLeft className="h-4 w-4" /> All settings and export
+				</button>
 				<div className="min-h-0 flex-1 overflow-hidden">
 					<AnnotationSettingsPanel
 						annotation={selectedAnnotation}
@@ -798,32 +793,39 @@ export function SettingsPanel({
 								? (figureData) => onAnnotationFigureDataChange(selectedAnnotation.id, figureData)
 								: undefined
 						}
+						onPinnedChange={(pinned) => onAnnotationPinnedChange?.(selectedAnnotation.id, pinned)}
 						onDuplicate={
 							onAnnotationDuplicate ? () => onAnnotationDuplicate(selectedAnnotation.id) : undefined
 						}
 						onDelete={() => onAnnotationDelete(selectedAnnotation.id)}
 					/>
 				</div>
-				<div className="flex-shrink-0 p-3 border-t border-white/[0.07] bg-black/25">
-					{commonFooterLinks}
-				</div>
 			</div>
 		);
 	}
 
-	if (BLUR_REGIONS_ENABLED && selectedBlur && onBlurDataChange && onBlurDelete) {
+	if (selectedBlur && onBlurDataChange && onBlurDelete) {
 		return (
 			<div className="editor-inspector-shell flex min-w-0 flex-col h-full overflow-hidden">
+				<button
+					type="button"
+					data-testid="panel-back"
+					onClick={() => onDeselect?.()}
+					className="flex shrink-0 items-center gap-1 px-3 pt-3 text-xs font-medium text-slate-400 hover:text-white"
+				>
+					<ChevronLeft className="h-4 w-4" /> All settings and export
+				</button>
 				<div className="min-h-0 flex-1 overflow-hidden">
 					<BlurSettingsPanel
 						blurRegion={selectedBlur}
 						onBlurDataChange={(blurData) => onBlurDataChange(selectedBlur.id, blurData)}
-						onBlurDataCommit={onBlurDataCommit}
+						onBlurDataCommit={() => onBlurDataCommit?.()}
+						onFollowChange={(follows) => onBlurFollowChange?.(selectedBlur.id, follows)}
+						onKeyframeDelete={(timeMs) => onBlurKeyframeDelete?.(selectedBlur.id, timeMs)}
+						onCoverWholeVideo={() => onBlurCoverWholeVideo?.(selectedBlur.id)}
+						onSeek={(timeMs) => onSeek?.(timeMs)}
 						onDelete={() => onBlurDelete(selectedBlur.id)}
 					/>
-				</div>
-				<div className="flex-shrink-0 p-3 border-t border-white/[0.07] bg-black/25">
-					{commonFooterLinks}
 				</div>
 			</div>
 		);

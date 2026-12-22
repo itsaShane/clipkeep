@@ -42,6 +42,7 @@ import {
 	createMotionBlurState,
 	type MotionBlurState,
 } from "@/components/video-editor/videoPlayback/zoomTransform";
+import { BlurLayer } from "@/lib/blurLayer";
 import {
 	computeCompositeLayout,
 	getWebcamLayoutPresetDefinition,
@@ -139,6 +140,7 @@ export class FrameRenderer {
 	private videoSprite: Sprite | null = null;
 	private backgroundSprite: HTMLCanvasElement | null = null;
 	private maskGraphics: Graphics | null = null;
+	private blurLayer = new BlurLayer();
 	private blurFilter: BlurFilter | null = null;
 	private motionBlurFilter: MotionBlurFilter | null = null;
 	private shadowCanvas: HTMLCanvasElement | null = null;
@@ -386,6 +388,7 @@ export class FrameRenderer {
 			const texture = Texture.from(videoFrame as unknown as TextureSourceLike);
 			this.videoSprite = new Sprite(texture);
 			this.videoContainer.addChild(this.videoSprite);
+			this.videoContainer.addChild(this.blurLayer.container);
 		} else {
 			// Destroy old texture before swapping to avoid a leak
 			const oldTexture = this.videoSprite.texture;
@@ -438,6 +441,14 @@ export class FrameRenderer {
 		});
 
 		// Render the PixiJS stage (video only, transparent background)
+		this.blurLayer.update(
+			this.app.renderer,
+			this.videoSprite,
+			{ width: this.config.videoWidth, height: this.config.videoHeight },
+			this.config.annotationRegions ?? [],
+			timeMs,
+		);
+
 		this.app.renderer.render(this.app.stage);
 
 		// Skip baking the shadow when the rotation pass will run; bilinear sampling would
@@ -466,6 +477,11 @@ export class FrameRenderer {
 				this.config.height,
 				timeMs,
 				scaleFactor,
+				{
+					x: this.animationState.x,
+					y: this.animationState.y,
+					scale: this.animationState.appliedScale,
+				},
 			);
 		}
 
@@ -1110,6 +1126,7 @@ export class FrameRenderer {
 			this.videoSprite = null;
 		}
 		this.backgroundSprite = null;
+		this.blurLayer.destroy();
 		if (this.app) {
 			this.app.destroy(true, {
 				children: true,

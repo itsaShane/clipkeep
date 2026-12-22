@@ -18,6 +18,8 @@ import {
 	useRef,
 	useState,
 } from "react";
+import { BlurLayer } from "@/lib/blurLayer";
+import { type BlurRect, blurRectAt } from "@/lib/blurRegion";
 import {
 	getWebcamLayoutCssBoxShadow,
 	reactiveWebcamScale,
@@ -48,6 +50,7 @@ import {
 	getNativeAspectRatioValue,
 } from "@/utils/aspectRatioUtils";
 import { AnnotationOverlay } from "./AnnotationOverlay";
+import { BlurBoxOverlay, type FrameView } from "./BlurBoxOverlay";
 import {
 	DEFAULT_CURSOR_SETTINGS,
 	DEFAULT_EDITOR_LAYOUT_SETTINGS,
@@ -55,11 +58,11 @@ import {
 } from "./editorDefaults";
 import {
 	type AnnotationRegion,
-	type BlurData,
 	type CursorTelemetryPoint,
 	computeRotation3DContainScale,
 	DEFAULT_ROTATION_3D,
 	getZoomScale,
+	isPinned,
 	isRotation3DIdentity,
 	lerpRotation3D,
 	rotation3DPerspective,
@@ -131,11 +134,8 @@ interface VideoPlaybackProps {
 	onAnnotationSizeChange?: (id: string, size: { width: number; height: number }) => void;
 	blurRegions?: AnnotationRegion[];
 	selectedBlurId?: string | null;
-	onSelectBlur?: (id: string | null) => void;
-	onBlurPositionChange?: (id: string, position: { x: number; y: number }) => void;
-	onBlurSizeChange?: (id: string, size: { width: number; height: number }) => void;
-	onBlurDataChange?: (id: string, blurData: BlurData) => void;
-	onBlurDataCommit?: () => void;
+	onBlurRectChange?: (id: string, rect: BlurRect) => void;
+	onBlurRectCommit?: () => void;
 	cursorTelemetry?: CursorTelemetryPoint[];
 	cursorClickTimestamps?: number[];
 	showCursor?: boolean;
@@ -258,11 +258,8 @@ const VideoPlayback = forwardRef<VideoPlaybackRef, VideoPlaybackProps>(
 			onAnnotationSizeChange,
 			blurRegions = [],
 			selectedBlurId,
-			onSelectBlur,
-			onBlurPositionChange,
-			onBlurSizeChange,
-			onBlurDataChange,
-			onBlurDataCommit,
+			onBlurRectChange,
+			onBlurRectCommit,
 			cursorTelemetry = [],
 			cursorClickTimestamps = [],
 			showCursor = false,
@@ -345,6 +342,12 @@ const VideoPlayback = forwardRef<VideoPlaybackRef, VideoPlaybackProps>(
 		const speedRegionsRef = useRef<SpeedRegion[]>([]);
 		const motionBlurAmountRef = useRef(motionBlurAmount);
 		const cursorOverlayRef = useRef<PixiCursorOverlay | null>(null);
+		const blurLayerRef = useRef<BlurLayer | null>(null);
+		const blurRegionsRef = useRef(blurRegions);
+		blurRegionsRef.current = blurRegions;
+		const pinnedLayerRef = useRef<HTMLDivElement | null>(null);
+		const pinnedScaleRef = useRef(1);
+		const [pinnedScale, setPinnedScale] = useState(1);
 		const showCursorRef = useRef(showCursor);
 		const cursorSizeRef = useRef(cursorSize);
 		const cursorSmoothingRef = useRef(cursorSmoothing);
@@ -515,6 +518,23 @@ const VideoPlayback = forwardRef<VideoPlaybackRef, VideoPlaybackProps>(
 			},
 			[],
 		);
+
+		const selectedBlur = selectedBlurId
+			? blurRegions.find((region) => region.id === selectedBlurId)
+			: undefined;
+
+		/** Where the whole video frame is on screen right now, zoom included. */
+		const getFrameView = useCallback((): FrameView | null => {
+			const camera = cameraContainerRef.current;
+			const sprite = videoSpriteRef.current;
+			if (!camera || !sprite) return null;
+			return {
+				x: camera.x + camera.scale.x * sprite.x,
+				y: camera.y + camera.scale.y * sprite.y,
+				width: camera.scale.x * sprite.width,
+				height: camera.scale.y * sprite.height,
+			};
+		}, []);
 
 		const layoutVideoContent = useCallback(() => {
 			const container = containerRef.current;
@@ -1179,6 +1199,9 @@ const VideoPlayback = forwardRef<VideoPlaybackRef, VideoPlaybackProps>(
 
 			const maskGraphics = new Graphics();
 			videoContainer.addChild(videoSprite);
+			const blurLayer = new BlurLayer();
+			blurLayerRef.current = blurLayer;
+			videoContainer.addChild(blurLayer.container);
 			videoContainer.addChild(maskGraphics);
 			videoContainer.mask = maskGraphics;
 			maskGraphicsRef.current = maskGraphics;
@@ -1246,6 +1269,9 @@ const VideoPlayback = forwardRef<VideoPlaybackRef, VideoPlaybackProps>(
 					cancelAnimationFrame(timeUpdateAnimationRef.current);
 				}
 
+				videoContainer.removeChild(blurLayer.container);
+				blurLayer.destroy();
+				blurLayerRef.current = null;
 				if (videoSprite) {
 					videoContainer.removeChild(videoSprite);
 					videoSprite.destroy();
@@ -1320,6 +1346,15 @@ const VideoPlayback = forwardRef<VideoPlaybackRef, VideoPlaybackProps>(
 				state.x = appliedTransform.x;
 				state.y = appliedTransform.y;
 				state.appliedScale = appliedTransform.scale;
+
+				if (pinnedLayerRef.current) {
+					pinnedLayerRef.current.style.transform = `translate(${state.x}px, ${state.y}px) scale(${state.appliedScale})`;
+				}
+				// Only dragging needs the scale in React, and that happens while paused.
+				if (!isPlayingRef.current && pinnedScaleRef.current !== state.appliedScale) {
+					pinnedScaleRef.current = state.appliedScale;
+					setPinnedScale(state.appliedScale);
+				}
 
 				// Scale the PiP webcam inversely with the (eased) zoom, anchored to the docked
 				// corner (bottom-right by default) so it stays flush instead of drifting to center.
@@ -1513,6 +1548,17 @@ const VideoPlayback = forwardRef<VideoPlaybackRef, VideoPlaybackProps>(
 					motionIntensity,
 					motionVector,
 				);
+
+				const videoSize = lockedVideoDimensionsRef.current;
+				if (videoSize) {
+					blurLayerRef.current?.update(
+						app.renderer,
+						videoSprite,
+						videoSize,
+						blurRegionsRef.current,
+						currentTimeRef.current,
+					);
+				}
 
 				const isMotionBlurActive =
 					(motionBlurAmountRef.current || 0) > 0 && isPlayingRef.current && !isScrubbingRef.current;
@@ -2000,42 +2046,6 @@ const VideoPlayback = forwardRef<VideoPlaybackRef, VideoPlaybackProps>(
 									return timeMs >= annotation.startMs && timeMs < annotation.endMs;
 								});
 
-								const filteredBlurRegions = (blurRegions || []).filter((blurRegion) => {
-									if (
-										typeof blurRegion.startMs !== "number" ||
-										typeof blurRegion.endMs !== "number"
-									)
-										return false;
-
-									if (blurRegion.id === selectedBlurId) return true;
-
-									const timeMs = Math.round(currentTime * 1000);
-									return timeMs >= blurRegion.startMs && timeMs < blurRegion.endMs;
-								});
-
-								const sorted = [
-									...filteredAnnotations.map((annotation) => ({
-										kind: "annotation" as const,
-										region: annotation,
-									})),
-									...filteredBlurRegions.map((blurRegion) => ({
-										kind: "blur" as const,
-										region: blurRegion,
-									})),
-								].sort((a, b) => a.region.zIndex - b.region.zIndex);
-								const previewSnapshotCanvas =
-									filteredBlurRegions.length > 0
-										? (() => {
-												const app = appRef.current;
-												if (!app?.renderer?.extract) return null;
-												try {
-													return app.renderer.extract.canvas(app.stage);
-												} catch {
-													return null;
-												}
-											})()
-										: null;
-
 								// Re-clicking a selected annotation cycles through any overlapping ones.
 								const handleAnnotationClick = (clickedId: string) => {
 									if (!onSelectAnnotation) return;
@@ -2049,62 +2059,49 @@ const VideoPlayback = forwardRef<VideoPlaybackRef, VideoPlaybackProps>(
 									}
 								};
 
-								const handleBlurClick = (clickedId: string) => {
-									if (!onSelectBlur) return;
-
-									if (clickedId === selectedBlurId && filteredBlurRegions.length > 1) {
-										const currentIndex = filteredBlurRegions.findIndex((a) => a.id === clickedId);
-										const nextIndex = (currentIndex + 1) % filteredBlurRegions.length;
-										onSelectBlur(filteredBlurRegions[nextIndex].id);
-									} else {
-										onSelectBlur(clickedId);
-									}
-								};
-
-								return sorted.map((item) => (
+								const overlayFor = (annotation: AnnotationRegion, layerScale: number) => (
 									<AnnotationOverlay
-										key={
-											item.kind === "blur"
-												? `${item.region.id}-${overlaySize.width}-${overlaySize.height}-${item.region.blurData?.type ?? "blur"}-${item.region.blurData?.shape ?? "rectangle"}-${item.region.blurData?.color ?? "white"}-${Math.round(item.region.blurData?.blockSize ?? 0)}-${Math.round(item.region.blurData?.intensity ?? 0)}-${(item.region.blurData?.freehandPoints ?? []).map((p) => `${Math.round(p.x)}_${Math.round(p.y)}`).join("-")}`
-												: `${item.region.id}-${overlaySize.width}-${overlaySize.height}`
-										}
-										annotation={item.region}
-										isSelected={
-											item.kind === "blur"
-												? item.region.id === selectedBlurId
-												: item.region.id === selectedAnnotationId
-										}
+										key={`${annotation.id}-${overlaySize.width}-${overlaySize.height}`}
+										annotation={annotation}
+										isSelected={annotation.id === selectedAnnotationId}
 										containerWidth={overlaySize.width}
 										containerHeight={overlaySize.height}
-										onPositionChange={(id, position) =>
-											item.kind === "blur"
-												? onBlurPositionChange?.(id, position)
-												: onAnnotationPositionChange?.(id, position)
-										}
-										onSizeChange={(id, size) =>
-											item.kind === "blur"
-												? onBlurSizeChange?.(id, size)
-												: onAnnotationSizeChange?.(id, size)
-										}
-										onBlurDataChange={
-											item.kind === "blur"
-												? (id, blurData) => onBlurDataChange?.(id, blurData)
-												: undefined
-										}
-										onBlurDataCommit={item.kind === "blur" ? onBlurDataCommit : undefined}
-										onClick={item.kind === "blur" ? handleBlurClick : handleAnnotationClick}
-										zIndex={item.region.zIndex}
-										isSelectedBoost={
-											item.kind === "blur"
-												? item.region.id === selectedBlurId
-												: item.region.id === selectedAnnotationId
-										}
-										previewSourceCanvas={previewSnapshotCanvas}
-										previewFrameVersion={Math.round(currentTime * 1000)}
+										onPositionChange={(id, position) => onAnnotationPositionChange?.(id, position)}
+										onSizeChange={(id, size) => onAnnotationSizeChange?.(id, size)}
+										onClick={handleAnnotationClick}
+										zIndex={annotation.zIndex}
+										isSelectedBoost={annotation.id === selectedAnnotationId}
 										currentTimeMs={Math.round(currentTime * 1000)}
+										isPlaying={isPlaying}
+										layerScale={layerScale}
 									/>
-								));
+								);
+
+								const sorted = [...filteredAnnotations].sort((a, b) => a.zIndex - b.zIndex);
+								return (
+									<>
+										<div
+											ref={pinnedLayerRef}
+											className="pointer-events-none absolute inset-0"
+											style={{ transformOrigin: "0 0" }}
+										>
+											{sorted.filter(isPinned).map((region) => overlayFor(region, pinnedScale))}
+										</div>
+										{sorted
+											.filter((region) => !isPinned(region))
+											.map((region) => overlayFor(region, 1))}
+									</>
+								);
 							})()}
+							{selectedBlur && (
+								<BlurBoxOverlay
+									rect={blurRectAt(selectedBlur, currentTime * 1000)}
+									oval={selectedBlur.blurData?.shape === "oval"}
+									getView={getFrameView}
+									onChange={(rect) => onBlurRectChange?.(selectedBlur.id, rect)}
+									onCommit={() => onBlurRectCommit?.()}
+								/>
+							)}
 						</div>
 					)}
 				</div>

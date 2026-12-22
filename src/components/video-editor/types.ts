@@ -226,31 +226,49 @@ export type ArrowDirection =
 	| "down-right"
 	| "down-left";
 
+export const FIGURE_KINDS = [
+	"arrow",
+	"rectangle",
+	"ellipse",
+	"highlight",
+	"step",
+	"spotlight",
+] as const;
+export type FigureKind = (typeof FIGURE_KINDS)[number];
+
 export interface FigureData {
+	/** Missing in projects made before other shapes existed, where it is always an arrow. */
+	kind?: FigureKind;
+	/** The number shown by a "step" marker. */
+	number?: number;
 	arrowDirection: ArrowDirection;
 	color: string;
 	strokeWidth: number;
 }
 
-export type BlurShape = "rectangle" | "oval" | "freehand";
-export type BlurType = "blur" | "mosaic";
+export type BlurShape = "rectangle" | "oval";
+export type BlurType = "blur" | "mosaic" | "solid";
+/** Only used by the solid cover. */
 export type BlurColor = "white" | "black";
 
-export const MIN_BLUR_INTENSITY = 2;
-export const MAX_BLUR_INTENSITY = 40;
-export const DEFAULT_BLUR_INTENSITY = 12;
-export const MIN_BLUR_BLOCK_SIZE = 4;
-export const MAX_BLUR_BLOCK_SIZE = 48;
-export const DEFAULT_BLUR_BLOCK_SIZE = 12;
+export const MIN_BLUR_BLOCK_SIZE = 12;
+export const MAX_BLUR_BLOCK_SIZE = 80;
 
 export interface BlurData {
 	type: BlurType;
 	shape: BlurShape;
 	color: BlurColor;
-	intensity: number;
+	/** How much is averaged together, in pixels of a recording up to 1080p. */
 	blockSize: number;
-	// Points are normalized (0-100) within the annotation bounds.
-	freehandPoints?: Array<{ x: number; y: number }>;
+}
+
+/** Where a moving blur box is at one moment of the recording, in percent of the video frame. */
+export interface BlurKeyframe {
+	timeMs: number;
+	x: number;
+	y: number;
+	width: number;
+	height: number;
 }
 
 export interface AnnotationPosition {
@@ -300,11 +318,18 @@ export interface AnnotationRegion {
 	annotationSource?: "auto-caption";
 	figureData?: FigureData;
 	blurData?: BlurData;
+	/** Set on a blur box that moves. Always sorted by time and never empty once set. */
+	keyframes?: BlurKeyframe[];
+	/** Whether zooming in on the video also moves this. Shapes do by default, text doesn't. */
+	pinned?: boolean;
 }
 
+export const isPinned = (region: AnnotationRegion): boolean =>
+	region.pinned ?? region.type === "figure";
+
 export const DEFAULT_ANNOTATION_POSITION: AnnotationPosition = {
-	x: 50,
-	y: 50,
+	x: 35,
+	y: 40,
 };
 
 export const DEFAULT_ANNOTATION_SIZE: AnnotationSize = {
@@ -330,25 +355,11 @@ export const DEFAULT_FIGURE_DATA: FigureData = {
 	strokeWidth: 4,
 };
 
-export const DEFAULT_BLUR_FREEHAND_POINTS: Array<{ x: number; y: number }> = [
-	{ x: 10, y: 30 },
-	{ x: 25, y: 10 },
-	{ x: 55, y: 8 },
-	{ x: 82, y: 20 },
-	{ x: 90, y: 45 },
-	{ x: 78, y: 72 },
-	{ x: 52, y: 90 },
-	{ x: 22, y: 84 },
-	{ x: 8, y: 58 },
-];
-
 export const DEFAULT_BLUR_DATA: BlurData = {
-	type: "mosaic",
+	type: "blur",
 	shape: "rectangle",
-	color: "white",
-	intensity: DEFAULT_BLUR_INTENSITY,
-	blockSize: DEFAULT_BLUR_BLOCK_SIZE,
-	freehandPoints: DEFAULT_BLUR_FREEHAND_POINTS,
+	color: "black",
+	blockSize: 28,
 };
 
 export interface CropRegion {

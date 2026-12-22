@@ -31,9 +31,9 @@
 		"zoomOut": "Thu nhỏ",
 		"toggleFullScreen": "Bật/tắt toàn màn hình",
 		"recordingStatus": "Đang ghi: {{source}}",
-		"about": "Giới thiệu OpenScreen",
+		"about": "Giới thiệu ClipKeep",
 		"services": "Dịch vụ",
-		"hide": "Ẩn OpenScreen",
+		"hide": "Ẩn ClipKeep",
 		"hideOthers": "Ẩn ứng dụng khác",
 		"unhide": "Hiển thị tất cả"
 	},

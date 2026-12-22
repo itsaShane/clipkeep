@@ -12,6 +12,7 @@ const webPreferences: Electron.WebPreferences = {
 	preload: path.join(__dirname, "preload.mjs"),
 	nodeIntegration: false,
 	contextIsolation: true,
+	spellcheck: false,
 };
 
 function load(win: BrowserWindow, windowType: string) {
@@ -70,11 +71,27 @@ export function createRegionFrame(display: Display, region: Rect): BrowserWindow
 		enableLargerThanScreen: true,
 		alwaysOnTop: true,
 		show: false,
-		webPreferences: { nodeIntegration: false, contextIsolation: true, javascript: false },
+		webPreferences: {
+			nodeIntegration: false,
+			contextIsolation: true,
+			javascript: false,
+			spellcheck: false,
+		},
 	});
 	win.setAlwaysOnTop(true, "screen-saver");
 	win.setIgnoreMouseEvents(true);
 	win.setContentProtection(true);
+	if (process.platform === "linux") {
+		// Without a compositor a transparent window is black, which would cover the area itself.
+		const { width, height } = win.getBounds();
+		const t = FRAME_THICKNESS;
+		win.setShape([
+			{ x: 0, y: 0, width, height: t },
+			{ x: 0, y: height - t, width, height: t },
+			{ x: 0, y: 0, width: t, height },
+			{ x: width - t, y: 0, width: t, height },
+		]);
+	}
 	const html = `<body style="margin:0;height:100vh;box-sizing:border-box;border:${FRAME_THICKNESS}px solid #ef4444;background:transparent"></body>`;
 	void win.loadURL(`data:text/html;charset=utf-8,${encodeURIComponent(html)}`);
 	win.once("ready-to-show", () => {

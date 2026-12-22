@@ -1,5 +1,5 @@
 import { normalizeTextAnimation } from "@/lib/annotationTextAnimation";
-import { normalizeBlurColor, normalizeBlurType } from "@/lib/blurEffects";
+import { normalizeBlurData } from "@/lib/blurEffects";
 import { normalizeCursorThemeId } from "@/lib/cursor/cursorThemes";
 import type { ExportFormat, ExportQuality, GifFrameRate, GifSizePreset } from "@/lib/exporter";
 import type { ProjectMedia } from "@/lib/recordingSession";
@@ -15,26 +15,20 @@ import {
 } from "./editorDefaults";
 import {
 	type AnnotationRegion,
+	type BlurKeyframe,
 	type CropRegion,
 	clampPlaybackSpeed,
 	DEFAULT_ANNOTATION_POSITION,
 	DEFAULT_ANNOTATION_SIZE,
 	DEFAULT_ANNOTATION_STYLE,
-	DEFAULT_BLUR_BLOCK_SIZE,
-	DEFAULT_BLUR_DATA,
-	DEFAULT_BLUR_FREEHAND_POINTS,
-	DEFAULT_BLUR_INTENSITY,
 	DEFAULT_FIGURE_DATA,
 	DEFAULT_PLAYBACK_SPEED,
 	DEFAULT_WEBCAM_MIRRORED,
 	DEFAULT_WEBCAM_REACTIVE_ZOOM,
 	DEFAULT_ZOOM_DEPTH,
 	DEFAULT_ZOOM_MOTION_BLUR,
-	MAX_BLUR_BLOCK_SIZE,
-	MAX_BLUR_INTENSITY,
+	FIGURE_KINDS,
 	MAX_PLAYBACK_SPEED,
-	MIN_BLUR_BLOCK_SIZE,
-	MIN_BLUR_INTENSITY,
 	MIN_PLAYBACK_SPEED,
 	type SpeedRegion,
 	type TrimRegion,
@@ -44,8 +38,6 @@ import {
 	type WebcamSizePreset,
 	type ZoomRegion,
 } from "./types";
-
-const VALID_BLUR_SHAPES = new Set(["rectangle", "oval", "freehand"] as const);
 
 // Old projects persisted machine-specific file:// URLs for bundled wallpapers.
 // Match only the known install layouts (packaged resources/[assets/]wallpapers,
@@ -217,6 +209,19 @@ export function resolveProjectMedia(
 	return null;
 }
 
+function normalizeKeyframes(value: unknown): BlurKeyframe[] | undefined {
+	if (!Array.isArray(value)) return undefined;
+	const points = value
+		.filter(
+			(point): point is BlurKeyframe =>
+				Boolean(point) &&
+				[point.timeMs, point.x, point.y, point.width, point.height].every(isFiniteNumber),
+		)
+		.map(({ timeMs, x, y, width, height }) => ({ timeMs, x, y, width, height }))
+		.sort((a, b) => a.timeMs - b.timeMs);
+	return points.length > 0 ? points : undefined;
+}
+
 export function normalizeProjectEditor(editor: Partial<ProjectEditorState>): ProjectEditorState {
 	const validAspectRatios = new Set<AspectRatio>(ASPECT_RATIOS);
 	const normalizedAspectRatio: AspectRatio = validAspectRatios.has(
@@ -322,14 +327,6 @@ export function normalizeProjectEditor(editor: Partial<ProjectEditorState>): Pro
 					const rawEnd = isFiniteNumber(region.endMs) ? Math.round(region.endMs) : rawStart + 1000;
 					const startMs = Math.max(0, Math.min(rawStart, rawEnd));
 					const endMs = Math.max(startMs + 1, rawEnd);
-					const blurShape =
-						typeof region.blurData?.shape === "string" &&
-						VALID_BLUR_SHAPES.has(region.blurData.shape)
-							? region.blurData.shape
-							: DEFAULT_BLUR_DATA.shape;
-					const blurType = normalizeBlurType(region.blurData?.type);
-					const blurColor = normalizeBlurColor(region.blurData?.color);
-
 					return {
 						id: region.id,
 						startMs,
@@ -385,44 +382,12 @@ export function normalizeProjectEditor(editor: Partial<ProjectEditorState>): Pro
 							? {
 									...DEFAULT_FIGURE_DATA,
 									...region.figureData,
+									kind: FIGURE_KINDS.find((kind) => kind === region.figureData?.kind) ?? "arrow",
 								}
 							: undefined,
-						blurData:
-							region.blurData && typeof region.blurData === "object"
-								? {
-										...DEFAULT_BLUR_DATA,
-										...region.blurData,
-										type: blurType,
-										shape: blurShape,
-										color: blurColor,
-										intensity: isFiniteNumber(region.blurData.intensity)
-											? clamp(region.blurData.intensity, MIN_BLUR_INTENSITY, MAX_BLUR_INTENSITY)
-											: DEFAULT_BLUR_INTENSITY,
-										blockSize: isFiniteNumber(region.blurData.blockSize)
-											? clamp(region.blurData.blockSize, MIN_BLUR_BLOCK_SIZE, MAX_BLUR_BLOCK_SIZE)
-											: DEFAULT_BLUR_BLOCK_SIZE,
-										freehandPoints: Array.isArray(region.blurData.freehandPoints)
-											? region.blurData.freehandPoints
-													.filter(
-														(
-															point,
-														): point is {
-															x: number;
-															y: number;
-														} =>
-															Boolean(
-																point &&
-																	isFiniteNumber((point as { x?: unknown }).x) &&
-																	isFiniteNumber((point as { y?: unknown }).y),
-															),
-													)
-													.map((point) => ({
-														x: clamp(point.x, 0, 100),
-														y: clamp(point.y, 0, 100),
-													}))
-											: DEFAULT_BLUR_FREEHAND_POINTS,
-									}
-								: undefined,
+						blurData: region.type === "blur" ? normalizeBlurData(region.blurData) : undefined,
+						keyframes: normalizeKeyframes(region.keyframes),
+						pinned: typeof region.pinned === "boolean" ? region.pinned : undefined,
 					};
 				})
 		: [];

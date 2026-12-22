@@ -121,6 +121,7 @@ export function createHudOverlayWindow(): BrowserWindow {
 			additionalArguments: [ASSET_BASE_URL_ARG],
 			nodeIntegration: false,
 			contextIsolation: true,
+			spellcheck: false,
 			backgroundThrottling: false,
 		},
 	});
@@ -191,6 +192,7 @@ export function createEditorWindow(): BrowserWindow {
 			additionalArguments: [ASSET_BASE_URL_ARG],
 			nodeIntegration: false,
 			contextIsolation: true,
+			spellcheck: false,
 			webSecurity: false,
 			backgroundThrottling: false,
 		},
@@ -250,6 +252,7 @@ export function createSourceSelectorWindow(): BrowserWindow {
 			additionalArguments: [ASSET_BASE_URL_ARG],
 			nodeIntegration: false,
 			contextIsolation: true,
+			spellcheck: false,
 		},
 	});
 
@@ -302,6 +305,7 @@ export function createCountdownOverlayWindow(): BrowserWindow {
 			additionalArguments: [ASSET_BASE_URL_ARG],
 			nodeIntegration: false,
 			contextIsolation: true,
+			spellcheck: false,
 			backgroundThrottling: false,
 		},
 	});

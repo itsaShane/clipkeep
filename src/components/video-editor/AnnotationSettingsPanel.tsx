@@ -3,17 +3,23 @@ import {
 	AlignCenter,
 	AlignLeft,
 	AlignRight,
+	ArrowUpRight,
 	Bold,
 	ChevronDown,
+	Circle,
 	Copy,
+	Focus,
+	Hash,
+	Highlighter,
 	Image as ImageIcon,
 	Italic,
+	Square,
 	Trash2,
 	Type,
 	Underline,
 	Upload,
 } from "lucide-react";
-import { useEffect, useRef, useState } from "react";
+import { type ReactNode, useRef } from "react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
@@ -25,11 +31,11 @@ import {
 	SelectValue,
 } from "@/components/ui/select";
 import { Slider } from "@/components/ui/slider";
+import { Switch } from "@/components/ui/switch";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
 import { useScopedT } from "@/contexts/I18nContext";
 import { normalizeTextAnimation, TEXT_ANIMATION_OPTIONS } from "@/lib/annotationTextAnimation";
-import { type CustomFont, getCustomFonts } from "@/lib/customFonts";
 import { cn } from "@/lib/utils";
 import ColorPicker from "../ui/color-picker";
 import { getArrowComponent } from "./ArrowSvgs";
@@ -37,7 +43,11 @@ import {
 	type AnnotationRegion,
 	type AnnotationType,
 	type ArrowDirection,
+	DEFAULT_FIGURE_DATA,
+	FIGURE_KINDS,
 	type FigureData,
+	type FigureKind,
+	isPinned,
 } from "./types";
 
 interface AnnotationSettingsPanelProps {
@@ -46,6 +56,7 @@ interface AnnotationSettingsPanelProps {
 	onTypeChange: (type: AnnotationType) => void;
 	onStyleChange: (style: Partial<AnnotationRegion["style"]>) => void;
 	onFigureDataChange?: (figureData: FigureData) => void;
+	onPinnedChange?: (pinned: boolean) => void;
 	onDuplicate?: () => void;
 	onDelete: () => void;
 }
@@ -82,18 +93,28 @@ const FONT_FAMILIES: Array<
 
 const FONT_SIZES = [12, 14, 16, 18, 20, 24, 28, 32, 36, 40, 48, 56, 64, 72, 80, 96, 128];
 
+const FIGURE_OPTIONS: Record<FigureKind, { label: string; icon: ReactNode }> = {
+	arrow: { label: "Arrow", icon: <ArrowUpRight className="h-4 w-4" /> },
+	rectangle: { label: "Box", icon: <Square className="h-4 w-4" /> },
+	ellipse: { label: "Circle", icon: <Circle className="h-4 w-4" /> },
+	highlight: { label: "Highlight", icon: <Highlighter className="h-4 w-4" /> },
+	step: { label: "Step", icon: <Hash className="h-4 w-4" /> },
+	spotlight: { label: "Spotlight", icon: <Focus className="h-4 w-4" /> },
+};
+
 export function AnnotationSettingsPanel({
 	annotation,
 	onContentChange,
 	onTypeChange,
 	onStyleChange,
 	onFigureDataChange,
+	onPinnedChange,
 	onDuplicate,
 	onDelete,
 }: AnnotationSettingsPanelProps) {
 	const t = useScopedT("settings");
+	const figureKind = annotation.figureData?.kind ?? "arrow";
 	const fileInputRef = useRef<HTMLInputElement>(null);
-	const [customFonts, setCustomFonts] = useState<CustomFont[]>([]);
 	const fontStyleLabels: Record<string, string> = {
 		classic: t("fontStyles.classic"),
 		editor: t("fontStyles.editor"),
@@ -106,10 +127,6 @@ export function AnnotationSettingsPanel({
 	};
 	const getFontLabel = (font: (typeof FONT_FAMILIES)[number]) =>
 		font.labelKey ? fontStyleLabels[font.labelKey] : font.name;
-
-	useEffect(() => {
-		setCustomFonts(getCustomFonts());
-	}, []);
 
 	const colorPalette = [
 		"#FF0000", // Red
@@ -209,7 +226,7 @@ export function AnnotationSettingsPanel({
 							>
 								<path d="M4 12h16m0 0l-6-6m6 6l-6 6" strokeLinecap="round" strokeLinejoin="round" />
 							</svg>
-							{t("annotation.typeArrow")}
+							Shape
 						</TabsTrigger>
 					</TabsList>
 
@@ -253,22 +270,6 @@ export function AnnotationSettingsPanel({
 													{getFontLabel(font)}
 												</SelectItem>
 											))}
-											{customFonts.length > 0 && (
-												<>
-													<div className="px-2 py-1.5 text-[10px] font-medium text-slate-400 uppercase tracking-wider">
-														{t("annotation.customFonts")}
-													</div>
-													{customFonts.map((font) => (
-														<SelectItem
-															key={font.id}
-															value={font.fontFamily}
-															style={{ fontFamily: font.fontFamily }}
-														>
-															{font.name}
-														</SelectItem>
-													))}
-												</>
-											)}
 										</SelectContent>
 									</Select>
 								</div>
@@ -520,117 +521,182 @@ export function AnnotationSettingsPanel({
 					</TabsContent>
 
 					<TabsContent value="figure" className="mt-0 space-y-4">
-						<div>
-							<label className="text-xs font-medium text-slate-200 mb-3 block">
-								{t("annotation.arrowDirection")}
+						<div className="grid grid-cols-3 gap-2">
+							{FIGURE_KINDS.map((kind) => {
+								const isActive = figureKind === kind;
+								return (
+									<button
+										key={kind}
+										type="button"
+										aria-pressed={isActive}
+										data-testid={`figure-${kind}`}
+										onClick={() =>
+											onFigureDataChange?.({
+												...DEFAULT_FIGURE_DATA,
+												...annotation.figureData,
+												kind,
+											})
+										}
+										className={cn(
+											"flex h-16 flex-col items-center justify-center gap-1 rounded-lg border text-[11px] transition-all",
+											isActive
+												? "bg-[#34B27B] border-[#34B27B] text-white"
+												: "bg-white/5 border-white/10 text-slate-300 hover:bg-white/10 hover:border-white/20",
+										)}
+									>
+										{FIGURE_OPTIONS[kind].icon}
+										{FIGURE_OPTIONS[kind].label}
+									</button>
+								);
+							})}
+						</div>
+
+						{figureKind === "step" && (
+							<label className="flex items-center justify-between gap-3 text-xs font-medium text-slate-200">
+								Number
+								<input
+									type="number"
+									min={1}
+									max={99}
+									value={annotation.figureData?.number ?? 1}
+									onChange={(event) =>
+										onFigureDataChange?.({
+											...DEFAULT_FIGURE_DATA,
+											...annotation.figureData,
+											number: Math.max(1, Math.min(99, Number(event.target.value) || 1)),
+										})
+									}
+									className="h-9 w-20 rounded-lg border border-white/10 bg-white/5 px-2 text-sm text-slate-200"
+								/>
 							</label>
-							<div className="grid grid-cols-4 gap-2">
-								{(
-									[
-										"up",
-										"down",
-										"left",
-										"right",
-										"up-right",
-										"up-left",
-										"down-right",
-										"down-left",
-									] as ArrowDirection[]
-								).map((direction) => {
-									const ArrowComponent = getArrowComponent(direction);
-									return (
-										<button
-											key={direction}
-											onClick={() => {
+						)}
+
+						{figureKind === "arrow" && (
+							<div>
+								<label className="text-xs font-medium text-slate-200 mb-3 block">
+									{t("annotation.arrowDirection")}
+								</label>
+								<div className="grid grid-cols-4 gap-2">
+									{(
+										[
+											"up",
+											"down",
+											"left",
+											"right",
+											"up-right",
+											"up-left",
+											"down-right",
+											"down-left",
+										] as ArrowDirection[]
+									).map((direction) => {
+										const ArrowComponent = getArrowComponent(direction);
+										return (
+											<button
+												key={direction}
+												onClick={() => {
+													const newFigureData: FigureData = {
+														...annotation.figureData!,
+														arrowDirection: direction,
+													};
+													onFigureDataChange?.(newFigureData);
+												}}
+												className={cn(
+													"h-16 rounded-lg border flex items-center justify-center transition-all p-2",
+													annotation.figureData?.arrowDirection === direction
+														? "bg-[#34B27B] border-[#34B27B]"
+														: "bg-white/5 border-white/10 hover:bg-white/10 hover:border-white/20",
+												)}
+											>
+												<ArrowComponent
+													color={
+														annotation.figureData?.arrowDirection === direction
+															? "#ffffff"
+															: "#94a3b8"
+													}
+													strokeWidth={3}
+												/>
+											</button>
+										);
+									})}
+								</div>
+							</div>
+						)}
+
+						{(figureKind === "arrow" || figureKind === "rectangle" || figureKind === "ellipse") && (
+							<div>
+								<label className="text-xs font-medium text-slate-200 mb-2 block">
+									{t("annotation.strokeWidth", {
+										width: String(annotation.figureData?.strokeWidth || 4),
+									})}
+								</label>
+								<Slider
+									value={[annotation.figureData?.strokeWidth || 4]}
+									onValueChange={([value]) => {
+										const newFigureData: FigureData = {
+											...annotation.figureData!,
+											strokeWidth: value,
+										};
+										onFigureDataChange?.(newFigureData);
+									}}
+									min={1}
+									max={6}
+									step={1}
+									className="w-full"
+								/>
+							</div>
+						)}
+
+						{figureKind !== "spotlight" && (
+							<div>
+								<label className="text-xs font-medium text-slate-200 mb-2 block">Colour</label>
+								<Popover>
+									<PopoverTrigger asChild>
+										<Button
+											variant="outline"
+											className="w-full h-10 justify-start gap-2 bg-white/5 border-white/10 hover:bg-white/10"
+										>
+											<div
+												className="w-5 h-5 rounded-full border border-white/20"
+												style={{ backgroundColor: annotation.figureData?.color || "#34B27B" }}
+											/>
+											<span className="text-xs text-slate-300 truncate flex-1 text-left">
+												{annotation.figureData?.color || "#34B27B"}
+											</span>
+											<ChevronDown className="h-3 w-3 opacity-50" />
+										</Button>
+									</PopoverTrigger>
+									<PopoverContent className="w-[260px] p-3 bg-[#1a1a1c] border border-white/10 rounded-xl shadow-xl">
+										<Block
+											color={annotation.figureData?.color || "#34B27B"}
+											colors={colorPalette}
+											onChange={(color) => {
 												const newFigureData: FigureData = {
 													...annotation.figureData!,
-													arrowDirection: direction,
+													color: color.hex,
 												};
 												onFigureDataChange?.(newFigureData);
 											}}
-											className={cn(
-												"h-16 rounded-lg border flex items-center justify-center transition-all p-2",
-												annotation.figureData?.arrowDirection === direction
-													? "bg-[#34B27B] border-[#34B27B]"
-													: "bg-white/5 border-white/10 hover:bg-white/10 hover:border-white/20",
-											)}
-										>
-											<ArrowComponent
-												color={
-													annotation.figureData?.arrowDirection === direction
-														? "#ffffff"
-														: "#94a3b8"
-												}
-												strokeWidth={3}
-											/>
-										</button>
-									);
-								})}
-							</div>
-						</div>
-
-						<div>
-							<label className="text-xs font-medium text-slate-200 mb-2 block">
-								{t("annotation.strokeWidth", {
-									width: String(annotation.figureData?.strokeWidth || 4),
-								})}
-							</label>
-							<Slider
-								value={[annotation.figureData?.strokeWidth || 4]}
-								onValueChange={([value]) => {
-									const newFigureData: FigureData = {
-										...annotation.figureData!,
-										strokeWidth: value,
-									};
-									onFigureDataChange?.(newFigureData);
-								}}
-								min={1}
-								max={6}
-								step={1}
-								className="w-full"
-							/>
-						</div>
-
-						<div>
-							<label className="text-xs font-medium text-slate-200 mb-2 block">
-								{t("annotation.arrowColor")}
-							</label>
-							<Popover>
-								<PopoverTrigger asChild>
-									<Button
-										variant="outline"
-										className="w-full h-10 justify-start gap-2 bg-white/5 border-white/10 hover:bg-white/10"
-									>
-										<div
-											className="w-5 h-5 rounded-full border border-white/20"
-											style={{ backgroundColor: annotation.figureData?.color || "#34B27B" }}
+											style={{
+												borderRadius: "8px",
+											}}
 										/>
-										<span className="text-xs text-slate-300 truncate flex-1 text-left">
-											{annotation.figureData?.color || "#34B27B"}
-										</span>
-										<ChevronDown className="h-3 w-3 opacity-50" />
-									</Button>
-								</PopoverTrigger>
-								<PopoverContent className="w-[260px] p-3 bg-[#1a1a1c] border border-white/10 rounded-xl shadow-xl">
-									<Block
-										color={annotation.figureData?.color || "#34B27B"}
-										colors={colorPalette}
-										onChange={(color) => {
-											const newFigureData: FigureData = {
-												...annotation.figureData!,
-												color: color.hex,
-											};
-											onFigureDataChange?.(newFigureData);
-										}}
-										style={{
-											borderRadius: "8px",
-										}}
-									/>
-								</PopoverContent>
-							</Popover>
-						</div>
+									</PopoverContent>
+								</Popover>
+							</div>
+						)}
 					</TabsContent>
 				</Tabs>
+
+				<div className="flex items-center justify-between gap-3">
+					<label htmlFor="annotation-pinned" className="text-xs font-medium text-slate-200">
+						Move with zooms
+					</label>
+					<Switch
+						id="annotation-pinned"
+						checked={isPinned(annotation)}
+						onCheckedChange={(pinned) => onPinnedChange?.(pinned)}
+					/>
+				</div>
 
 				<div className="mt-4 grid grid-cols-2 gap-2">
 					<Button

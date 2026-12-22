@@ -1,15 +1,20 @@
-import { type AnnotationRegion, type ArrowDirection } from "@/components/video-editor/types";
+import { contrastColor } from "@/clipkeep/annotate/render";
+import {
+	type AnnotationRegion,
+	type ArrowDirection,
+	DEFAULT_FIGURE_DATA,
+	type FigureData,
+	isPinned,
+} from "@/components/video-editor/types";
 import { getTextAnimationState } from "@/lib/annotationTextAnimation";
 import {
-	applyMosaicToImageData,
-	getBlurOverlayColor,
-	getNormalizedBlurIntensity,
-	getNormalizedMosaicBlockSize,
-	normalizeBlurType,
-} from "@/lib/blurEffects";
-
-let blurScratchCanvas: HTMLCanvasElement | null = null;
-let blurScratchCtx: CanvasRenderingContext2D | null = null;
+	figureOpacity,
+	HIGHLIGHT_OPACITY,
+	SPOTLIGHT_DIM,
+	STEP_FONT_RATIO,
+	STEP_OUTLINE_RATIO,
+	spotlightRadius,
+} from "@/lib/figureStyle";
 
 // Han/Hiragana/Katakana/Hangul code points, to split CJK text at character
 // boundaries during wrap (CJK has no word-separating whitespace). Script
@@ -155,98 +160,80 @@ function renderArrow(
 	ctx.restore();
 }
 
-function drawBlurPath(
+/** Canvas twin of the preview's `FigureShape`. */
+function drawFigure(
 	ctx: CanvasRenderingContext2D,
-	annotation: AnnotationRegion,
-	x: number,
-	y: number,
-	width: number,
-	height: number,
-) {
-	const shape = annotation.blurData?.shape || "rectangle";
-	if (shape === "rectangle") {
-		ctx.beginPath();
-		ctx.rect(x, y, width, height);
-		return;
-	}
-
-	if (shape === "oval") {
-		ctx.beginPath();
-		ctx.ellipse(x + width / 2, y + height / 2, width / 2, height / 2, 0, 0, Math.PI * 2);
-		return;
-	}
-
-	const points = annotation.blurData?.freehandPoints;
-	if (shape === "freehand" && points && points.length >= 3) {
-		ctx.beginPath();
-		ctx.moveTo(x + (points[0].x / 100) * width, y + (points[0].y / 100) * height);
-		for (let i = 1; i < points.length; i++) {
-			ctx.lineTo(x + (points[i].x / 100) * width, y + (points[i].y / 100) * height);
-		}
-		ctx.closePath();
-		return;
-	}
-
-	ctx.beginPath();
-	ctx.rect(x, y, width, height);
-}
-
-function renderBlur(
-	ctx: CanvasRenderingContext2D,
-	annotation: AnnotationRegion,
+	figure: FigureData,
 	x: number,
 	y: number,
 	width: number,
 	height: number,
 	scaleFactor: number,
 ) {
-	const canvas = ctx.canvas;
-	const blurType = normalizeBlurType(annotation.blurData?.type);
-
-	const blurRadius = Math.max(
-		1,
-		Math.round(getNormalizedBlurIntensity(annotation.blurData) * scaleFactor),
-	);
-	const samplePadding =
-		blurType === "mosaic"
-			? Math.max(0, Math.ceil(getNormalizedMosaicBlockSize(annotation.blurData, scaleFactor)))
-			: Math.max(2, Math.ceil(blurRadius * 2));
-	const sx = Math.max(0, Math.floor(x) - samplePadding);
-	const sy = Math.max(0, Math.floor(y) - samplePadding);
-	const ex = Math.min(canvas.width, Math.ceil(x + width) + samplePadding);
-	const ey = Math.min(canvas.height, Math.ceil(y + height) + samplePadding);
-	const sw = Math.max(0, ex - sx);
-	const sh = Math.max(0, ey - sy);
-	if (sw <= 0 || sh <= 0) return;
-
-	if (!blurScratchCanvas || !blurScratchCtx) {
-		blurScratchCanvas = document.createElement("canvas");
-		blurScratchCtx = blurScratchCanvas.getContext("2d");
-	}
-	if (!blurScratchCanvas || !blurScratchCtx) return;
-
-	blurScratchCanvas.width = sw;
-	blurScratchCanvas.height = sh;
-	blurScratchCtx.clearRect(0, 0, sw, sh);
-	blurScratchCtx.drawImage(canvas, sx, sy, sw, sh, 0, 0, sw, sh);
-
-	if (blurType === "mosaic") {
-		const imageData = blurScratchCtx.getImageData(0, 0, sw, sh);
-		applyMosaicToImageData(
-			imageData,
-			getNormalizedMosaicBlockSize(annotation.blurData, scaleFactor),
-		);
-		blurScratchCtx.putImageData(imageData, 0, 0);
-	}
-
+	const { color, strokeWidth } = { ...DEFAULT_FIGURE_DATA, ...figure };
+	const stroke = strokeWidth * scaleFactor;
+	const centerX = x + width / 2;
+	const centerY = y + height / 2;
 	ctx.save();
-	drawBlurPath(ctx, annotation, x, y, width, height);
-	ctx.clip();
-	ctx.filter = blurType === "mosaic" ? "none" : `blur(${blurRadius}px)`;
-	ctx.drawImage(blurScratchCanvas, sx, sy);
-	ctx.filter = "none";
-	ctx.fillStyle = getBlurOverlayColor(annotation.blurData);
-	ctx.fillRect(sx, sy, sw, sh);
+	ctx.strokeStyle = color;
+	ctx.fillStyle = color;
+	ctx.lineWidth = stroke;
+	ctx.beginPath();
+	switch (figure.kind) {
+		case "rectangle":
+			ctx.roundRect(
+				x + stroke / 2,
+				y + stroke / 2,
+				Math.max(0, width - stroke),
+				Math.max(0, height - stroke),
+				stroke * 1.5,
+			);
+			ctx.stroke();
+			break;
+		case "ellipse":
+			ctx.ellipse(
+				centerX,
+				centerY,
+				Math.max(0, (width - stroke) / 2),
+				Math.max(0, (height - stroke) / 2),
+				0,
+				0,
+				Math.PI * 2,
+			);
+			ctx.stroke();
+			break;
+		case "highlight":
+			ctx.globalAlpha *= HIGHLIGHT_OPACITY;
+			ctx.fillRect(x, y, width, height);
+			break;
+		case "step": {
+			const radius = Math.min(width, height) / 2;
+			const outline = radius * STEP_OUTLINE_RATIO;
+			ctx.arc(centerX, centerY, Math.max(0, radius - outline / 2), 0, Math.PI * 2);
+			ctx.fill();
+			ctx.strokeStyle = "#ffffff";
+			ctx.lineWidth = outline;
+			ctx.stroke();
+			const fontSize = radius * STEP_FONT_RATIO;
+			ctx.fillStyle = contrastColor(color);
+			ctx.font = `600 ${fontSize}px Inter, sans-serif`;
+			ctx.textAlign = "center";
+			ctx.textBaseline = "alphabetic";
+			ctx.fillText(String(figure.number ?? 1), centerX, centerY + fontSize * 0.36);
+			break;
+		}
+		case "spotlight": {
+			// Far beyond the picture on every side, so a zoomed-in one still dims to the edges.
+			const reach = Math.max(ctx.canvas.width, ctx.canvas.height) * 10;
+			ctx.rect(x - reach, y - reach, width + reach * 2, height + reach * 2);
+			ctx.roundRect(x, y, width, height, spotlightRadius(width, height));
+			ctx.fillStyle = SPOTLIGHT_DIM;
+			ctx.fill("evenodd");
+			break;
+		}
+		default:
+			renderArrow(ctx, figure.arrowDirection, color, strokeWidth, x, y, width, height, scaleFactor);
+	}
 	ctx.restore();
 }
 
@@ -444,15 +431,24 @@ export async function renderAnnotations(
 	canvasHeight: number,
 	currentTimeMs: number,
 	scaleFactor: number = 1.0,
+	/** Where the zoom currently puts the picture. Pinned annotations move with it. */
+	camera: { x: number; y: number; scale: number } = { x: 0, y: 0, scale: 1 },
 ): Promise<void> {
 	const activeAnnotations = annotations.filter(
 		(ann) => currentTimeMs >= ann.startMs && currentTimeMs < ann.endMs,
 	);
 
-	// Lower z-index first so higher draws on top
-	const sortedAnnotations = [...activeAnnotations].sort((a, b) => a.zIndex - b.zIndex);
+	// Pinned ones go underneath, then lower z-index first so higher draws on top
+	const sortedAnnotations = [...activeAnnotations].sort(
+		(a, b) => Number(isPinned(b)) - Number(isPinned(a)) || a.zIndex - b.zIndex,
+	);
 
 	for (const annotation of sortedAnnotations) {
+		ctx.save();
+		if (isPinned(annotation)) {
+			ctx.translate(camera.x, camera.y);
+			ctx.scale(camera.scale, camera.scale);
+		}
 		const x = (annotation.position.x / 100) * canvasWidth;
 		const y = (annotation.position.y / 100) * canvasHeight;
 		const width = (annotation.size.width / 100) * canvasWidth;
@@ -469,23 +465,15 @@ export async function renderAnnotations(
 
 			case "figure":
 				if (annotation.figureData) {
-					renderArrow(
-						ctx,
-						annotation.figureData.arrowDirection,
-						annotation.figureData.color,
-						annotation.figureData.strokeWidth,
-						x,
-						y,
-						width,
-						height,
-						scaleFactor,
-					);
+					ctx.globalAlpha *= figureOpacity(annotation.startMs, annotation.endMs, currentTimeMs);
+					drawFigure(ctx, annotation.figureData, x, y, width, height, scaleFactor);
 				}
 				break;
 
+			// Blurs are part of the video picture and are drawn by BlurLayer.
 			case "blur":
-				renderBlur(ctx, annotation, x, y, width, height, scaleFactor);
 				break;
 		}
+		ctx.restore();
 	}
 }

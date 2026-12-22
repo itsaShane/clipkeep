@@ -31,9 +31,9 @@
 		"zoomOut": "تصغير",
 		"toggleFullScreen": "ملء الشاشة",
 		"recordingStatus": "جاري التسجيل: {{source}}",
-		"about": "حول OpenScreen",
+		"about": "حول ClipKeep",
 		"services": "خدمات",
-		"hide": "إخفاء OpenScreen",
+		"hide": "إخفاء ClipKeep",
 		"hideOthers": "إخفاء الآخرين",
 		"unhide": "إظهار الكل"
 	},

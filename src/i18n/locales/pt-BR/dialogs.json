@@ -60,12 +60,12 @@
 		"saveGif": "Salvar GIF Exportado",
 		"saveVideo": "Salvar Vídeo Exportado",
 		"selectVideo": "Selecionar Arquivo de Vídeo",
-		"saveProject": "Salvar Projeto OpenScreen",
-		"openProject": "Abrir Projeto OpenScreen",
+		"saveProject": "Salvar Projeto ClipKeep",
+		"openProject": "Abrir Projeto ClipKeep",
 		"gifImage": "Imagem GIF",
 		"mp4Video": "Vídeo MP4",
 		"videoFiles": "Arquivos de Vídeo",
-		"openscreenProject": "Projeto OpenScreen",
+		"openscreenProject": "Projeto ClipKeep",
 		"allFiles": "Todos os Arquivos"
 	}
 }

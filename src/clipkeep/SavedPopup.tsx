@@ -102,7 +102,7 @@ export function SavedPopup() {
 				<button
 					type="button"
 					data-testid="popup-edit"
-					className={`${buttonClass} bg-[#34B27B] text-[#06150e] hover:bg-[#45c98e]`}
+					className={`${buttonClass} !bg-[#34B27B] !text-[#06150e] hover:!bg-[#45c98e]`}
 					onClick={() => void run(window.clipkeep.editItem(data.path))}
 				>
 					<Pencil size={14} /> {isRecording ? "Open in editor" : "Annotate"}

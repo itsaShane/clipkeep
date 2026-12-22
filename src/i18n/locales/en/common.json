@@ -31,9 +31,9 @@
 		"zoomOut": "Zoom Out",
 		"toggleFullScreen": "Toggle Full Screen",
 		"recordingStatus": "Recording: {{source}}",
-		"about": "About OpenScreen",
+		"about": "About ClipKeep",
 		"services": "Services",
-		"hide": "Hide OpenScreen",
+		"hide": "Hide ClipKeep",
 		"hideOthers": "Hide Others",
 		"unhide": "Show All"
 	},

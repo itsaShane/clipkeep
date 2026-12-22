@@ -1,20 +1,14 @@
 // @see - https://www.electron.build/configuration/configuration
 {
   "$schema": "https://raw.githubusercontent.com/electron-userland/electron-builder/master/packages/app-builder-lib/scheme.json",
-  "appId": "com.siddharthvaddem.openscreen",
+  "appId": "com.clipkeep.app",
   "asar": true,
-  // .node binaries can't be dlopen'd from inside an asar — must live unpacked.
-  "asarUnpack": [
-    "**/*.node"
-  ],
-  "productName": "Openscreen",
+  "productName": "ClipKeep",
   // Fetch the auto-caption model + ORT wasm into caption-assets/ before packaging (idempotent).
   "beforePack": "scripts/before-pack.cjs",
-  "npmRebuild": true,
-  // sharp ships ABI-stable (napi) prebuilt binaries with bundled libvips. Building it from source
-  // needs a system libvips we don't provide and breaks on CI/local ("vips-cpp.42 not found"), so we
-  // let electron-builder use the prebuilt instead of recompiling.
-  "buildDependenciesFromSource": false,
+  "npmRebuild": false,
+  // Never look for or publish updates: the app makes no internet connections.
+  "publish": null,
   "compression": "normal",
   "directories": {
     "output": "release/${version}"
@@ -22,6 +16,8 @@
   "files": [
     "dist",
     "dist-electron",
+    // Both bundles are self-contained, so shipping node_modules would only add 300 MB.
+    "!node_modules",
     "!*.png",
     "!preview*.png",
     "!*.md",
@@ -32,6 +28,10 @@
   // Asset layout contract: "wallpapers/" and "cursors/" under resourcesPath must
   // align with assetBaseDir in electron/preload.ts (packaged branch).
   "extraResources": [
+    {
+      "from": "LICENSE",
+      "to": "LICENSE-OpenScreen.txt"
+    },
     {
       "from": "public/wallpapers",
       "to": "wallpapers"
@@ -67,10 +67,10 @@
       }
     ],
     "extendInfo": {
-      "NSAudioCaptureUsageDescription": "OpenScreen needs audio capture permission to record system audio.",
-      "NSMicrophoneUsageDescription": "OpenScreen needs microphone access to record voice audio.",
-      "NSCameraUsageDescription": "OpenScreen needs camera access to record webcam video.",
-      "NSScreenCaptureUsageDescription": "OpenScreen needs screen recording permission to detect and capture windows.",
+      "NSAudioCaptureUsageDescription": "ClipKeep needs audio capture permission to record system audio.",
+      "NSMicrophoneUsageDescription": "ClipKeep needs microphone access to record voice audio.",
+      "NSCameraUsageDescription": "ClipKeep needs camera access to record webcam video.",
+      "NSScreenCaptureUsageDescription": "ClipKeep needs screen recording permission to detect and capture windows.",
       "NSCameraUseContinuityCameraDeviceType": true
     }
   },
@@ -99,6 +99,9 @@
   },
   "nsis": {
     "oneClick": false,
-    "allowToChangeInstallationDirectory": true
+    "allowToChangeInstallationDirectory": true,
+    // Installs just for this person, so it needs no administrator password.
+    "perMachine": false,
+    "artifactName": "${productName}-Windows-Setup-${version}.${ext}"
   }
 }

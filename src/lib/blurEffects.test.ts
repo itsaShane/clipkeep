@@ -1,80 +1,88 @@
 import { describe, expect, it } from "vitest";
-import { applyMosaicToImageData, getBlurOverlayColor, normalizeBlurColor } from "./blurEffects";
+import {
+	type AnnotationRegion,
+	DEFAULT_ANNOTATION_STYLE,
+	DEFAULT_BLUR_DATA,
+	MAX_BLUR_BLOCK_SIZE,
+} from "@/components/video-editor/types";
+import { blurBlockPx, normalizeBlurData } from "./blurEffects";
+import {
+	blurRectAt,
+	isBlurActive,
+	removeBlurKeyframe,
+	setBlurFollows,
+	withBlurRect,
+	withSpan,
+} from "./blurRegion";
 
-function createTestImageData(width: number, height: number) {
-	const data = new Uint8ClampedArray(width * height * 4);
+const still: AnnotationRegion = {
+	id: "blur",
+	startMs: 1000,
+	endMs: 5000,
+	type: "blur",
+	content: "",
+	position: { x: 10, y: 20 },
+	size: { width: 30, height: 40 },
+	style: DEFAULT_ANNOTATION_STYLE,
+	zIndex: 1,
+	blurData: DEFAULT_BLUR_DATA,
+};
+const box = (x: number) => ({ x, y: 20, width: 30, height: 40 });
 
-	for (let y = 0; y < height; y++) {
-		for (let x = 0; x < width; x++) {
-			const offset = (y * width + x) * 4;
-			data[offset] = x * 20 + y;
-			data[offset + 1] = y * 20 + x;
-			data[offset + 2] = (x + y) * 10;
-			data[offset + 3] = 255;
-		}
-	}
-
-	return {
-		data,
-		width,
-		height,
-	} as ImageData;
-}
-
-describe("applyMosaicToImageData", () => {
-	it("collapses each block to a single representative color", () => {
-		const imageData = createTestImageData(4, 4);
-		const original = new Uint8ClampedArray(imageData.data);
-
-		applyMosaicToImageData(imageData, 2);
-
-		const topLeft = Array.from(imageData.data.slice(0, 4));
-		const topRightOffset = (1 * 4 + 1) * 4;
-		const topRight = Array.from(imageData.data.slice(topRightOffset, topRightOffset + 4));
-		expect(topLeft).toEqual(topRight);
-
-		expect(Array.from(original.slice(0, 4))).not.toEqual(topLeft);
+describe("blur settings", () => {
+	it("replaces anything unknown in a project file", () => {
+		expect(normalizeBlurData(undefined)).toEqual(DEFAULT_BLUR_DATA);
+		expect(
+			normalizeBlurData({ type: "nope", shape: "freehand", color: 3, blockSize: Number.NaN }),
+		).toEqual(DEFAULT_BLUR_DATA);
+		expect(normalizeBlurData({ blockSize: 9999 }).blockSize).toBe(MAX_BLUR_BLOCK_SIZE);
 	});
 
-	it("reduces unique pixel colors, making the transform information-lossy", () => {
-		const imageData = createTestImageData(8, 8);
-		const before = new Set<string>();
-		const after = new Set<string>();
-
-		for (let i = 0; i < imageData.data.length; i += 4) {
-			before.add(
-				`${imageData.data[i]}-${imageData.data[i + 1]}-${imageData.data[i + 2]}-${imageData.data[i + 3]}`,
-			);
-		}
-
-		applyMosaicToImageData(imageData, 4);
-
-		for (let i = 0; i < imageData.data.length; i += 4) {
-			after.add(
-				`${imageData.data[i]}-${imageData.data[i + 1]}-${imageData.data[i + 2]}-${imageData.data[i + 3]}`,
-			);
-		}
-
-		expect(after.size).toBeLessThan(before.size);
-		expect(after.size).toBe(4);
+	it("averages twice as many pixels on a 4K recording as on a 1080p one", () => {
+		expect(blurBlockPx(DEFAULT_BLUR_DATA, 2160)).toBe(2 * blurBlockPx(DEFAULT_BLUR_DATA, 1080));
+		// A small area recording is not a scaled-down screen, so it gets no less.
+		expect(blurBlockPx(DEFAULT_BLUR_DATA, 300)).toBe(DEFAULT_BLUR_DATA.blockSize);
 	});
 });
 
-describe("blur color helpers", () => {
-	it("normalizes invalid blur colors to white", () => {
-		expect(normalizeBlurColor("black")).toBe("black");
-		expect(normalizeBlurColor("invalid")).toBe("white");
+describe("moving blur", () => {
+	it("stays put until it is told to follow, then travels between its points", () => {
+		expect(blurRectAt(withBlurRect(still, 3000, box(50)), 1000)).toEqual(box(50));
+
+		const following = setBlurFollows(still, true, 1000);
+		const moving = withBlurRect(following, 3000, box(50));
+		expect(blurRectAt(moving, 0)).toEqual(box(10));
+		expect(blurRectAt(moving, 2000)).toEqual(box(30));
+		expect(blurRectAt(moving, 9000)).toEqual(box(50));
 	});
 
-	it("returns a dark overlay when black blur color is selected", () => {
-		expect(
-			getBlurOverlayColor({
-				type: "mosaic",
-				shape: "rectangle",
-				color: "black",
-				intensity: 12,
-				blockSize: 12,
-			}),
-		).toBe("rgba(0, 0, 0, 0.72)");
+	it("adjusts the point under the playhead rather than adding one next to it", () => {
+		const moving = withBlurRect(setBlurFollows(still, true, 1000), 1020, box(40));
+		expect(moving.keyframes).toEqual([{ timeMs: 1000, ...box(40) }]);
+	});
+
+	it("keeps the current place when following is switched off", () => {
+		const moving = withBlurRect(setBlurFollows(still, true, 1000), 3000, box(50));
+		const stopped = setBlurFollows(moving, false, 2000);
+		expect(stopped.keyframes).toBeUndefined();
+		expect(stopped.position.x).toBe(30);
+	});
+
+	it("carries its points along when moved, and leaves them when trimmed", () => {
+		const moving = withBlurRect(setBlurFollows(still, true, 1000), 3000, box(50));
+		const times = (region: AnnotationRegion) => region.keyframes?.map((point) => point.timeMs);
+		expect(times(withSpan(moving, 2000, 6000))).toEqual([2000, 4000]);
+		expect(times(withSpan(moving, 2000, 5000))).toEqual([1000, 3000]);
+	});
+
+	it("never loses its last point", () => {
+		const one = setBlurFollows(still, true, 1000);
+		expect(removeBlurKeyframe(one, 1000).keyframes).toHaveLength(1);
+	});
+
+	it("covers the frame just before and after its span", () => {
+		expect(isBlurActive(still, 967)).toBe(true);
+		expect(isBlurActive(still, 5033)).toBe(true);
+		expect(isBlurActive(still, 800)).toBe(false);
 	});
 });

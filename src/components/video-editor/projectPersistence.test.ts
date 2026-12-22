@@ -8,6 +8,7 @@ import {
 	resolveProjectMedia,
 	validateProjectData,
 } from "./projectPersistence";
+import { MAX_BLUR_BLOCK_SIZE, MIN_BLUR_BLOCK_SIZE } from "./types";
 
 describe("projectPersistence media compatibility", () => {
 	it("accepts legacy projects with a single videoPath", () => {
@@ -102,7 +103,6 @@ describe("projectPersistence media compatibility", () => {
 						type: "mosaic",
 						shape: "rectangle",
 						color: "black",
-						intensity: 999,
 						blockSize: 999,
 					},
 				},
@@ -129,7 +129,6 @@ describe("projectPersistence media compatibility", () => {
 						type: "invalid" as never,
 						shape: "rectangle",
 						color: "invalid" as never,
-						intensity: 10,
 						blockSize: 0,
 					},
 				},
@@ -138,11 +137,10 @@ describe("projectPersistence media compatibility", () => {
 
 		expect(editor.annotationRegions[0].blurData?.type).toBe("mosaic");
 		expect(editor.annotationRegions[0].blurData?.color).toBe("black");
-		expect(editor.annotationRegions[0].blurData?.intensity).toBe(40);
-		expect(editor.annotationRegions[0].blurData?.blockSize).toBe(48);
-		expect(editor.annotationRegions[1].blurData?.type).toBe("mosaic");
-		expect(editor.annotationRegions[1].blurData?.color).toBe("white");
-		expect(editor.annotationRegions[1].blurData?.blockSize).toBe(4);
+		expect(editor.annotationRegions[0].blurData?.blockSize).toBe(MAX_BLUR_BLOCK_SIZE);
+		expect(editor.annotationRegions[1].blurData?.type).toBe("blur");
+		expect(editor.annotationRegions[1].blurData?.color).toBe("black");
+		expect(editor.annotationRegions[1].blurData?.blockSize).toBe(MIN_BLUR_BLOCK_SIZE);
 	});
 
 	it("accepts the dual frame webcam layout preset", () => {

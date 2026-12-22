@@ -1,15 +1,13 @@
-import { Trash2 } from "lucide-react";
+import { Trash2, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Slider } from "@/components/ui/slider";
+import { Switch } from "@/components/ui/switch";
 import { useScopedT } from "@/contexts/I18nContext";
-import { getBlurOverlayColor } from "@/lib/blurEffects";
 import { cn } from "@/lib/utils";
 import {
 	type AnnotationRegion,
-	type BlurColor,
 	type BlurData,
-	type BlurShape,
-	DEFAULT_BLUR_BLOCK_SIZE,
+	type BlurType,
 	DEFAULT_BLUR_DATA,
 	MAX_BLUR_BLOCK_SIZE,
 	MIN_BLUR_BLOCK_SIZE,
@@ -18,171 +16,188 @@ import {
 interface BlurSettingsPanelProps {
 	blurRegion: AnnotationRegion;
 	onBlurDataChange: (blurData: BlurData) => void;
-	onBlurDataCommit?: () => void;
+	onBlurDataCommit: () => void;
+	onFollowChange: (follows: boolean) => void;
+	onKeyframeDelete: (timeMs: number) => void;
+	onCoverWholeVideo: () => void;
+	onSeek: (timeMs: number) => void;
 	onDelete: () => void;
 }
+
+const STYLES: Array<{ type: BlurType; label: string }> = [
+	{ type: "blur", label: "Blur" },
+	{ type: "mosaic", label: "Pixelate" },
+	{ type: "solid", label: "Solid" },
+];
+
+function formatTime(timeMs: number): string {
+	const minutes = Math.floor(timeMs / 60_000);
+	const seconds = ((timeMs % 60_000) / 1000).toFixed(1).padStart(4, "0");
+	return `${minutes}:${seconds}`;
+}
+
+const choice = (active: boolean) =>
+	cn(
+		"h-10 rounded-lg border text-xs font-medium transition-all",
+		active
+			? "bg-[#34B27B] border-[#34B27B] text-white"
+			: "bg-white/5 border-white/10 text-slate-200 hover:bg-white/10 hover:border-white/20",
+	);
+const label = "text-xs font-medium text-slate-300 mb-2 block";
 
 export function BlurSettingsPanel({
 	blurRegion,
 	onBlurDataChange,
 	onBlurDataCommit,
+	onFollowChange,
+	onKeyframeDelete,
+	onCoverWholeVideo,
+	onSeek,
 	onDelete,
 }: BlurSettingsPanelProps) {
 	const t = useScopedT("settings");
-
-	const blurShapeOptions: Array<{ value: BlurShape; labelKey: string }> = [
-		{ value: "rectangle", labelKey: "blurShapeRectangle" },
-		{ value: "oval", labelKey: "blurShapeOval" },
-	];
-	const blurColorOptions: Array<{ value: BlurColor; labelKey: string }> = [
-		{ value: "white", labelKey: "blurColorWhite" },
-		{ value: "black", labelKey: "blurColorBlack" },
-	];
+	const data = blurRegion.blurData ?? DEFAULT_BLUR_DATA;
+	const points = blurRegion.keyframes;
+	const set = (patch: Partial<BlurData>) => {
+		onBlurDataChange({ ...data, ...patch });
+		onBlurDataCommit();
+	};
 
 	return (
-		<div className="min-w-0 p-4 flex flex-col h-full overflow-y-auto custom-scrollbar">
-			<div className="mb-3">
-				<div className="mb-4">
-					<span className="text-[10px] font-semibold uppercase tracking-[0.18em] text-slate-500">
-						{t("annotation.blurTypeMosaic")}
-					</span>
-					<div className="mt-1 text-xl font-semibold text-slate-100">
-						{t("annotation.typeBlur")}
-					</div>
-				</div>
+		<div className="min-w-0 p-4 flex flex-col gap-5 h-full overflow-y-auto custom-scrollbar">
+			<div className="text-xl font-semibold text-slate-100">{t("annotation.typeBlur")}</div>
 
+			<div>
+				<span className={label}>Style</span>
+				<div className="grid grid-cols-3 gap-2">
+					{STYLES.map((style) => (
+						<button
+							key={style.type}
+							type="button"
+							aria-pressed={data.type === style.type}
+							className={choice(data.type === style.type)}
+							onClick={() => set({ type: style.type })}
+						>
+							{style.label}
+						</button>
+					))}
+				</div>
+				<p className="mt-2 text-xs leading-relaxed text-slate-400">
+					Use Solid for passwords and anything else that must never be guessed at.
+				</p>
+			</div>
+
+			<div>
+				<span className={label}>Shape</span>
 				<div className="grid grid-cols-2 gap-2">
-					{blurShapeOptions.map((shape) => {
-						const activeShape = blurRegion.blurData?.shape || DEFAULT_BLUR_DATA.shape;
-						const isActive = activeShape === shape.value;
-						return (
-							<button
-								key={shape.value}
-								onClick={() => {
-									const nextBlurData: BlurData = {
-										...DEFAULT_BLUR_DATA,
-										...blurRegion.blurData,
-										type: "mosaic",
-										shape: shape.value,
-									};
-									onBlurDataChange(nextBlurData);
-									requestAnimationFrame(() => {
-										onBlurDataCommit?.();
-									});
-								}}
-								className={cn(
-									"h-12 rounded-lg border flex items-center justify-center transition-all p-2 gap-2",
-									isActive
-										? "bg-[#34B27B] border-[#34B27B]"
-										: "bg-white/5 border-white/10 hover:bg-white/10 hover:border-white/20",
-								)}
-							>
-								{shape.value === "rectangle" && (
-									<div
-										className={cn(
-											"w-8 h-5 border-2 rounded-sm",
-											isActive ? "border-white" : "border-slate-400",
-										)}
-									/>
-								)}
-								{shape.value === "oval" && (
-									<div
-										className={cn(
-											"w-8 h-5 border-2 rounded-full",
-											isActive ? "border-white" : "border-slate-400",
-										)}
-									/>
-								)}
-								<span className="text-[10px] leading-none font-medium">
-									{t(`annotation.${shape.labelKey}`)}
-								</span>
-							</button>
-						);
-					})}
+					{(["rectangle", "oval"] as const).map((shape) => (
+						<button
+							key={shape}
+							type="button"
+							aria-pressed={data.shape === shape}
+							className={choice(data.shape === shape)}
+							onClick={() => set({ shape })}
+						>
+							{t(shape === "oval" ? "annotation.blurShapeOval" : "annotation.blurShapeRectangle")}
+						</button>
+					))}
 				</div>
+			</div>
 
-				<div className="mt-4">
-					<label className="text-xs font-medium text-slate-300 mb-2 block">
-						{t("annotation.blurColor")}
-					</label>
+			{data.type === "solid" ? (
+				<div>
+					<span className={label}>{t("annotation.blurColor")}</span>
 					<div className="grid grid-cols-2 gap-2">
-						{blurColorOptions.map((option) => {
-							const activeColor = blurRegion.blurData?.color ?? DEFAULT_BLUR_DATA.color;
-							const isActive = activeColor === option.value;
-							return (
-								<button
-									key={option.value}
-									onClick={() => {
-										const nextBlurData: BlurData = {
-											...DEFAULT_BLUR_DATA,
-											...blurRegion.blurData,
-											type: "mosaic",
-											color: option.value,
-										};
-										onBlurDataChange(nextBlurData);
-										requestAnimationFrame(() => {
-											onBlurDataCommit?.();
-										});
-									}}
-									className={cn(
-										"h-10 rounded-lg border flex items-center gap-2 px-3 transition-all",
-										isActive
-											? "bg-[#34B27B] border-[#34B27B]"
-											: "bg-white/5 border-white/10 hover:bg-white/10 hover:border-white/20",
-									)}
-								>
-									<div
-										className="w-4 h-4 rounded-full border border-white/20"
-										style={{
-											backgroundColor: getBlurOverlayColor({
-												...DEFAULT_BLUR_DATA,
-												...blurRegion.blurData,
-												color: option.value,
-											}),
-										}}
-									/>
-									<span className="text-xs text-slate-200">
-										{t(`annotation.${option.labelKey}`)}
-									</span>
-								</button>
-							);
-						})}
+						{(["black", "white"] as const).map((color) => (
+							<button
+								key={color}
+								type="button"
+								aria-pressed={data.color === color}
+								className={choice(data.color === color)}
+								onClick={() => set({ color })}
+							>
+								{t(color === "black" ? "annotation.blurColorBlack" : "annotation.blurColorWhite")}
+							</button>
+						))}
 					</div>
 				</div>
-
-				<div className="mt-4 p-3 rounded-lg editor-control-surface">
-					<div className="flex items-center justify-between mb-2">
-						<span className="text-xs font-medium text-slate-300">
-							{t("annotation.mosaicBlockSize")}
-						</span>
-						<span className="text-[10px] text-slate-400 font-mono">
-							{Math.round(blurRegion.blurData?.blockSize ?? DEFAULT_BLUR_BLOCK_SIZE)}
-							px
-						</span>
-					</div>
+			) : (
+				<div>
+					<span className={label}>Strength</span>
 					<Slider
-						value={[blurRegion.blurData?.blockSize ?? DEFAULT_BLUR_BLOCK_SIZE]}
-						onValueChange={(values) => {
-							onBlurDataChange({
-								...DEFAULT_BLUR_DATA,
-								...blurRegion.blurData,
-								type: "mosaic",
-								blockSize: values[0],
-							});
-						}}
-						onValueCommit={() => onBlurDataCommit?.()}
+						aria-label="Strength"
+						value={[data.blockSize]}
+						onValueChange={([blockSize]) => onBlurDataChange({ ...data, blockSize })}
+						onValueCommit={onBlurDataCommit}
 						min={MIN_BLUR_BLOCK_SIZE}
 						max={MAX_BLUR_BLOCK_SIZE}
 						step={1}
-						className="w-full [&_[role=slider]]:bg-[#34B27B] [&_[role=slider]]:border-[#34B27B] [&_[role=slider]]:h-3 [&_[role=slider]]:w-3"
 					/>
 				</div>
+			)}
 
+			<div>
+				<div className="flex items-center justify-between gap-3">
+					<label htmlFor="blur-follow" className="text-xs font-medium text-slate-200">
+						Follow moving content
+					</label>
+					<Switch
+						id="blur-follow"
+						data-testid="blur-follow"
+						checked={Boolean(points)}
+						onCheckedChange={onFollowChange}
+					/>
+				</div>
+				<p className="mt-2 text-xs leading-relaxed text-slate-400">
+					{points
+						? "Move the playhead and drag the box to where the content is by then. The box travels between the points."
+						: "Turn this on when the page scrolls or the content moves."}
+				</p>
+				{points && (
+					<ul className="mt-2 flex flex-wrap gap-1.5">
+						{points.map((point) => (
+							<li
+								key={point.timeMs}
+								className="flex items-center rounded-md border border-white/10 bg-white/5 text-xs"
+							>
+								<button
+									type="button"
+									title="Go to this point"
+									className="px-2 py-1 tabular-nums text-slate-200 hover:text-white"
+									onClick={() => onSeek(point.timeMs)}
+								>
+									{formatTime(point.timeMs)}
+								</button>
+								{points.length > 1 && (
+									<button
+										type="button"
+										aria-label={`Remove the point at ${formatTime(point.timeMs)}`}
+										className="pr-1.5 text-slate-400 hover:text-red-400"
+										onClick={() => onKeyframeDelete(point.timeMs)}
+									>
+										<X className="h-3 w-3" />
+									</button>
+								)}
+							</li>
+						))}
+					</ul>
+				)}
+			</div>
+
+			<div className="space-y-2">
+				<Button
+					onClick={onCoverWholeVideo}
+					variant="outline"
+					size="sm"
+					className="w-full bg-white/5 text-slate-200 border border-white/10 hover:bg-white/10 hover:border-white/20"
+				>
+					Keep it for the whole video
+				</Button>
 				<Button
 					onClick={onDelete}
 					variant="destructive"
 					size="sm"
-					className="w-full gap-2 bg-red-500/10 text-red-400 border border-red-500/20 hover:bg-red-500/20 hover:border-red-500/30 transition-all mt-4"
+					className="w-full gap-2 bg-red-500/10 text-red-400 border border-red-500/20 hover:bg-red-500/20 hover:border-red-500/30 transition-all"
 				>
 					<Trash2 className="w-4 h-4" />
 					{t("annotation.deleteAnnotation")}
