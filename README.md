@@ -24,7 +24,7 @@ Each capture is saved straight away and copied, ready to paste. A small popup of
 
 **Screenshots** open in an annotator: arrows, lines, boxes, circles, pen, highlighter, text, numbered steps, spotlight, crop, blur and solid cover. Save replaces the original, so nothing you hid is left behind.
 
-**Recordings** open in a timeline editor: zooms, trims, speed, text, arrows, boxes, numbered steps, highlights, spotlight, and blur boxes that can follow moving content. Exports to MP4 or GIF.
+**Recordings** open in a timeline editor: zooms, trims, speed, text, arrows, boxes, numbered steps, highlights, spotlight, and blur boxes that can follow moving content. Exports to MP4 or GIF. A zoom moves in and out inside its piece on the timeline, and a new blur covers the whole video until you shorten it.
 
 **The browser extension** in `extension/` blurs parts of a web page before you record it. To install it, open `chrome://extensions` (or `edge://extensions`), turn on Developer mode, choose Load unpacked and pick the folder.
 

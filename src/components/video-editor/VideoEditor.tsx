@@ -96,7 +96,7 @@ import {
 } from "./projectPersistence";
 import { SettingsPanel } from "./SettingsPanel";
 import TimelineEditor from "./timeline/TimelineEditor";
-import { buildAutoZoomSuggestions } from "./timeline/zoomSuggestionUtils";
+import { buildAutoZoomSuggestions, NEW_ZOOM_MS } from "./timeline/zoomSuggestionUtils";
 import {
 	type AnnotationRegion,
 	type BlurData,
@@ -1053,7 +1053,7 @@ export default function VideoEditor() {
 				cursorTelemetry,
 				totalMs,
 				existingRegions,
-				defaultDurationMs: Math.max(1000, Math.round(totalMs * 0.05)),
+				defaultDurationMs: Math.max(NEW_ZOOM_MS, Math.round(totalMs * 0.05)),
 			});
 			return suggestions.map((suggestion) => ({
 				id: `zoom-${nextZoomIdRef.current++}`,

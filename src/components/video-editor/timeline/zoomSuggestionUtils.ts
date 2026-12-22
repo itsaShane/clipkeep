@@ -1,5 +1,7 @@
 import type { CursorTelemetryPoint, ZoomFocus } from "../types";
 
+/** A new zoom, automatic or not. Long enough to move in, hold and move back out. */
+export const NEW_ZOOM_MS = 2500;
 export const MIN_DWELL_DURATION_MS = 450;
 export const MAX_DWELL_DURATION_MS = 2600;
 export const DWELL_MOVE_THRESHOLD = 0.02;

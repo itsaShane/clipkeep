@@ -1,3 +1,4 @@
+import { spawn } from "node:child_process";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
@@ -121,4 +122,22 @@ test("the next start says when the last run ended badly, and only then", async (
 	const afterClose = await start();
 	expect(badExits()).toBe(1);
 	await afterClose.close();
+});
+
+test("opening it a second time leaves the running copy and its hotkeys alone", async () => {
+	const first = await start();
+	const before = readLog();
+	const electronPath = await first.evaluate(() => process.execPath);
+	const second = spawn(electronPath, [path.join(ROOT, "dist-electron/main.js"), "--no-sandbox"], {
+		env: {
+			...process.env,
+			HOME: home,
+			XDG_CONFIG_HOME: path.join(home, "config"),
+			HEADLESS: "true",
+		},
+	});
+	expect(await new Promise((resolve) => second.once("exit", resolve))).toBe(0);
+	expect(readLog().slice(before.length)).not.toContain("is taken or not valid");
+	expect(first.process().exitCode).toBeNull();
+	await first.close();
 });

@@ -527,7 +527,8 @@ function createCountdownOverlayWindowWrapper() {
 app.on("window-all-closed", () => undefined);
 
 // Opening the app again brings back the copy that is already running.
-if (app.requestSingleInstanceLock()) {
+const isOnlyCopy = app.requestSingleInstanceLock();
+if (isOnlyCopy) {
 	startLogSession();
 } else {
 	app.quit();
@@ -555,6 +556,9 @@ app.on("will-quit", () => {
 });
 
 app.whenReady().then(async () => {
+	// Quitting takes a moment. Without this a second copy would still try to take the hotkeys.
+	if (!isOnlyCopy) return;
+
 	// Force "regular" activation policy so the Dock icon appears. The HUD overlay
 	// (transparent, frameless, skipTaskbar) is the first window, and AppKit would
 	// otherwise classify us as an accessory app.

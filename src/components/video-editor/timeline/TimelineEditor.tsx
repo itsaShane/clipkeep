@@ -35,6 +35,7 @@ import Item from "./Item";
 import KeyframeMarkers from "./KeyframeMarkers";
 import Row from "./Row";
 import TimelineWrapper from "./TimelineWrapper";
+import { NEW_ZOOM_MS } from "./zoomSuggestionUtils";
 
 const ZOOM_ROW_ID = "row-zoom";
 const TRIM_ROW_ID = "row-trim";
@@ -1106,12 +1107,14 @@ export default function TimelineEditor({
 		[totalMs],
 	);
 
+	const defaultZoomDurationMs = Math.max(NEW_ZOOM_MS, defaultRegionDurationMs);
+
 	const handleAddZoom = useCallback(() => {
 		if (!videoDuration || videoDuration === 0 || totalMs === 0) {
 			return;
 		}
 
-		const defaultDuration = Math.min(defaultRegionDurationMs, totalMs);
+		const defaultDuration = Math.min(defaultZoomDurationMs, totalMs);
 		if (defaultDuration <= 0) {
 			return;
 		}
@@ -1131,9 +1134,9 @@ export default function TimelineEditor({
 			return;
 		}
 
-		const actualDuration = Math.min(defaultRegionDurationMs, gapToNext);
+		const actualDuration = Math.min(defaultZoomDurationMs, gapToNext);
 		onZoomAdded({ start: startPos, end: startPos + actualDuration });
-	}, [videoDuration, totalMs, currentTimeMs, zoomRegions, onZoomAdded, defaultRegionDurationMs, t]);
+	}, [videoDuration, totalMs, currentTimeMs, zoomRegions, onZoomAdded, defaultZoomDurationMs, t]);
 
 	const handleAddTrim = useCallback(() => {
 		if (!videoDuration || videoDuration === 0 || totalMs === 0 || !onTrimAdded) {
@@ -1223,15 +1226,9 @@ export default function TimelineEditor({
 			return;
 		}
 
-		const defaultDuration = Math.min(defaultRegionDurationMs, totalMs);
-		if (defaultDuration <= 0) {
-			return;
-		}
-
-		const startPos = Math.max(0, Math.min(currentTimeMs, totalMs));
-		const endPos = Math.min(startPos + defaultDuration, totalMs);
-		onBlurAdded({ start: startPos, end: endPos });
-	}, [videoDuration, totalMs, currentTimeMs, onBlurAdded, defaultRegionDurationMs]);
+		// The whole video, so that what it hides can't show up again later without anyone noticing.
+		onBlurAdded({ start: 0, end: totalMs });
+	}, [videoDuration, totalMs, onBlurAdded]);
 
 	useEffect(() => {
 		const handleKeyDown = (e: KeyboardEvent) => {

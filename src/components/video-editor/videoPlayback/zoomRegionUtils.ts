@@ -5,9 +5,9 @@ import { interpolateCursorAt } from "./cursorFollowUtils";
 import { clampFocusToScale } from "./focusUtils";
 import { clamp01, cubicBezier, easeOutScreenStudio } from "./mathUtils";
 
-const CHAINED_ZOOM_PAN_GAP_MS = 1500;
+/** Zooms this close together pan from one to the next. Further apart, the picture goes back first. */
+const CHAINED_ZOOM_PAN_GAP_MS = 250;
 const CONNECTED_ZOOM_PAN_DURATION_MS = 1000;
-const ZOOM_IN_OVERLAP_MS = 500;
 
 type DominantRegionOptions = {
 	connectZooms?: boolean;
@@ -38,26 +38,29 @@ function easeConnectedPan(value: number) {
 	return cubicBezier(0.1, 0.0, 0.2, 1.0, value);
 }
 
-export function computeRegionStrength(region: ZoomRegion, timeMs: number) {
-	const zoomInEnd = region.startMs + ZOOM_IN_OVERLAP_MS;
-	const leadInStart = zoomInEnd - ZOOM_IN_TRANSITION_WINDOW_MS;
-	const leadOutEnd = region.endMs + TRANSITION_WINDOW_MS;
+/**
+ * How far zoomed in the picture is, from 0 to 1. All of the movement happens inside the piece on
+ * the timeline: it starts moving in where the piece starts and is back where the piece ends. Short
+ * pieces move faster to fit. A zoom that pans from or to its neighbour keeps that end zoomed in.
+ */
+export function computeRegionStrength(
+	region: Pick<ZoomRegion, "startMs" | "endMs">,
+	timeMs: number,
+	joined: { before?: boolean; after?: boolean } = {},
+) {
+	const { startMs, endMs } = region;
+	if (timeMs < startMs || timeMs > endMs) return 0;
 
-	if (timeMs < leadInStart || timeMs > leadOutEnd) {
-		return 0;
+	const half = (endMs - startMs) / 2;
+	const zoomInMs = Math.min(ZOOM_IN_TRANSITION_WINDOW_MS, half);
+	const zoomOutMs = Math.min(TRANSITION_WINDOW_MS, half);
+	if (!joined.before && timeMs < startMs + zoomInMs) {
+		return easeOutScreenStudio((timeMs - startMs) / zoomInMs);
 	}
-
-	if (timeMs < zoomInEnd) {
-		const progress = (timeMs - leadInStart) / ZOOM_IN_TRANSITION_WINDOW_MS;
-		return easeOutScreenStudio(progress);
+	if (!joined.after && timeMs > endMs - zoomOutMs) {
+		return 1 - easeOutScreenStudio((timeMs - (endMs - zoomOutMs)) / zoomOutMs);
 	}
-
-	if (timeMs <= region.endMs) {
-		return 1;
-	}
-
-	const progress = clamp01((timeMs - region.endMs) / TRANSITION_WINDOW_MS);
-	return 1 - easeOutScreenStudio(progress);
+	return 1;
 }
 
 function getLinearFocus(start: ZoomFocus, end: ZoomFocus, amount: number): ZoomFocus {
@@ -113,7 +116,10 @@ function getConnectedRegionPairs(regions: ZoomRegion[]) {
 			currentRegion,
 			nextRegion,
 			transitionStart: currentRegion.endMs,
-			transitionEnd: currentRegion.endMs + CONNECTED_ZOOM_PAN_DURATION_MS,
+			transitionEnd: Math.min(
+				currentRegion.endMs + CONNECTED_ZOOM_PAN_DURATION_MS,
+				(nextRegion.startMs + nextRegion.endMs) / 2,
+			),
 		});
 	}
 
@@ -139,7 +145,13 @@ function getActiveRegion(
 				return { region, strength: 0 };
 			}
 
-			return { region, strength: computeRegionStrength(region, timeMs) };
+			return {
+				region,
+				strength: computeRegionStrength(region, timeMs, {
+					before: Boolean(incomingPair),
+					after: Boolean(outgoingPair),
+				}),
+			};
 		})
 		.filter((entry) => entry.strength > 0)
 		.sort((left, right) => {
