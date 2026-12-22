@@ -6,10 +6,12 @@ Built on [OpenScreen](https://github.com/siddharthvaddem/openscreen) v1.5.0 by S
 
 ## Installing it
 
+Download the file for your computer from [Releases](https://github.com/itsaShane/clipkeep/releases/latest) and unzip it.
+
 The builds are not signed with a paid Microsoft or Apple certificate, so both systems warn you the first time.
 
 - **Windows:** run the setup file. If SmartScreen appears, choose More info, then Run anyway. It installs for you only and needs no administrator password.
-- **Mac:** unzip, move ClipKeep to Applications and open it. When macOS refuses, go to System Settings, Privacy & Security, and choose Open Anyway. Then allow Screen Recording when asked, and reopen the app. Use the AppleSilicon file for M-series Macs and the Intel file for older ones.
+- **Mac:** move ClipKeep to Applications and open it. When macOS refuses, go to System Settings, Privacy & Security, and choose Open Anyway. Then allow Screen Recording when asked, and reopen the app. Use the AppleSilicon file for M-series Macs and the Intel file for older ones.
 
 ## What it does
 

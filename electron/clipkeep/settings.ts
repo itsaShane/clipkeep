@@ -10,7 +10,7 @@ function settingsFile() {
 	return path.join(app.getPath("userData"), "clipkeep-settings.json");
 }
 
-/** Folder names used by the sync clients people most often have on a work laptop. */
+/** Folder names used by the sync clients people most often have. */
 const SYNCED_FOLDER = /(onedrive|dropbox|google ?drive|my drive|icloud|mobile documents|\bbox\b)/i;
 
 export function isSyncedFolder(dir: string): boolean {
@@ -19,7 +19,7 @@ export function isSyncedFolder(dir: string): boolean {
 
 /**
  * Videos/ClipKeep, unless the Videos folder is redirected into a cloud-synced folder
- * (OneDrive does this on many work laptops). Captures must stay on this machine by
+ * (OneDrive often does this). Captures must stay on this machine by
  * default, so fall back to the plain home folder in that case.
  */
 export function defaultLibraryDir(): string {
