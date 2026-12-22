@@ -1,8 +1,15 @@
 # ClipKeep
 
-A screen recorder and screenshot tool that keeps everything on your computer. There is no account, no upload and no update check, and the app blocks its own web requests.
+A screen recorder and screenshot tool that keeps everything on your computer. There is no account, no upload and no update check, and the app is started with every internet address blocked.
 
 Built on [OpenScreen](https://github.com/siddharthvaddem/openscreen) v1.5.0 by Siddharth Vaddem (MIT). See `LICENSE`.
+
+## Installing it
+
+The builds are not signed with a paid Microsoft or Apple certificate, so both systems warn you the first time.
+
+- **Windows:** run the setup file. If SmartScreen appears, choose More info, then Run anyway. It installs for you only and needs no administrator password.
+- **Mac:** unzip, move ClipKeep to Applications and open it. When macOS refuses, go to System Settings, Privacy & Security, and choose Open Anyway. Then allow Screen Recording when asked, and reopen the app. Use the arm64 file for M-series Macs and x64 for Intel.
 
 ## What it does
 
@@ -40,4 +47,4 @@ npm test             # unit tests
 npx vite build && npx playwright test   # end-to-end, needs a display
 ```
 
-`npm run build:win` on Windows and `npm run build:mac` on a Mac make the installers, and compile the native capture helpers first. The helpers in `electron/native/bin/` came from OpenScreen's own v1.5.0 release.
+`npm run build:win` on Windows and `npm run build:mac` on a Mac make the installers, and compile the native capture helpers first. `npx vite build && node scripts/package-windows-cross.cjs` makes the Windows installer on Linux or a Mac. The helpers in `electron/native/bin/` came from OpenScreen's own v1.5.0 release.
