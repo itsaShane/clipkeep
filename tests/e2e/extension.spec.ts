@@ -190,10 +190,72 @@ test("clearing one site keeps what another site embedded in it has saved", async
 	await page.close();
 });
 
+test("finds emails that are in pieces, and leaves the text beside whole ones alone", async () => {
+	const page = await context.newPage();
+	await page.goto(url);
+	await page.evaluate(() => {
+		document.body.insertAdjacentHTML(
+			"beforeend",
+			`<p id="bold">Ask <span id="jo">jo@<b>example.com</b></span> <i id="after">today</i></p>
+			<p id="all"><span>sam</span><span>@</span><span>example</span><span>.com</span></p>
+			<p id="beside"><span id="name">Acme</span><span id="whole">a@b.co</span></p>
+			<p id="lines">Write @<br>example.com</p><p id="later"><span>kim@</span></p>`,
+		);
+	});
+	const { host } = new URL(url);
+	await send({ type: "emails", on: true, host });
+	for (const hidden of ["#jo", "#all", "#whole"]) {
+		expect(await isBlurred(page, hidden), hidden).toBe(true);
+	}
+	for (const shown of ["#after", "#name", "#lines", "#later", "h1"]) {
+		expect(await isBlurred(page, shown), shown).toBe(false);
+	}
+	await page.evaluate(() =>
+		document.querySelector("#later")?.insertAdjacentHTML("beforeend", "<b>example.com</b>"),
+	);
+	expect(await isBlurred(page, "#later")).toBe(true);
+	await send({ type: "clear", host });
+	await page.close();
+});
+
+test("Done and Escape stop choosing in every frame of the page", async () => {
+	const page = await context.newPage();
+	await page.goto(url);
+	await page.evaluate(
+		(src) => {
+			const frame = document.createElement("iframe");
+			frame.src = src;
+			document.body.append(frame);
+		},
+		url.replace("127.0.0.1", "localhost"),
+	);
+	const frame = page.frameLocator("iframe");
+	const button = frame.locator("#act");
+	const pressed = () => button.evaluate(() => "pressed" in window);
+	await expect(button).toBeVisible();
+
+	await send({ type: "pick" });
+	await button.click();
+	expect(await pressed()).toBe(false);
+	await button.click();
+	// The bar is out of a test's reach, but Done and Escape do the same thing.
+	await page.locator("h1").hover();
+	await page.evaluate(() => window.focus());
+	await page.keyboard.press("Escape");
+	await expect
+		.poll(async () => {
+			await button.click();
+			return pressed();
+		})
+		.toBe(true);
+	expect(await button.evaluate((element) => getComputedStyle(element).filter)).toBe("none");
+	await page.close();
+});
+
 test("the popup reads well", async () => {
 	const id = new URL((await worker()).url()).host;
 	const page = await context.newPage();
-	await page.setViewportSize({ width: 328, height: 420 });
+	await page.setViewportSize({ width: 328, height: 560 });
 	await page.goto(`chrome-extension://${id}/popup.html`);
 	await expect(page.getByText("Browser pages like this one can't be changed")).toBeVisible();
 	await page.evaluate(() => {

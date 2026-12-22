@@ -146,7 +146,10 @@ test("offers to finish when ClipKeep has replaced the files", async () => {
 	setVersion(folder, "0.4.0");
 	const popup = await context.newPage();
 	await popup.goto(`chrome-extension://${ID}/popup.html`);
-	await popup.getByRole("button", { name: "Finish updating this extension" }).click();
+	// Updating closes this page, sometimes before the click has been reported as done.
+	const finish = popup.getByRole("button", { name: "Finish updating this extension" });
+	await expect(finish).toBeVisible();
+	await finish.click().catch(() => undefined);
 	// Its background part only starts when something needs it, so ask the popup.
 	const again = await context.newPage();
 	await expect

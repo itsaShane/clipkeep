@@ -37,6 +37,11 @@ chrome.commands.onCommand.addListener(async (command, tab) => {
 const NOT_FOUND =
 	"These buttons need the ClipKeep app, version 0.1.5 or newer. Install it, open it once, then click the ClipKeep icon here again.";
 chrome.runtime.onMessage.addListener((message, sender, respond) => {
+	// One frame of a page has something for all of them, such as that choosing is done.
+	if (message.type === "frames" && sender.tab) {
+		chrome.tabs.sendMessage(sender.tab.id, message.message).catch(() => undefined);
+		return;
+	}
 	// Only the popup may ask, never the part of the extension that runs inside web pages.
 	if (message.type !== "app" || sender.url !== chrome.runtime.getURL("popup.html")) return;
 	chrome.runtime

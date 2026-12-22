@@ -29,20 +29,80 @@
 	}
 
 	const SKIP = new Set(["SCRIPT", "STYLE", "NOSCRIPT", "TITLE", "BODY", "HTML"]);
-	function markText(node) {
-		const parent = node.parentElement;
-		if (parent && !SKIP.has(parent.tagName) && EMAIL.test(node.data)) {
-			parent.setAttribute(EMAIL_MARK, "");
+	const mark = (element) => {
+		if (element && !SKIP.has(element.tagName)) element.setAttribute(EMAIL_MARK, "");
+	};
+	const INLINE = new Set(
+		"A ABBR B BDI CITE CODE EM FONT I KBD LABEL MARK Q S SAMP SMALL SPAN STRONG SUB SUP U WBR".split(
+			" ",
+		),
+	);
+	const isInline = (element) => INLINE.has(element.tagName) || element.tagName.includes("-");
+	function blockOf(node) {
+		let element = node.parentElement;
+		while (element?.parentElement && isInline(element)) element = element.parentElement;
+		return element;
+	}
+
+	/** An email can be in pieces, such as one with its domain in bold: join this text's neighbours. */
+	function markSplit(node) {
+		const block = blockOf(node);
+		if (!block) return;
+		const pieces = [node];
+		const walker = document.createTreeWalker(block, NodeFilter.SHOW_TEXT | NodeFilter.SHOW_ELEMENT);
+		for (const [step, add] of [
+			["previousNode", "unshift"],
+			["nextNode", "push"],
+		]) {
+			walker.currentNode = node;
+			for (let left = 12; left > 0; left--) {
+				const next = walker[step]();
+				if (!next || next === block) break;
+				if (next.nodeType === Node.ELEMENT_NODE) {
+					if (isInline(next)) continue;
+					break;
+				}
+				if (blockOf(next) !== block) break;
+				pieces[add](next);
+			}
 		}
+		// Whole emails are hidden already, and mustn't take the text beside them along.
+		const texts = pieces.map(({ data }) => (EMAIL.test(data) ? " ".repeat(data.length) : data));
+		const found = EMAIL.exec(texts.join(""));
+		if (!found) return;
+		let start = 0;
+		const parts = pieces.filter((_piece, index) => {
+			const from = start;
+			start += texts[index].length;
+			return start > found.index && from < found.index + found[0].length;
+		});
+		const range = document.createRange();
+		range.setStart(parts[0], 0);
+		range.setEnd(parts.at(-1), parts.at(-1).length);
+		const around = range.commonAncestorContainer;
+		if (SKIP.has(around.tagName)) for (const part of parts) mark(part.parentElement);
+		else mark(around);
+	}
+
+	function markText(node, changed) {
+		if (EMAIL.test(node.data)) mark(node.parentElement);
+		// Every email has an @, so on a whole page only the text with one needs a closer look.
+		else if (changed ? node.data.trim() : node.data.includes("@")) markSplit(node);
 	}
 	function markEmails(root) {
 		if (root.nodeType === Node.TEXT_NODE) {
-			markText(root);
+			markText(root, true);
 			return;
 		}
 		if (root.nodeType !== Node.ELEMENT_NODE && root !== document) return;
 		const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
-		while (walker.nextNode()) markText(walker.currentNode);
+		let last = null;
+		while (walker.nextNode()) {
+			// The first and the last may finish an email that was already there around them.
+			markText(walker.currentNode, !last);
+			last = walker.currentNode;
+		}
+		if (last) markText(last, true);
 	}
 
 	/**
@@ -65,7 +125,7 @@
 		attachStyle();
 		if (!rules.emails) return;
 		for (const change of changes) {
-			if (change.type === "characterData") markText(change.target);
+			if (change.type === "characterData") markText(change.target, true);
 			for (const node of change.addedNodes) markEmails(node);
 		}
 	}).observe(document, { childList: true, subtree: true, characterData: true });
@@ -222,7 +282,7 @@
 		keydown(event) {
 			if (event.key === "Escape") {
 				swallow(event);
-				stopPicking();
+				stopEverywhere();
 			} else if (event.key === "ArrowUp" && hovered?.parentElement) {
 				swallow(event);
 				if (hovered.parentElement !== document.documentElement) outline(hovered.parentElement);
@@ -251,6 +311,17 @@
 		hovered = null;
 	}
 
+	/** The page's frames all started choosing together, so tell every one of them. */
+	function tellFrames(message) {
+		// A copy left over from before an update has no one to tell.
+		if (!chrome.runtime?.id) return;
+		chrome.runtime.sendMessage({ type: "frames", message }).catch(() => undefined);
+	}
+	function stopEverywhere() {
+		stopPicking();
+		tellFrames({ type: "stop" });
+	}
+
 	function showUi() {
 		const host = document.createElement("div");
 		host.style.cssText =
@@ -274,8 +345,11 @@
 		const bar = root.querySelector(".bar");
 		// Frames inside the page can be clicked too, but one bar is enough.
 		if (window !== window.top) bar.style.display = "none";
-		root.querySelector(".clear").onclick = () => save(EMPTY);
-		root.querySelector(".done").onclick = stopPicking;
+		root.querySelector(".clear").onclick = () => {
+			save(EMPTY);
+			tellFrames({ type: "clear", host: location.host });
+		};
+		root.querySelector(".done").onclick = stopEverywhere;
 		document.documentElement.append(host);
 		ui = { host, box: root.querySelector(".box"), count: root.querySelector(".count") };
 		updateBar();
@@ -304,6 +378,7 @@
 	chrome.runtime.onMessage.addListener((message, _sender, reply) => {
 		ready.then(() => {
 			if (message.type === "pick") startPicking();
+			if (message.type === "stop") stopPicking();
 			if (message.type === "state" && window === window.top) {
 				reply({ host: location.host, count: rules.selectors.length, emails: rules.emails });
 			}
