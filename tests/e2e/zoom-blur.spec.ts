@@ -17,6 +17,7 @@ import {
  */
 const ROOT = path.join(path.dirname(fileURLToPath(import.meta.url)), "../..");
 const SECONDS = 5;
+test.describe.configure({ mode: "serial" });
 let app: ElectronApplication;
 let home: string;
 
@@ -126,4 +127,61 @@ test("a zoom stays inside its piece and never uncovers a blur", async () => {
 		frames++;
 	}
 	expect(frames).toBeGreaterThan(3);
+});
+
+test("the zoom square can be dragged and resized", async () => {
+	const editor = await windowOf("editor");
+	await editor.getByText("1.80×").last().click();
+	const square = editor.getByTestId("zoom-box");
+	const bounds = async () => {
+		const box = await square.boundingBox();
+		if (!box) throw new Error("no zoom square");
+		return box;
+	};
+	const drag = async (x: number, y: number, dx: number, dy: number) => {
+		await editor.mouse.move(x, y);
+		await editor.mouse.down();
+		await editor.mouse.move(x + dx, y + dy, { steps: 6 });
+		await editor.mouse.up();
+		await editor.waitForTimeout(100);
+	};
+	const start = await bounds();
+	const right = start.x + start.width;
+	const bottom = start.y + start.height;
+
+	// Moving it from near one corner must not make it jump to the mouse.
+	await drag(start.x + 40, start.y + 40, 30, 20);
+	const moved = await bounds();
+	expect(moved.x - start.x).toBeCloseTo(30, 0);
+	expect(moved.y - start.y).toBeCloseTo(20, 0);
+	expect(moved.width).toBeCloseTo(start.width, 0);
+	await editor.keyboard.press("Control+z");
+	await expect.poll(async () => (await bounds()).x).toBeCloseTo(start.x, 0);
+
+	// A corner resizes it: the opposite corner stays, the shape stays, and the level follows.
+	const shape = start.width / start.height;
+	await drag(start.x + 12, start.y + 12, start.width / 2, start.height / 2);
+	const small = await bounds();
+	expect(small.width).toBeCloseTo(start.width / 2, -1);
+	expect(small.width / small.height).toBeCloseTo(shape, 1);
+	expect(small.x + small.width).toBeCloseTo(right, -0.5);
+	expect(small.y + small.height).toBeCloseTo(bottom, -0.5);
+	await expect(editor.getByText("3.60×").first()).toBeVisible();
+	if (process.env.SHOTS) {
+		await editor.screenshot({ path: path.join(process.env.SHOTS, "zoom-square.png") });
+	}
+	await editor.keyboard.press("Control+z");
+	await expect.poll(async () => (await bounds()).width).toBeCloseTo(start.width, 0);
+
+	// As large as the picture allows, and its handles can still be reached there.
+	await drag(start.x + 12, start.y + 12, -900, -900);
+	const large = await bounds();
+	expect(large.width).toBeGreaterThan(start.width);
+	await drag(large.x + 12, large.y + 12, large.width / 2, large.height / 2);
+	expect((await bounds()).width).toBeLessThan(large.width * 0.6);
+
+	// It is out of the way while the video plays, also when that starts over from the end.
+	expect(await editor.evaluate(() => document.querySelector("video")?.ended)).toBe(true);
+	await editor.keyboard.press("Space");
+	await expect(square).toBeHidden();
 });

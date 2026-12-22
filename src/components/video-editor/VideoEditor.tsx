@@ -1185,11 +1185,16 @@ export default function VideoEditor() {
 
 	// Focus drag: updateState for live preview, commitState on pointer-up.
 	const handleZoomFocusChange = useCallback(
-		(id: string, focus: ZoomFocus) => {
+		(id: string, focus: ZoomFocus, customScale?: number) => {
 			updateState((prev) => ({
 				zoomRegions: prev.zoomRegions.map((region) =>
 					region.id === id
-						? { ...region, focus: clampFocusToDepth(focus, region.depth), source: "manual" }
+						? {
+								...region,
+								focus: clampFocusToDepth(focus, region.depth),
+								customScale: customScale ?? region.customScale,
+								source: "manual",
+							}
 						: region,
 				),
 			}));
@@ -2645,9 +2650,10 @@ export default function VideoEditor() {
 													wallpaper={wallpaper}
 													zoomRegions={zoomRegions}
 													selectedZoomId={selectedZoomId}
-													onSelectZoom={handleSelectZoom}
-													onZoomFocusChange={handleZoomFocusChange}
-													onZoomFocusDragEnd={commitState}
+													onZoomBoxChange={(id, box) =>
+														handleZoomFocusChange(id, box.focus, box.scale)
+													}
+													onZoomBoxCommit={commitState}
 													isPlaying={isPlaying}
 													showShadow={shadowIntensity > 0}
 													shadowIntensity={shadowIntensity}

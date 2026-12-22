@@ -78,11 +78,10 @@ import {
 	PixiCursorOverlay,
 	preloadCursorAssets,
 } from "./videoPlayback/cursorRenderer";
-import { clampFocusToScale } from "./videoPlayback/focusUtils";
 import { layoutVideoContent as layoutVideoContentUtil } from "./videoPlayback/layoutUtils";
 import { clamp01 } from "./videoPlayback/mathUtils";
-import { updateOverlayIndicator } from "./videoPlayback/overlayUtils";
 import { createVideoEventHandlers } from "./videoPlayback/videoEventHandlers";
+import type { ZoomBox } from "./videoPlayback/zoomBox";
 import { findDominantRegion } from "./videoPlayback/zoomRegionUtils";
 import { createZoomSpringState, resetZoomSpring, stepZoomSpring } from "./videoPlayback/zoomSpring";
 import {
@@ -92,6 +91,7 @@ import {
 	createMotionBlurState,
 	type MotionBlurState,
 } from "./videoPlayback/zoomTransform";
+import { ZoomBoxOverlay } from "./ZoomBoxOverlay";
 
 interface VideoPlaybackProps {
 	videoPath: string;
@@ -112,9 +112,8 @@ interface VideoPlaybackProps {
 	wallpaper?: string;
 	zoomRegions: ZoomRegion[];
 	selectedZoomId: string | null;
-	onSelectZoom: (id: string | null) => void;
-	onZoomFocusChange: (id: string, focus: ZoomFocus) => void;
-	onZoomFocusDragEnd?: () => void;
+	onZoomBoxChange: (id: string, box: ZoomBox) => void;
+	onZoomBoxCommit?: () => void;
 	isPlaying: boolean;
 	showShadow?: boolean;
 	shadowIntensity?: number;
@@ -236,9 +235,8 @@ const VideoPlayback = forwardRef<VideoPlaybackRef, VideoPlaybackProps>(
 			wallpaper,
 			zoomRegions,
 			selectedZoomId,
-			onSelectZoom,
-			onZoomFocusChange,
-			onZoomFocusDragEnd,
+			onZoomBoxChange,
+			onZoomBoxCommit,
 			isPlaying,
 			showShadow,
 			shadowIntensity = 0,
@@ -293,7 +291,6 @@ const VideoPlayback = forwardRef<VideoPlaybackRef, VideoPlaybackProps>(
 		const [overlayElement, setOverlayElement] = useState<HTMLDivElement | null>(null);
 		const overlayRef = useRef<HTMLDivElement | null>(null);
 
-		const focusIndicatorRef = useRef<HTMLDivElement | null>(null);
 		const composite3DRef = useRef<HTMLDivElement | null>(null);
 		const outerWrapperRef = useRef<HTMLDivElement | null>(null);
 		const [webcamLayout, setWebcamLayout] = useState<StyledRenderRect | null>(null);
@@ -317,7 +314,6 @@ const VideoPlayback = forwardRef<VideoPlaybackRef, VideoPlaybackProps>(
 		const prevZoomTimeMsRef = useRef<number | null>(null);
 		const blurFilterRef = useRef<BlurFilter | null>(null);
 		const motionBlurFilterRef = useRef<MotionBlurFilter | null>(null);
-		const isDraggingFocusRef = useRef(false);
 		const isDraggingWebcamRef = useRef(false);
 		const webcamDragOffsetRef = useRef({ dx: 0, dy: 0 });
 		const stageSizeRef = useRef({ width: 0, height: 0 });
@@ -485,40 +481,6 @@ const VideoPlayback = forwardRef<VideoPlaybackRef, VideoPlaybackProps>(
 			[onDurationChange, syncResolvedDuration],
 		);
 
-		// Clamp against getZoomScale(region), not region.depth: depth is just the preset
-		// slot (1x/2x/4x) and ignores customScale, which gives wrong drag bounds near the edges.
-		const clampFocusForRegion = useCallback((focus: ZoomFocus, region: ZoomRegion) => {
-			return clampFocusToScale(focus, getZoomScale(region));
-		}, []);
-
-		const updateOverlayForRegion = useCallback(
-			(region: ZoomRegion | null, focusOverride?: ZoomFocus) => {
-				const overlayEl = overlayRef.current;
-				const indicatorEl = focusIndicatorRef.current;
-
-				if (!overlayEl || !indicatorEl) {
-					return;
-				}
-
-				const stageWidth = overlayEl.clientWidth;
-				const stageHeight = overlayEl.clientHeight;
-				if (stageWidth && stageHeight) {
-					stageSizeRef.current = { width: stageWidth, height: stageHeight };
-				}
-
-				updateOverlayIndicator({
-					overlayEl,
-					indicatorEl,
-					region,
-					focusOverride,
-					videoSize: videoSizeRef.current,
-					baseScale: baseScaleRef.current,
-					isPlaying: isPlayingRef.current,
-				});
-			},
-			[],
-		);
-
 		const selectedBlur = selectedBlurId
 			? blurRegions.find((region) => region.id === selectedBlurId)
 			: undefined;
@@ -597,16 +559,8 @@ const VideoPlayback = forwardRef<VideoPlaybackRef, VideoPlaybackProps>(
 				// Reset camera container to identity
 				cameraContainer.scale.set(1);
 				cameraContainer.position.set(0, 0);
-
-				const selectedId = selectedZoomIdRef.current;
-				const activeRegion = selectedId
-					? (zoomRegionsRef.current.find((region) => region.id === selectedId) ?? null)
-					: null;
-
-				updateOverlayForRegion(activeRegion);
 			}
 		}, [
-			updateOverlayForRegion,
 			cropRegion,
 			borderRadius,
 			padding,
@@ -641,6 +595,15 @@ const VideoPlayback = forwardRef<VideoPlaybackRef, VideoPlaybackProps>(
 				const vid = videoRef.current;
 				if (!vid) return;
 				try {
+					// At the end, start over. Going back has to finish first: play() on its own would do
+					// both at once, and playback is stopped while the video is still seeking.
+					if (vid.ended) {
+						const back = new Promise((resolve) =>
+							vid.addEventListener("seeked", resolve, { once: true }),
+						);
+						vid.currentTime = 0;
+						await back;
+					}
 					allowPlaybackRef.current = true;
 					enableAllPreviewAudioTracks(vid);
 					await vid.play().catch((err) => {
@@ -670,78 +633,6 @@ const VideoPlayback = forwardRef<VideoPlaybackRef, VideoPlaybackProps>(
 				supplementalAudioRef.current?.pause();
 			},
 		}));
-
-		const updateFocusFromClientPoint = (clientX: number, clientY: number) => {
-			const overlayEl = overlayRef.current;
-			if (!overlayEl) return;
-
-			const regionId = selectedZoomIdRef.current;
-			if (!regionId) return;
-
-			const region = zoomRegionsRef.current.find((r) => r.id === regionId);
-			if (!region) return;
-
-			const rect = overlayEl.getBoundingClientRect();
-			const stageWidth = rect.width;
-			const stageHeight = rect.height;
-
-			if (!stageWidth || !stageHeight) {
-				return;
-			}
-
-			stageSizeRef.current = { width: stageWidth, height: stageHeight };
-
-			const localX = clientX - rect.left;
-			const localY = clientY - rect.top;
-
-			const unclampedFocus: ZoomFocus = {
-				cx: clamp01(localX / stageWidth),
-				cy: clamp01(localY / stageHeight),
-			};
-			const clampedFocus = clampFocusForRegion(unclampedFocus, region);
-
-			onZoomFocusChange(region.id, clampedFocus);
-			updateOverlayForRegion({ ...region, focus: clampedFocus }, clampedFocus);
-		};
-
-		const handleOverlayPointerDown = (event: React.PointerEvent<HTMLDivElement>) => {
-			if (isPlayingRef.current) return;
-			const regionId = selectedZoomIdRef.current;
-			if (!regionId) return;
-			const region = zoomRegionsRef.current.find((r) => r.id === regionId);
-			if (!region) return;
-			if (region.focusMode === "auto") return;
-			onSelectZoom(region.id);
-			event.preventDefault();
-			isDraggingFocusRef.current = true;
-			event.currentTarget.setPointerCapture(event.pointerId);
-			updateFocusFromClientPoint(event.clientX, event.clientY);
-		};
-
-		const handleOverlayPointerMove = (event: React.PointerEvent<HTMLDivElement>) => {
-			if (!isDraggingFocusRef.current) return;
-			event.preventDefault();
-			updateFocusFromClientPoint(event.clientX, event.clientY);
-		};
-
-		const endFocusDrag = (event: React.PointerEvent<HTMLDivElement>) => {
-			if (!isDraggingFocusRef.current) return;
-			isDraggingFocusRef.current = false;
-			try {
-				event.currentTarget.releasePointerCapture(event.pointerId);
-			} catch {
-				// Pointer may already be released.
-			}
-			onZoomFocusDragEnd?.();
-		};
-
-		const handleOverlayPointerUp = (event: React.PointerEvent<HTMLDivElement>) => {
-			endFocusDrag(event);
-		};
-
-		const handleOverlayPointerLeave = (event: React.PointerEvent<HTMLDivElement>) => {
-			endFocusDrag(event);
-		};
 
 		// ── Webcam PiP drag handlers ──
 
@@ -960,24 +851,6 @@ const VideoPlayback = forwardRef<VideoPlaybackRef, VideoPlaybackProps>(
 			app.renderer.resize(container.clientWidth, container.clientHeight);
 			layoutVideoContentRef.current?.();
 		}, [isScrubbing, pixiReady]);
-
-		useEffect(() => {
-			if (!pixiReady || !videoReady) return;
-			updateOverlayForRegion(selectedZoom);
-		}, [selectedZoom, pixiReady, videoReady, updateOverlayForRegion]);
-
-		useEffect(() => {
-			if (!pixiReady || !videoReady) return;
-			const overlayEl = overlayElement;
-			if (!overlayEl) return;
-			if (!selectedZoom) {
-				overlayEl.style.cursor = "default";
-				overlayEl.style.pointerEvents = "none";
-				return;
-			}
-			overlayEl.style.cursor = isPlaying ? "not-allowed" : "grab";
-			overlayEl.style.pointerEvents = isPlaying ? "none" : "auto";
-		}, [selectedZoom, isPlaying, pixiReady, videoReady, overlayElement]);
 
 		useEffect(() => {
 			const overlayEl = overlayElement;
@@ -2027,17 +1900,18 @@ const VideoPlayback = forwardRef<VideoPlaybackRef, VideoPlaybackProps>(
 						<div
 							ref={setOverlayRefs}
 							className="absolute inset-0 select-none"
-							style={{ pointerEvents: "auto", zIndex: 30 }}
-							onPointerDown={handleOverlayPointerDown}
-							onPointerMove={handleOverlayPointerMove}
-							onPointerUp={handleOverlayPointerUp}
-							onPointerLeave={handleOverlayPointerLeave}
+							style={{ pointerEvents: "none", zIndex: 30 }}
 						>
-							<div
-								ref={focusIndicatorRef}
-								className="absolute rounded-md border border-[#34B27B]/80 bg-[#34B27B]/20 shadow-[0_0_0_1px_rgba(52,178,123,0.35)]"
-								style={{ display: "none", pointerEvents: "none" }}
-							/>
+							{selectedZoom &&
+								selectedZoom.focusMode !== "auto" &&
+								!isPlaying &&
+								!isPreviewingZoom && (
+									<ZoomBoxOverlay
+										box={{ focus: selectedZoom.focus, scale: getZoomScale(selectedZoom) }}
+										onChange={(box) => onZoomBoxChange(selectedZoom.id, box)}
+										onCommit={() => onZoomBoxCommit?.()}
+									/>
+								)}
 							{(() => {
 								const filteredAnnotations = (annotationRegions || []).filter((annotation) => {
 									if (
