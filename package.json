@@ -1,7 +1,7 @@
 {
 	"name": "clipkeep",
 	"private": true,
-	"version": "0.1.1",
+	"version": "0.1.2",
 	"type": "module",
 	"packageManager": "npm@10.9.4",
 	"engines": {
@@ -118,7 +118,7 @@
 		"@vitest/browser-playwright": "^4.1.4",
 		"autoprefixer": "^10.5.0",
 		"electron": "^41.2.1",
-		"electron-builder": "^26.8.1",
+		"electron-builder": "^26.18.0",
 		"esbuild": "^0.27.0",
 		"fast-check": "^4.7.0",
 		"husky": "^9.1.7",
