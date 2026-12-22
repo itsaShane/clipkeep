@@ -50,7 +50,10 @@ const drag = async (page: Page, from: [number, number], to: [number, number]) =>
 	await page.mouse.down();
 	await page.mouse.move((from[0] + to[0]) / 2, (from[1] + to[1]) / 2);
 	await page.mouse.move(...to);
-	await page.mouse.up();
+	// Letting go closes the selection window, sometimes before Playwright hears back from it.
+	await page.mouse.up().catch((error: Error) => {
+		if (!error.message.includes("has been closed")) throw error;
+	});
 };
 
 /** Colour of one pixel of a picture, or of a video frame at a given time. */
