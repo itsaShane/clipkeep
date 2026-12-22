@@ -1,0 +1,34 @@
+// Sites you allow keep their blurs through reloads and new pages. Everywhere else the
+// extension can only touch a tab after you click its button there.
+async function syncAllowedSites() {
+	const { origins = [] } = await chrome.permissions.getAll();
+	const existing = await chrome.scripting.getRegisteredContentScripts({ ids: ["blur"] });
+	if (existing.length > 0) await chrome.scripting.unregisterContentScripts({ ids: ["blur"] });
+	if (origins.length === 0) return;
+	await chrome.scripting.registerContentScripts([
+		{ id: "blur", matches: origins, js: ["content.js"], runAt: "document_start", allFrames: true },
+	]);
+}
+
+// One at a time: two quick permission changes must not register the script twice.
+let queue = Promise.resolve();
+const sync = () => {
+	queue = queue.then(syncAllowedSites).catch(console.error);
+};
+chrome.runtime.onInstalled.addListener(sync);
+chrome.runtime.onStartup.addListener(sync);
+chrome.permissions.onAdded.addListener(sync);
+chrome.permissions.onRemoved.addListener(sync);
+
+chrome.commands.onCommand.addListener(async (command, tab) => {
+	if (command !== "pick" || !tab?.id) return;
+	try {
+		await chrome.scripting.executeScript({
+			target: { tabId: tab.id, allFrames: true },
+			files: ["content.js"],
+		});
+		await chrome.tabs.sendMessage(tab.id, { type: "pick" });
+	} catch {
+		// Browser pages such as the settings and the web store can't be changed by extensions.
+	}
+});

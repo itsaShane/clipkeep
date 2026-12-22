@@ -1,0 +1,38 @@
+<!doctype html>
+<html lang="en">
+	<head>
+		<meta charset="utf-8" />
+		<title>ClipKeep Blur</title>
+		<style>
+			body { width: 288px; margin: 0; padding: 16px; box-sizing: border-box; background: #111318; color: #fff; font: 14px/1.45 system-ui, sans-serif; }
+			h1 { margin: 0 0 12px; font-size: 15px; font-weight: 600; }
+			button { width: 100%; padding: 10px; border: 0; border-radius: 9px; font: inherit; font-weight: 600; cursor: pointer; background: rgb(255 255 255 / 0.1); color: #fff; }
+			button:hover { background: rgb(255 255 255 / 0.18); }
+			button.primary { background: #34b27b; color: #06150e; }
+			button.primary:hover { background: #45c98e; }
+			:focus-visible { outline: 2px solid #34b27b; outline-offset: 2px; }
+			label { display: flex; align-items: flex-start; gap: 10px; margin-top: 14px; cursor: pointer; }
+			input { margin: 3px 0 0; width: 15px; height: 15px; accent-color: #34b27b; flex-shrink: 0; }
+			small { display: block; color: rgb(255 255 255 / 0.65); font-size: 12px; }
+			#clear { margin-top: 16px; }
+			[hidden] { display: none !important; }
+		</style>
+	</head>
+	<body>
+		<h1 id="title">Blur before you record</h1>
+		<p id="blocked" hidden>Browser pages like this one can't be changed. Try it on a website.</p>
+		<div id="controls">
+			<button id="pick" class="primary">Choose what to blur</button>
+			<label>
+				<input id="emails" type="checkbox" />
+				<span>Blur email addresses<small>Includes ones that appear later</small></span>
+			</label>
+			<label>
+				<input id="keep" type="checkbox" />
+				<span>Keep blurs on this site<small>They come back after a reload or on a new page</small></span>
+			</label>
+			<button id="clear" hidden>Clear all blurs</button>
+		</div>
+		<script src="popup.js"></script>
+	</body>
+</html>

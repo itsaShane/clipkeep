@@ -94,7 +94,7 @@
 		},
 		"includes": ["**", "**/dist", "**/.eslintrc.cjs", "!**/*.css"]
 	},
-	"javascript": { "formatter": { "quoteStyle": "double" } },
+	"javascript": { "formatter": { "quoteStyle": "double" }, "globals": ["chrome"] },
 	"overrides": [
 		{
 			"includes": ["*.ts", "*.tsx", "*.mts", "*.cts"],

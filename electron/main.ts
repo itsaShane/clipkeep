@@ -37,6 +37,17 @@ import {
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 
+// Nothing leaves this computer. Chromium itself, not only our pages, can go online: it asks Google
+// for a spelling dictionary while the first session is being created, before any code below runs.
+// Refusing every address here, and ignoring proxies, stops that too.
+app.commandLine.appendSwitch(
+	"host-resolver-rules",
+	process.env.VITE_DEV_SERVER_URL
+		? "MAP * ~NOTFOUND, EXCLUDE localhost, EXCLUDE 127.0.0.1"
+		: "MAP * ~NOTFOUND",
+);
+app.commandLine.appendSwitch("no-proxy-server");
+
 // Use Screen & System Audio Recording permissions instead of the CoreAudio Tap API on macOS.
 // Tap needs NSAudioCaptureUsageDescription in the parent app's Info.plist, which breaks when
 // running from a terminal/IDE during dev.
@@ -545,8 +556,7 @@ app.whenReady().then(async () => {
 		app.dock?.show();
 	}
 
-	// Nothing leaves this computer: refuse every web request the app could make. The spell
-	// checker is off because Chromium downloads its dictionaries outside of these requests.
+	// A second guard for our own pages: refuse every web request they could make.
 	session.defaultSession.setSpellCheckerEnabled(false);
 	session.defaultSession.webRequest.onBeforeRequest(
 		{ urls: ["http://*/*", "https://*/*", "ws://*/*", "wss://*/*"] },

@@ -1,0 +1,303 @@
+(() => {
+	if (window.__clipkeepBlur) return;
+	window.__clipkeepBlur = true;
+
+	const KEY = `site:${location.host}`;
+	const EMAIL = /[\w.+-]+@[\w-]+(\.[\w-]+)+/;
+	const EMAIL_MARK = "data-clipkeep-email";
+	const HIDE = "filter: blur(12px) !important; user-select: none !important;";
+	const EMPTY = { selectors: [], emails: false };
+
+	let rules = EMPTY;
+	let picking = false;
+	let hovered = null;
+	let ui = null;
+
+	// ---------------------------------------------------------------- hiding things
+
+	const style = document.createElement("style");
+	const attachStyle = () => {
+		const parent = document.head ?? document.documentElement;
+		if (parent && !style.isConnected) parent.append(style);
+	};
+
+	/** A rule per selector, so that one the page can't parse doesn't switch off the others. */
+	function applyRules() {
+		attachStyle();
+		style.textContent = rules.selectors.map((selector) => `${selector} { ${HIDE} }`).join("\n");
+		if (rules.emails) style.textContent += `\n[${EMAIL_MARK}] { ${HIDE} }`;
+	}
+
+	const SKIP = new Set(["SCRIPT", "STYLE", "NOSCRIPT", "TITLE", "BODY", "HTML"]);
+	function markText(node) {
+		const parent = node.parentElement;
+		if (parent && !SKIP.has(parent.tagName) && EMAIL.test(node.data)) {
+			parent.setAttribute(EMAIL_MARK, "");
+		}
+	}
+	function markEmails(root) {
+		if (root.nodeType === Node.TEXT_NODE) {
+			markText(root);
+			return;
+		}
+		if (root.nodeType !== Node.ELEMENT_NODE && root !== document) return;
+		const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
+		while (walker.nextNode()) markText(walker.currentNode);
+		const fields = root.querySelectorAll?.("input, textarea") ?? [];
+		for (const field of fields) {
+			field.toggleAttribute(EMAIL_MARK, field.type === "email" || EMAIL.test(field.value));
+		}
+	}
+
+	// This runs before the browser paints, so new content is never on screen unblurred.
+	new MutationObserver((changes) => {
+		attachStyle();
+		if (!rules.emails) return;
+		for (const change of changes) {
+			if (change.type === "characterData") markText(change.target);
+			for (const node of change.addedNodes) markEmails(node);
+		}
+	}).observe(document, { childList: true, subtree: true, characterData: true });
+
+	document.addEventListener(
+		"input",
+		(event) => {
+			const field = event.composedPath()[0];
+			if (rules.emails && "value" in field) {
+				field.toggleAttribute(EMAIL_MARK, field.type === "email" || EMAIL.test(field.value));
+			}
+		},
+		true,
+	);
+
+	function setRules(next) {
+		rules = { ...EMPTY, ...next };
+		applyRules();
+		if (rules.emails) markEmails(document);
+		updateBar();
+	}
+
+	async function save(next) {
+		setRules(next);
+		await chrome.storage.local.set({ [KEY]: rules });
+	}
+
+	// ---------------------------------------------------------------- naming an element
+
+	const matches = (selector) => {
+		try {
+			return document.querySelectorAll(selector);
+		} catch {
+			return [];
+		}
+	};
+	/** Names a build tool made up, such as "css-1x2y3z" or "r7", change with every release. */
+	const isStable = (name) => /^[a-z][a-z_-]*$/i.test(name) && name.length > 2;
+
+	function selectorFor(element) {
+		const parts = [];
+		for (let node = element; node && node !== document.documentElement; node = node.parentElement) {
+			const testId = node.getAttribute("data-testid");
+			const own =
+				node.id && isStable(node.id)
+					? `#${CSS.escape(node.id)}`
+					: testId
+						? `[data-testid="${CSS.escape(testId)}"]`
+						: null;
+			if (own && matches(own).length === 1) {
+				parts.unshift(own);
+				break;
+			}
+			const tag = CSS.escape(node.localName);
+			if (node === document.body) {
+				parts.unshift(tag);
+				break;
+			}
+			const siblings = [...(node.parentElement?.children ?? [])].filter(
+				(other) => other.localName === node.localName,
+			);
+			parts.unshift(
+				siblings.length > 1 ? `${tag}:nth-of-type(${siblings.indexOf(node) + 1})` : tag,
+			);
+		}
+		return parts.join(" > ");
+	}
+
+	/** Everything like this one: the whole column of a table, or every card in a list. */
+	function similarSelector(element) {
+		const cell = element.closest("td, th, [role=cell], [role=gridcell]");
+		if (cell?.parentElement) {
+			const column = [...cell.parentElement.children].indexOf(cell) + 1;
+			const table = cell.closest("table, [role=table], [role=grid]");
+			if (table) {
+				const row = cell.matches("td, th") ? "tr > td" : "[role=row] > *";
+				return `${selectorFor(table)} ${row}:nth-child(${column})`;
+			}
+		}
+		const classes = [...element.classList].map((name) => `.${CSS.escape(name)}`).join("");
+		const byClass = `${CSS.escape(element.localName)}${classes}`;
+		if (classes && matches(byClass).length > 1) return byClass;
+		// No useful classes: the same spot inside each of the repeated parents.
+		for (
+			let node = element.parentElement, tail = CSS.escape(element.localName);
+			node && node !== document.body;
+			node = node.parentElement
+		) {
+			const parent = node.parentElement;
+			const twins = [...(parent?.children ?? [])].filter(
+				(other) => other.localName === node.localName,
+			);
+			if (parent && twins.length > 1) {
+				return `${selectorFor(parent)} > ${CSS.escape(node.localName)} > ${tail}`;
+			}
+			tail = `${CSS.escape(node.localName)} > ${tail}`;
+		}
+		return selectorFor(element);
+	}
+
+	// ---------------------------------------------------------------- choosing with the mouse
+
+	const isOurs = (event) => ui && event.composedPath().includes(ui.host);
+
+	function choose(element, everythingLikeIt) {
+		const covering = rules.selectors.filter((selector) => {
+			try {
+				return element.closest(selector);
+			} catch {
+				return false;
+			}
+		});
+		if (covering.length > 0) {
+			save({ ...rules, selectors: rules.selectors.filter((one) => !covering.includes(one)) });
+			return;
+		}
+		const selector = everythingLikeIt ? similarSelector(element) : selectorFor(element);
+		save({ ...rules, selectors: [...rules.selectors, selector] });
+	}
+
+	function outline(element) {
+		hovered = element;
+		if (!ui) return;
+		const box = element?.getBoundingClientRect();
+		Object.assign(ui.box.style, {
+			display: box ? "block" : "none",
+			left: `${box?.left ?? 0}px`,
+			top: `${box?.top ?? 0}px`,
+			width: `${box?.width ?? 0}px`,
+			height: `${box?.height ?? 0}px`,
+		});
+	}
+
+	function swallow(event) {
+		if (isOurs(event)) return;
+		event.preventDefault();
+		event.stopImmediatePropagation();
+	}
+	const handlers = {
+		pointermove(event) {
+			if (isOurs(event)) outline(null);
+			else if (event.target instanceof Element) outline(event.target);
+		},
+		click(event) {
+			if (isOurs(event)) return;
+			swallow(event);
+			if (hovered) choose(hovered, event.shiftKey);
+		},
+		pointerdown: swallow,
+		pointerup: swallow,
+		mousedown: swallow,
+		mouseup: swallow,
+		keydown(event) {
+			if (event.key === "Escape") {
+				swallow(event);
+				stopPicking();
+			} else if (event.key === "ArrowUp" && hovered?.parentElement) {
+				swallow(event);
+				if (hovered.parentElement !== document.documentElement) outline(hovered.parentElement);
+			}
+		},
+		scroll() {
+			outline(null);
+		},
+	};
+
+	function startPicking() {
+		if (picking) return;
+		picking = true;
+		showUi();
+		for (const [type, handler] of Object.entries(handlers)) {
+			window.addEventListener(type, handler, true);
+		}
+	}
+	function stopPicking() {
+		picking = false;
+		for (const [type, handler] of Object.entries(handlers)) {
+			window.removeEventListener(type, handler, true);
+		}
+		ui?.host.remove();
+		ui = null;
+		hovered = null;
+	}
+
+	function showUi() {
+		const host = document.createElement("div");
+		host.style.cssText =
+			"all: initial; position: fixed; inset: 0; z-index: 2147483647; pointer-events: none;";
+		const root = host.attachShadow({ mode: "closed" });
+		root.innerHTML = `
+			<style>
+				.box { position: fixed; display: none; box-sizing: border-box; border: 2px solid #34b27b; background: rgb(52 178 123 / 0.15); border-radius: 3px; }
+				.bar { position: fixed; left: 50%; bottom: 24px; transform: translateX(-50%); pointer-events: auto; display: flex; align-items: center; gap: 12px; padding: 10px 12px 10px 16px; border-radius: 12px; background: #111318; color: #fff; font: 500 14px system-ui, sans-serif; box-shadow: 0 8px 30px rgb(0 0 0 / 0.35); max-width: calc(100vw - 32px); box-sizing: border-box; }
+				.hint { color: rgb(255 255 255 / 0.7); font-weight: 400; }
+				button { font: inherit; color: #fff; background: rgb(255 255 255 / 0.12); border: 0; border-radius: 8px; padding: 7px 12px; cursor: pointer; white-space: nowrap; }
+				button:hover { background: rgb(255 255 255 / 0.22); }
+				button.done { background: #34b27b; color: #06150e; }
+			</style>
+			<div class="box"></div>
+			<div class="bar">
+				<span><span class="count"></span> <span class="hint">Click to blur or unblur. Shift-click blurs everything like it.</span></span>
+				<button class="clear">Clear all</button>
+				<button class="done">Done</button>
+			</div>`;
+		const bar = root.querySelector(".bar");
+		// Frames inside the page can be clicked too, but one bar is enough.
+		if (window !== window.top) bar.style.display = "none";
+		root.querySelector(".clear").onclick = () => save(EMPTY);
+		root.querySelector(".done").onclick = stopPicking;
+		document.documentElement.append(host);
+		ui = { host, box: root.querySelector(".box"), count: root.querySelector(".count") };
+		updateBar();
+	}
+	function updateBar() {
+		if (!ui) return;
+		const count = rules.selectors.length;
+		ui.count.textContent = count === 0 ? "Nothing blurred yet." : `${count} blurred.`;
+	}
+
+	// ---------------------------------------------------------------- starting up
+
+	chrome.runtime.onMessage.addListener((message, _sender, reply) => {
+		if (message.type === "pick") startPicking();
+		if (message.type === "state" && window === window.top) {
+			reply({ host: location.host, count: rules.selectors.length, emails: rules.emails });
+		}
+		if (message.type === "emails") save({ ...rules, emails: message.on });
+		if (message.type === "clear") save(EMPTY);
+	});
+	// Another tab or frame of the same site changed something.
+	chrome.storage.onChanged.addListener((changes) => {
+		const next = changes[KEY]?.newValue;
+		if (next && JSON.stringify(next) !== JSON.stringify(rules)) setRules(next);
+	});
+
+	// While the page is still loading, show nothing until the rules are here.
+	const early = document.readyState === "loading";
+	if (early) {
+		style.textContent = "html { visibility: hidden !important; }";
+		attachStyle();
+	}
+	chrome.storage.local.get(KEY).then(
+		(stored) => setRules(stored[KEY]),
+		() => applyRules(),
+	);
+})();
