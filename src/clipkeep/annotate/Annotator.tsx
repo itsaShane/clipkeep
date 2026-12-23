@@ -30,6 +30,7 @@ import {
 	useState,
 } from "react";
 import { toast } from "sonner";
+import { sayOpen } from "../sayOpen";
 import type { ActionResult, Rect } from "../types";
 import {
 	type AnnotationDoc,
@@ -144,7 +145,9 @@ export default function Annotator() {
 			try {
 				const init = await window.clipkeep.annotateInit();
 				if (!init) throw new Error("No image");
-				setImage(await createImageBitmap(new Blob([init.data])));
+				const picture = await createImageBitmap(new Blob([init.data]));
+				setImage(picture);
+				sayOpen(`a picture of ${picture.width}x${picture.height}`);
 			} catch (error) {
 				console.error("Opening the screenshot failed:", error);
 				setFailed(true);

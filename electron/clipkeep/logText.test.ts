@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { cleanLogText, failureReason, formatLogEntry } from "./logText";
+import { cleanLogText, failureReason, formatLogEntry, memoryLine } from "./logText";
 
 describe("cleanLogText", () => {
 	const windows = "C:\\Users\\Mary Byrne";
@@ -38,6 +38,16 @@ it("keeps a stack trace together as one entry", () => {
 	const entry = formatLogEntry(new Date(2026, 0, 2, 3, 4, 5, 6), "WARN", "app", "Oops\n  at x\n");
 	expect(entry).toMatch(
 		/^2026-01-02 03:04:05\.006 [+-]\d\d:\d\d WARN {2}\[app\] Oops\n {6}at x\n$/,
+	);
+});
+
+it("puts the biggest users of memory first", () => {
+	const parts = [
+		{ name: "main", mb: 100.4, cpu: 1 },
+		{ name: "editor", mb: 300, cpu: 11.6 },
+	];
+	expect(memoryLine("now", parts, -20.2, 7.96, 16)).toBe(
+		"Memory now: 400 MB in 2 processes (editor 300, main 100), -20 MB since the start, processor 13%, computer has 8.0 of 16 GB free",
 	);
 });
 

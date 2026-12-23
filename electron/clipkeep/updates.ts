@@ -67,6 +67,7 @@ async function check() {
 async function download() {
 	if (!release || file || state.status === "downloading") return;
 	const { version } = release;
+	const startedAt = Date.now();
 	setState({ status: "downloading", version, percent: 0 });
 	try {
 		await clearing;
@@ -86,7 +87,11 @@ async function download() {
 			await fs.rm(zip, { force: true });
 			file = setup;
 		}
-		log("INFO", "update", `Version ${version} is downloaded`);
+		log(
+			"INFO",
+			"update",
+			`Version ${version} is downloaded, in ${((Date.now() - startedAt) / 1000).toFixed(1)} s`,
+		);
 		setState({ status: "ready", version });
 	} catch (error) {
 		failed("Downloading the update failed", error);

@@ -25,6 +25,7 @@ import {
 import type {
 	ActionResult,
 	CaptureMode,
+	ExportStep,
 	ExtensionSetupStep,
 	OverlayInit,
 	PopupData,
@@ -55,6 +56,7 @@ import {
 	writeWhole,
 } from "./library";
 import { log, openLog, saveLogCopy } from "./log";
+import { inSize, noteExport, noteFreeSpace, noteMemory, startMeasuring } from "./measure";
 import { getLibraryDir, getSettings, isSyncedFolder, updateSettings } from "./settings";
 import {
 	forgetInstall,
@@ -316,6 +318,12 @@ async function pickArea(mode: CaptureMode, askedAt: number): Promise<PickedArea 
 			);
 			finishPicking = (senderId, rect) => {
 				const chosen = overlays.find((overlay) => overlay.id === senderId);
+				const size = rect ? `${Math.round(rect.width)}x${Math.round(rect.height)}` : "whole screen";
+				log(
+					"INFO",
+					"capture",
+					`${chosen ? `Area chosen (${size})` : "Choosing an area was called off"} after ${Date.now() - grabbedAt} ms`,
+				);
 				resolve(chosen ? { grab: chosen.grab, rect } : null);
 			};
 			overlays = grabs.map((grab) => {
@@ -373,14 +381,22 @@ function cropToArea(grab: DisplayGrab, rect: Rect | null): NativeImage {
 }
 
 async function saveScreenshot(image: NativeImage): Promise<void> {
+	const startedAt = Date.now();
+	const png = image.toPNG();
+	const encodedAt = Date.now();
 	const filePath = await saveNew(
 		getLibraryDir(),
 		captureBaseName("Screenshot", new Date()),
 		".png",
-		image.toPNG(),
+		png,
 	);
 	const { width, height } = image.getSize();
-	log("INFO", "capture", `Screenshot saved, ${width}x${height}`);
+	const savedAt = Date.now();
+	log(
+		"INFO",
+		"capture",
+		`Screenshot saved in ${savedAt - startedAt} ms: ${encodedAt - startedAt} making the file, ${savedAt - encodedAt} writing it, ${width}x${height}, ${inSize(png.length)}`,
+	);
 
 	const settings = getSettings();
 	if (settings.copyToClipboard) clipboard.writeImage(image);
@@ -402,13 +418,20 @@ async function saveScreenshot(image: NativeImage): Promise<void> {
 async function takeScreenshot(kind: "area" | "screen"): Promise<ActionResult> {
 	if (finishPicking) return { success: false, error: "Already choosing an area" };
 	const askedAt = Date.now();
+	log(
+		"DEBUG",
+		"capture",
+		`Asked for a screenshot of ${kind === "area" ? "an area" : "the screen"}`,
+	);
 	if (!(await ensureScreenPermission())) {
 		return { success: false, error: "Screen recording permission is needed" };
 	}
 	const image = await withoutOwnWindows(async () => {
 		if (kind === "screen") {
 			const display = screen.getDisplayNearestPoint(screen.getCursorScreenPoint());
-			return (await grabDisplays([display]))[0].image;
+			const { image } = (await grabDisplays([display]))[0];
+			log("INFO", "capture", `Picture of the screen taken after ${Date.now() - askedAt} ms`);
+			return image;
 		}
 		const picked = await pickArea("screenshot", askedAt);
 		return picked ? cropToArea(picked.grab, picked.rect) : null;
@@ -436,6 +459,7 @@ async function beginRecording(grab: DisplayGrab, region: Rect | null): Promise<b
 		`Asking to record ${region ? "an area" : "the screen"}, ${Math.round(width)}x${Math.round(height)} at ${grab.display.scaleFactor}x`,
 	);
 	recordingArea = region ? { display: grab.display, region } : null;
+	startingAt = Date.now();
 	recorder.webContents.send("clipkeep:start-recording", command);
 	return true;
 }
@@ -460,6 +484,7 @@ async function startRecording(kind: "area" | "screen"): Promise<ActionResult> {
 	starting = true;
 	calledOff = false;
 	const askedAt = Date.now();
+	log("DEBUG", "capture", `Asked to record ${kind === "area" ? "an area" : "the screen"}`);
 	let asked = false;
 	try {
 		if (!(await ensureScreenPermission())) {
@@ -498,9 +523,28 @@ export function stopRecording() {
 	host.peekRecorder()?.webContents.send("stop-recording-from-tray");
 }
 
+/** When the recorder began to start, when it was running, and when it had stopped. */
+let startingAt = 0;
+let startedAt = 0;
+let stoppedAt = 0;
+
 export function onRecordingStateChanged(isRecording: boolean) {
 	if (recording !== isRecording) {
-		log("INFO", "capture", isRecording ? "Recording started" : "Recording stopped");
+		const now = Date.now();
+		if (isRecording) {
+			startedAt = now;
+			const { countdownSeconds } = getSettings();
+			log(
+				"INFO",
+				"capture",
+				`Recording started after ${now - startingAt} ms, with a countdown of ${countdownSeconds} s`,
+			);
+			void noteFreeSpace("The drive it is recorded to", app.getPath("userData"));
+		} else {
+			stoppedAt = now;
+			log("INFO", "capture", `Recording stopped after ${((now - startedAt) / 1000).toFixed(1)} s`);
+		}
+		noteMemory(isRecording ? "at the start of a recording" : "at the end of a recording");
 	}
 	recording = isRecording;
 	if (!isRecording) prepareSelectors();
@@ -542,6 +586,7 @@ export async function recorderLost(finishFiles: (wasRecording: boolean) => Promi
 async function finishRecording(): Promise<ActionResult> {
 	const stored = host.getStoredRecording();
 	if (!stored) return { success: false, error: "There is no recording to save" };
+	const askedAt = Date.now();
 	let finalPath: string;
 	publishing++;
 	try {
@@ -551,10 +596,11 @@ async function finishRecording(): Promise<ActionResult> {
 		publishing--;
 	}
 	const { size } = await fs.stat(finalPath);
+	const now = Date.now();
 	log(
 		"INFO",
 		"capture",
-		`Recording saved as ${path.extname(finalPath)}, ${(size / 1024 ** 2).toFixed(1)} MB`,
+		`Recording saved ${now - stoppedAt} ms after it stopped, ${now - askedAt} of them to put it in the library, as ${path.extname(finalPath)}, ${inSize(size)}`,
 	);
 	const settings = getSettings();
 	const copied = settings.copyToClipboard && (await copyFileToClipboard(finalPath));
@@ -649,7 +695,8 @@ const HOTKEY_HANDLERS: Record<HotkeyAction, () => Promise<ActionResult>> = {
 };
 
 /** Run a capture started from a hotkey or menu, where there is no window to show an error in. */
-export function runCapture(action: HotkeyAction) {
+export function runCapture(action: HotkeyAction, by = "the tray menu") {
+	log("DEBUG", "capture", `${action} from ${by}`);
 	HOTKEY_HANDLERS[action]()
 		.then(({ error }) => {
 			if (error) log("WARN", "capture", `${action} did not run: ${error}`);
@@ -686,7 +733,7 @@ function handleBrowserAction(action: BrowserAction): BrowserReply {
 	browserCapture = setTimeout(() => {
 		browserCapture = null;
 		// A hotkey pressed in the meantime was quicker. Running this too would stop that one.
-		if (captureState() === "idle") runCapture(action);
+		if (captureState() === "idle") runCapture(action, "the extension");
 	}, BROWSER_WINDOW_CLOSES_MS);
 	return { success: true, state: "starting" };
 }
@@ -741,11 +788,11 @@ function registerHotkeys() {
 		}
 	};
 	for (const action of HOTKEY_ACTIONS) {
-		if (hotkeys[action]) register(action, hotkeys[action], () => runCapture(action));
+		if (hotkeys[action]) register(action, hotkeys[action], () => runCapture(action, "its hotkey"));
 	}
 	if (printScreen !== "windows" && process.platform !== "darwin") {
 		register("printScreen", "PrintScreen", () =>
-			printScreen === "recorder" ? host.showRecorder() : runCapture(printScreen),
+			printScreen === "recorder" ? host.showRecorder() : runCapture(printScreen, "Print Screen"),
 		);
 	}
 }
@@ -771,8 +818,15 @@ function settingsPayload(): SettingsPayload {
 	};
 }
 
+/** The folder can say something about the person, so only whether there is a new one is noted. */
+function noteSettings(what: string, { libraryDir, ...others }: Partial<ClipKeepSettings>) {
+	const folder = what === "Changed" && libraryDir ? ", and the folder" : "";
+	log("INFO", "settings", `${what}: ${JSON.stringify(others)}${folder}`);
+}
+
 async function applySettings(patch: Partial<ClipKeepSettings>): Promise<SettingsPayload> {
 	await updateSettings(patch);
+	noteSettings("Changed", patch);
 	if (patch.hotkeys || patch.printScreen) {
 		hotkeysPaused = false;
 		registerHotkeys();
@@ -946,6 +1000,7 @@ export function registerClipKeep(clipKeepHost: ClipKeepHost) {
 	});
 	ipcMain.on("clipkeep:recorder-state", (event, state: RecorderState) => {
 		if (event.sender !== host.peekRecorder()?.webContents) return;
+		if (state.starting === true && !starting) startingAt = Date.now();
 		starting = state.starting === true;
 		saving = state.saving === true;
 	});
@@ -1102,6 +1157,9 @@ export function registerClipKeep(clipKeepHost: ClipKeepHost) {
 		}
 	});
 	ipcMain.handle("clipkeep:update-step", (_event, step: UpdateStep) => updateStep(step));
+	ipcMain.on("clipkeep:note-export", (event, step: ExportStep, detail: string) =>
+		noteExport(event.sender, String(step), String(detail)),
+	);
 	ipcMain.handle("clipkeep:open-log", async (): Promise<ActionResult> => {
 		const error = await openLog();
 		return error ? { success: false, error } : { success: true };
@@ -1123,6 +1181,11 @@ export function registerClipKeep(clipKeepHost: ClipKeepHost) {
 		(error) => log("WARN", "browser", "The browser extension couldn't be put in place:", error),
 	);
 	registerHotkeys();
+	startMeasuring(() => recording);
+	noteSettings("In use", getSettings());
+	void fs
+		.mkdir(getLibraryDir(), { recursive: true })
+		.then(() => noteFreeSpace("The library's drive", getLibraryDir()));
 	screen.on("display-added", screensChanged);
 	screen.on("display-removed", screensChanged);
 	screen.on("display-metrics-changed", screensChanged);

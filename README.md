@@ -40,9 +40,9 @@ Each capture is saved straight away and copied, ready to paste. A small popup of
 
 ## If something goes wrong
 
-Library, Settings, "If something goes wrong" opens the problem log or saves a copy to send. The tray menu opens it too. It records errors, crashes, failed requests and the main steps of a capture, with times. It is never sent anywhere. The home folder is shortened to `~` and pictures are left out, but file names can appear.
+Library, Settings, "If something goes wrong" opens the problem log or saves a copy to send. The tray menu opens it too. It records errors, crashes, failed requests, every step of a capture, how long windows, saves and exports take, and how much memory each part of the app uses. It is never sent anywhere. The home folder is shortened to `~` and pictures are left out, but file names can appear.
 
-On Windows it is `%APPDATA%\ClipKeep\logs\clipkeep.log`. Two files of 2 MB at most are kept. A serious crash also leaves a crash file (`.dmp`) in the `Crashpad` folder next to it; the newest five are kept. Those hold a piece of the app's memory, so the saved copy doesn't include them.
+On Windows it is `%APPDATA%\ClipKeep\logs\clipkeep.log`. Two files of 5 MB at most are kept. A serious crash also leaves a crash file (`.dmp`) in the `Crashpad` folder next to it; the newest five are kept. Those hold a piece of the app's memory, so the saved copy doesn't include them.
 
 Positions in a logged error can be looked up with the source map files that `npx vite build` puts in `dist/assets` and `dist-electron`. They are not shipped with the app.
 

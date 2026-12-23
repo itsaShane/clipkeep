@@ -28,6 +28,9 @@ export function followCaptureHelper(proc: ChildProcess, onClosed: () => void): v
 	proc.stdin?.on("error", () => undefined);
 	proc.once("close", () => {
 		closed.add(proc);
+		console.info(
+			`[native-capture] the helper closed, exit code ${proc.exitCode ?? proc.signalCode}`,
+		);
 		onClosed();
 	});
 }

@@ -325,6 +325,7 @@ const clipkeep: ClipKeepApi = {
 	openKeyboardSettings: () => ipcRenderer.invoke("clipkeep:open-keyboard-settings"),
 	extensionSetup: (step) => ipcRenderer.invoke("clipkeep:extension-setup", step),
 	updateStep: (step) => ipcRenderer.invoke("clipkeep:update-step", step),
+	noteExport: (step, detail) => ipcRenderer.send("clipkeep:note-export", step, detail),
 	openLog: () => ipcRenderer.invoke("clipkeep:open-log"),
 	saveLogCopy: () => ipcRenderer.invoke("clipkeep:save-log"),
 };

@@ -43,6 +43,8 @@ export interface RecorderState {
 
 export type RecordingTrouble = "endedEarly" | "notSaved" | "noWebcam" | "recorderGone";
 
+export type ExportStep = "started" | "finished" | "canceled" | "failed";
+
 export interface StartRecordingCommand {
 	/** Area in display-independent pixels, relative to the display being recorded. */
 	region: Rect | null;
@@ -125,6 +127,8 @@ export interface ClipKeepApi {
 	updateStep: (step: UpdateStep) => Promise<void>;
 	/** The page of the Windows settings that can give the Print Screen key to Snipping Tool. */
 	openKeyboardSettings: () => Promise<void>;
+	/** For the problem log: how an export goes, with its size and length but not its name. */
+	noteExport: (step: ExportStep, detail: string) => void;
 	openLog: () => Promise<ActionResult>;
 	saveLogCopy: () => Promise<ActionResult>;
 }

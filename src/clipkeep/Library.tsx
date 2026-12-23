@@ -3,6 +3,7 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import { toast } from "sonner";
 import { toFileUrl } from "./fileUrl";
 import { SettingsView } from "./SettingsView";
+import { sayOpen } from "./sayOpen";
 import { formatAccelerator } from "./settings";
 import type { ActionResult, LibraryItem, SettingsPayload } from "./types";
 
@@ -146,7 +147,10 @@ export default function Library() {
 	const [payload, setPayload] = useState<SettingsPayload | null>(null);
 
 	const refresh = useCallback(() => {
-		void window.clipkeep.listLibrary().then(setItems);
+		void window.clipkeep.listLibrary().then((found) => {
+			setItems(found);
+			sayOpen(`a list of ${found.length} captures`);
+		});
 	}, []);
 
 	useEffect(() => {

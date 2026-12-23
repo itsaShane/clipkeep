@@ -1,6 +1,7 @@
 /** Turning events into lines for the problem log. Kept apart from Electron so it can be tested. */
 
-export type LogLevel = "INFO" | "WARN" | "ERROR";
+/** DEBUG is for the steps in between, which only matter when something needs explaining. */
+export type LogLevel = "DEBUG" | "INFO" | "WARN" | "ERROR";
 
 const MAX_ENTRY = 6000;
 
@@ -44,6 +45,28 @@ export function logTime(date: Date): string {
 export function formatLogEntry(date: Date, level: LogLevel, source: string, text: string): string {
 	// Indent what follows the first line, so a stack trace reads as one entry.
 	return `${logTime(date)} ${level.padEnd(5)} [${source}] ${text.trimEnd().replace(/\r?\n/g, "\n    ")}\n`;
+}
+
+/** One line about the app's memory, with its biggest parts first. */
+export function memoryLine(
+	when: string,
+	parts: Array<{ name: string; mb: number; cpu: number }>,
+	growth: number | null,
+	freeGb: number,
+	totalGb: number,
+): string {
+	const sum = (values: number[]) => Math.round(values.reduce((total, value) => total + value, 0));
+	const each = [...parts]
+		.sort((a, b) => b.mb - a.mb)
+		.map(({ name, mb }) => `${name} ${Math.round(mb)}`)
+		.join(", ");
+	const change = Math.round(growth ?? 0);
+	const since = growth === null ? "" : `${change < 0 ? "" : "+"}${change} MB since the start, `;
+	return (
+		`Memory ${when}: ${sum(parts.map(({ mb }) => mb))} MB in ${parts.length} processes (${each}), ` +
+		`${since}processor ${sum(parts.map(({ cpu }) => cpu))}%, ` +
+		`computer has ${freeGb.toFixed(1)} of ${totalGb.toFixed(0)} GB free`
+	);
 }
 
 /** The reason an internal request failed, or null when it worked or the person cancelled it. */

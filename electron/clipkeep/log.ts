@@ -2,12 +2,12 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { inspect } from "node:util";
-import { app, crashReporter, dialog, ipcMain, screen, shell, type WebContents } from "electron";
+import { app, crashReporter, dialog, ipcMain, shell, type WebContents } from "electron";
 import { cleanLogText, failureReason, formatLogEntry, type LogLevel } from "./logText";
 
 /**
- * The problem log: a text file on this computer with errors, crashes and the main steps the app
- * took. Importing this module starts it, so main.ts imports it before anything else.
+ * The problem log: a text file on this computer with errors, crashes, the steps the app took and how
+ * long they took. Importing this module starts it, so main.ts imports it before anything else.
  *
  * Every line is written straight away rather than queued, because the lines that matter most are
  * the ones just before a crash.
@@ -18,7 +18,7 @@ const LOG_FILE = path.join(LOG_DIR, "clipkeep.log");
 const OLDER_LOG_FILE = path.join(LOG_DIR, "clipkeep-older.log");
 /** Exists only while the app is running. Finding it at start means the last run ended badly. */
 const RUNNING_FILE = path.join(LOG_DIR, "running");
-const MAX_LOG_BYTES = 2 * 1024 * 1024;
+const MAX_LOG_BYTES = 5 * 1024 * 1024;
 const MAX_CRASH_FILES = 5;
 
 let size = -1;
@@ -82,13 +82,29 @@ function captureConsole() {
 	}
 }
 
-/** Requests from a window that throw or report failure, whether or not the window shows it. */
+/** Requests that come all the time, or that wait for the person and so take no time of ours. */
+const NOT_TIMED = new Set([
+	"append-recording-chunk",
+	"countdown-overlay-set-value",
+	"get-selected-source",
+	"clipkeep:overlay-init",
+]);
+
+/**
+ * How long every request from a window takes, and those that throw or report failure, whether or
+ * not the window shows it. What is asked and answered stays out: that can be a picture.
+ */
 function captureFailedRequests() {
 	const register = ipcMain.handle.bind(ipcMain);
 	ipcMain.handle = (channel, listener) =>
 		register(channel, async (event, ...args) => {
+			const startedAt = performance.now();
 			try {
 				const result = await listener(event, ...args);
+				if (!NOT_TIMED.has(channel)) {
+					const took = Math.round(performance.now() - startedAt);
+					log("DEBUG", "request", `${channel} took ${took} ms`);
+				}
 				const reason = failureReason(result);
 				if (reason) log("WARN", "request", `${channel} failed: ${reason}`);
 				return result;
@@ -99,12 +115,47 @@ function captureFailedRequests() {
 		});
 }
 
-function windowName(contents: WebContents): string {
+/** Since the person started the app, which is a moment before any of its code runs. */
+export const sinceLaunch = () =>
+	Math.round(Date.now() - (process.getCreationTime() ?? performance.timeOrigin));
+
+export function windowName(contents: WebContents): string {
 	try {
+		if (contents.getURL().startsWith("data:")) return "recording-outline";
 		return new URL(contents.getURL()).searchParams.get("windowType") ?? "window";
 	} catch {
 		return "window";
 	}
+}
+
+/** When a window opens, how long until there is something to see, and when it goes. */
+function timeWindows() {
+	let isFirstWindow = true;
+	app.on("browser-window-created", (_event, win) => {
+		const createdAt = Date.now();
+		const contents = win.webContents;
+		let name = "window";
+		const note = (text: string) => log("DEBUG", name, text);
+		contents.on("did-start-navigation", ({ url, isMainFrame }) => {
+			if (!isMainFrame || !url) return;
+			setImmediate(() => {
+				if (!contents.isDestroyed()) name = windowName(contents);
+			});
+		});
+		contents.on("did-finish-load", () => {
+			name = windowName(contents);
+			note(`Loaded ${Date.now() - createdAt} ms after opening`);
+		});
+		win.once("ready-to-show", () => {
+			name = windowName(contents);
+			const afterLaunch = isFirstWindow ? `, ${sinceLaunch()} ms after launch` : "";
+			log("INFO", name, `First picture ${Date.now() - createdAt} ms after opening${afterLaunch}`);
+			isFirstWindow = false;
+		});
+		win.on("show", () => note("Shown"));
+		win.on("hide", () => note("Hidden"));
+		win.on("closed", () => note(`Closed after ${Math.round((Date.now() - createdAt) / 1000)} s`));
+	});
 }
 
 /** Uncaught errors in a window reach its console too, so this covers those as well. */
@@ -199,12 +250,8 @@ export function startLogSession() {
 		`Started ClipKeep ${app.getVersion()} on ${os.version()} ${os.release()} ${process.arch}, ` +
 			`Electron ${process.versions.electron}, ${Math.round(os.totalmem() / 1024 ** 3)} GB memory`,
 	);
-	void app.whenReady().then(() => {
-		const displays = screen
-			.getAllDisplays()
-			.map(({ size: { width, height }, scaleFactor }) => `${width}x${height} at ${scaleFactor}x`);
-		log("INFO", "app", `Displays: ${displays.join(", ")}`);
-	});
+	log("INFO", "app", `The app's own code began ${sinceLaunch()} ms after launch`);
+	void app.whenReady().then(() => log("INFO", "app", `Ready ${sinceLaunch()} ms after launch`));
 	app.on("quit", () => {
 		flushRepeats();
 		log("INFO", "app", "Closed normally");
@@ -244,4 +291,5 @@ captureConsole();
 captureOwnErrors();
 captureFailedRequests();
 captureWindows();
+timeWindows();
 crashReporter.start({ uploadToServer: false });

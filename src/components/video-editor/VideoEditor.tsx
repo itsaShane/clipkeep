@@ -3,6 +3,8 @@ import { FolderOpen, Languages, Save, Video } from "lucide-react";
 import { type CSSProperties, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Panel, PanelGroup, PanelResizeHandle } from "react-resizable-panels";
 import { toast } from "sonner";
+import { sayOpen } from "@/clipkeep/sayOpen";
+import type { ExportStep } from "@/clipkeep/types";
 import { Button } from "@/components/ui/button";
 import {
 	Dialog,
@@ -49,6 +51,7 @@ import {
 	type ExportFormat,
 	type ExportProgress,
 	type ExportQuality,
+	type ExportResult,
 	type ExportSettings,
 	GIF_SIZE_PRESETS,
 	GifExporter,
@@ -1882,7 +1885,24 @@ export default function VideoEditor() {
 			}
 			const targetPath = pickResult.path;
 
-			console.info(`[export] Starting a ${settings.format} export`);
+			// For the problem log. Every way out of here that isn't a success says why.
+			let outcome: ExportStep = "failed";
+			let outcomeDetail = "";
+			const noteStart = (width: number, height: number, frameRate: number) =>
+				window.clipkeep.noteExport(
+					"started",
+					`${settings.format} of ${width}x${height} at ${frameRate} pictures a second, from ${video.duration.toFixed(1)} s of ${video.videoWidth}x${video.videoHeight} video, with ${zoomRegions.length} zooms, ${trimRegions.length} cuts, ${speedRegions.length} speed changes, ${annotationRegions.length} annotations and blurs`,
+				);
+			const noteResult = (result: ExportResult) => {
+				if (result.success && result.blob) {
+					outcome = "finished";
+					outcomeDetail = `${(result.blob.size / 1024 ** 2).toFixed(2)} MB`;
+				} else {
+					outcome = /cancel/i.test(result.error ?? "") ? "canceled" : "failed";
+					outcomeDetail = result.error ?? "no reason given";
+				}
+				for (const warning of result.warnings ?? []) console.warn("[export]", warning);
+			};
 			setIsExporting(true);
 			setExportProgress(null);
 			setExportError(null);
@@ -1957,7 +1977,10 @@ export default function VideoEditor() {
 					});
 
 					exporterRef.current = gifExporter as unknown as VideoExporter;
+					const { width, height, frameRate } = settings.gifConfig;
+					noteStart(width, height, frameRate);
 					const result = await gifExporter.export();
+					noteResult(result);
 
 					if (result.success && result.blob) {
 						const arrayBuffer = await result.blob.arrayBuffer();
@@ -2050,7 +2073,9 @@ export default function VideoEditor() {
 					});
 
 					exporterRef.current = exporter;
+					noteStart(exportWidth, exportHeight, 60);
 					const result = await exporter.export();
+					noteResult(result);
 
 					if (result.success && result.blob) {
 						const arrayBuffer = await result.blob.arrayBuffer();
@@ -2111,6 +2136,7 @@ export default function VideoEditor() {
 					toast.error(t("errors.exportFailedWithError", { error: message }));
 				}
 			} finally {
+				window.clipkeep.noteExport(outcome, outcomeDetail);
 				setIsExporting(false);
 				exporterRef.current = null;
 				// Reset so the next export can reopen the dialog (second export
@@ -2603,7 +2629,10 @@ export default function VideoEditor() {
 													webcamPosition={webcamPosition}
 													onWebcamPositionChange={(pos) => updateState({ webcamPosition: pos })}
 													onWebcamPositionDragEnd={commitState}
-													onDurationChange={setDuration}
+													onDurationChange={(seconds) => {
+														setDuration(seconds);
+														sayOpen(`a video of ${seconds.toFixed(1)} s`);
+													}}
 													onTimeUpdate={setCurrentTime}
 													currentTime={currentTime}
 													onPlayStateChange={setIsPlaying}

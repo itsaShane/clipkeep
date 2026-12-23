@@ -1160,6 +1160,10 @@ export function useScreenRecorder(): UseScreenRecorderReturn {
 			return;
 		}
 
+		const onOff = (isOn: boolean) => (isOn ? "on" : "off");
+		console.info(
+			`Going to record ${captureRegion.current?.region ? "an area" : selectedSource.id.split(":")[0]}: computer sound ${onOff(systemAudioEnabled)}, microphone ${onOff(microphoneEnabled)}, webcam ${onOff(webcamEnabled)}, pointer ${cursorCaptureMode}`,
+		);
 		setCountdownActive(true);
 
 		let overlayHiddenBeforeStart = false;
@@ -1775,6 +1779,12 @@ export function useScreenRecorder(): UseScreenRecorderReturn {
 
 		return () => window.clearInterval(interval);
 	}, [getRecordingDurationMs, paused, recording]);
+
+	useEffect(() => {
+		if (!recording || !paused) return;
+		console.info("Recording paused");
+		return () => console.info("Recording no longer paused");
+	}, [recording, paused]);
 
 	const cancelRecording = () => {
 		if (nativeWindowsRecording.current) {

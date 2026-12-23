@@ -10,6 +10,8 @@ import { discardRecordingFile } from "../clipkeep/discard";
  */
 export class RecordingStreamRegistry {
 	private readonly streams = new Map<string, WriteStream>();
+	/** For the problem log: a disk that can't keep up shows in the slowest write. */
+	private readonly written = new Map<string, { parts: number; bytes: number; slowest: number }>();
 
 	/**
 	 * Open a write stream, resolving only on the `open` event so a bad path or
@@ -35,6 +37,7 @@ export class RecordingStreamRegistry {
 		});
 
 		this.streams.set(fileName, ws);
+		this.written.set(fileName, { parts: 0, bytes: 0, slowest: 0 });
 	}
 
 	has(fileName: string): boolean {
@@ -47,9 +50,15 @@ export class RecordingStreamRegistry {
 		if (!ws) {
 			throw new Error(`No active recording stream for ${fileName}`);
 		}
+		const startedAt = performance.now();
 		await new Promise<void>((resolve, reject) => {
 			ws.write(chunk, (error) => (error ? reject(error) : resolve()));
 		});
+		const written = this.written.get(fileName);
+		if (!written) return;
+		written.parts += 1;
+		written.bytes += chunk.length;
+		written.slowest = Math.max(written.slowest, performance.now() - startedAt);
 	}
 
 	/**
@@ -64,6 +73,13 @@ export class RecordingStreamRegistry {
 		this.streams.delete(fileName);
 		// Closing fails when the disk filled up. What was written before that is still a recording.
 		await closeStream(ws);
+		const { parts, bytes, slowest } = this.written.get(fileName) ?? {};
+		this.written.delete(fileName);
+		if (parts && bytes) {
+			console.info(
+				`[recording-stream] wrote ${(bytes / 1024 ** 2).toFixed(1)} MB in ${parts} parts, the slowest in ${Math.round(slowest ?? 0)} ms`,
+			);
+		}
 		return true;
 	}
 

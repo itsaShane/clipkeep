@@ -414,7 +414,7 @@ export function SettingsView({
 					label="Problem log"
 					hint={
 						logStatus ??
-						"Errors, crashes and the main steps the app took. It stays on this computer and can include file names, but never your captures."
+						"Errors, crashes, the steps the app took, how long they took and how much memory they used. It stays on this computer and can include file names, but never your captures."
 					}
 				>
 					<button
