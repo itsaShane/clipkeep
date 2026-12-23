@@ -120,6 +120,8 @@ export interface ClipKeepApi {
 	extensionSetup: (step: ExtensionSetupStep) => Promise<ActionResult>;
 	/** Everything about updates that goes online, one click at a time. */
 	updateStep: (step: UpdateStep) => Promise<void>;
+	/** The page of the Windows settings that can give the Print Screen key to Snipping Tool. */
+	openKeyboardSettings: () => Promise<void>;
 	openLog: () => Promise<ActionResult>;
 	saveLogCopy: () => Promise<ActionResult>;
 }

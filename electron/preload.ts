@@ -321,6 +321,7 @@ const clipkeep: ClipKeepApi = {
 	chooseLibraryDir: () => ipcRenderer.invoke("clipkeep:choose-library-dir"),
 	openLibraryDir: () => ipcRenderer.invoke("clipkeep:open-library-dir"),
 	onSettingsChanged: (callback) => subscribe<void>("clipkeep:settings-changed", callback),
+	openKeyboardSettings: () => ipcRenderer.invoke("clipkeep:open-keyboard-settings"),
 	extensionSetup: (step) => ipcRenderer.invoke("clipkeep:extension-setup", step),
 	updateStep: (step) => ipcRenderer.invoke("clipkeep:update-step", step),
 	openLog: () => ipcRenderer.invoke("clipkeep:open-log"),

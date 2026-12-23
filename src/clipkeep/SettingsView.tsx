@@ -6,6 +6,9 @@ import {
 	HOTKEY_ACTIONS,
 	HOTKEY_LABELS,
 	type HotkeyAction,
+	PRINT_SCREEN_CHOICES,
+	PRINT_SCREEN_ORDER,
+	type PrintScreenChoice,
 } from "./settings";
 import type { ExtensionSetupStep, SettingsPayload, UpdateStep } from "./types";
 
@@ -210,6 +213,8 @@ export function SettingsView({
 		window.clipkeep.pauseHotkeys(true);
 		const stopListening = () => setListeningFor(null);
 		const onKey = async (event: KeyboardEvent) => {
+			// Windows and Linux report Print Screen only when it is let go.
+			if ((event.key === "PrintScreen") !== (event.type === "keyup")) return;
 			event.preventDefault();
 			event.stopPropagation();
 			if (event.key === "Escape") {
@@ -219,6 +224,10 @@ export function SettingsView({
 			const isClear = event.key === "Backspace" || event.key === "Delete";
 			const accelerator = isClear ? "" : acceleratorFromKeyEvent(event, isMac);
 			if (accelerator === null) return;
+			if (accelerator === "PrintScreen") {
+				setHotkeyError("Choose what Print Screen does in the list below.");
+				return;
+			}
 			const clash = HOTKEY_ACTIONS.find(
 				(action) => action !== listeningFor && settings.hotkeys[action] === accelerator,
 			);
@@ -235,9 +244,11 @@ export function SettingsView({
 			);
 		};
 		window.addEventListener("keydown", onKey, true);
+		window.addEventListener("keyup", onKey, true);
 		window.addEventListener("blur", stopListening);
 		return () => {
 			window.removeEventListener("keydown", onKey, true);
+			window.removeEventListener("keyup", onKey, true);
 			window.removeEventListener("blur", stopListening);
 			window.clipkeep.pauseHotkeys(false);
 		};
@@ -290,6 +301,42 @@ export function SettingsView({
 						</button>
 					</Row>
 				))}
+				{!isMac && (
+					<Row
+						label="Print Screen key"
+						hint={
+							failedHotkeys.includes("printScreen")
+								? "Another app has this key, so it doesn't reach ClipKeep yet. In the Windows keyboard settings, turn off using Print Screen for screen capture. If that doesn't help, look in OneDrive, Dropbox or another screenshot app."
+								: settings.printScreen === "windows"
+									? "Can take a ClipKeep screenshot instead of opening Snipping Tool."
+									: "The hotkeys above keep working too. If Snipping Tool still opens, turn off Print Screen for screen capture in the Windows keyboard settings."
+						}
+					>
+						{settings.printScreen !== "windows" && platform === "win32" && (
+							<button
+								type="button"
+								className={buttonClass}
+								onClick={() => void window.clipkeep.openKeyboardSettings()}
+							>
+								Windows settings
+							</button>
+						)}
+						<select
+							aria-label="Print Screen key"
+							className={selectClass}
+							value={settings.printScreen}
+							onChange={(event) =>
+								void update({ printScreen: event.target.value as PrintScreenChoice })
+							}
+						>
+							{PRINT_SCREEN_ORDER.map((choice) => (
+								<option key={choice} value={choice}>
+									{PRINT_SCREEN_CHOICES[choice]}
+								</option>
+							))}
+						</select>
+					</Row>
+				)}
 				<p className="px-4 py-3 text-xs text-white/60">
 					{hotkeyError ?? "Click a hotkey and press the new keys. Backspace turns it off."}
 				</p>

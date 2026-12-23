@@ -69,6 +69,8 @@ export interface ClipKeepHost {
 	/** The floating recorder bar, created if needed and finished loading. */
 	getRecorder: () => Promise<BrowserWindow>;
 	peekRecorder: () => BrowserWindow | null;
+	/** Bring the recorder bar to the front. */
+	showRecorder: () => void;
 	selectSource: (source: Electron.DesktopCapturerSource, region: Rect | null) => void;
 	/** The recording that was just stored, and whether it is already a normal MP4. */
 	getStoredRecording: () => {
@@ -457,6 +459,7 @@ export function openLibrary() {
 		registerHotkeys();
 	};
 	library.webContents.on("render-process-gone", resumeHotkeys);
+	library.on("focus", retryHotkeys);
 	library.on("closed", () => {
 		library = null;
 		resumeHotkeys();
@@ -571,25 +574,37 @@ function registerHotkeys() {
 	registered.clear();
 	if (hotkeysPaused) return;
 	failedHotkeys = [];
-	const { hotkeys } = getSettings();
-	for (const action of HOTKEY_ACTIONS) {
-		const accelerator = hotkeys[action];
-		if (!accelerator) continue;
+	const { hotkeys, printScreen } = getSettings();
+	const register = (name: string, accelerator: string, run: () => void) => {
 		let ok = false;
 		try {
-			ok =
-				!registered.has(accelerator) &&
-				globalShortcut.register(accelerator, () => runCapture(action));
+			ok = !registered.has(accelerator) && globalShortcut.register(accelerator, run);
 		} catch {
 			// Electron throws on an accelerator it can't parse.
 		}
 		if (ok) {
 			registered.add(accelerator);
 		} else {
-			failedHotkeys.push(action);
-			log("WARN", "capture", `The hotkey ${accelerator} for ${action} is taken or not valid`);
+			failedHotkeys.push(name);
+			log("WARN", "capture", `The hotkey ${accelerator} for ${name} is taken or not valid`);
 		}
+	};
+	for (const action of HOTKEY_ACTIONS) {
+		if (hotkeys[action]) register(action, hotkeys[action], () => runCapture(action));
 	}
+	if (printScreen !== "windows" && process.platform !== "darwin") {
+		register("printScreen", "PrintScreen", () =>
+			printScreen === "recorder" ? host.showRecorder() : runCapture(printScreen),
+		);
+	}
+}
+
+/** Another app may have let go of a key since, such as after a change in the Windows settings. */
+function retryHotkeys() {
+	if (hotkeysPaused || failedHotkeys.length === 0) return;
+	const before = failedHotkeys.join();
+	registerHotkeys();
+	if (failedHotkeys.join() !== before) settingsChanged();
 }
 
 function settingsPayload(): SettingsPayload {
@@ -607,7 +622,7 @@ function settingsPayload(): SettingsPayload {
 
 async function applySettings(patch: Partial<ClipKeepSettings>): Promise<SettingsPayload> {
 	await updateSettings(patch);
-	if (patch.hotkeys) {
+	if (patch.hotkeys || patch.printScreen) {
 		hotkeysPaused = false;
 		registerHotkeys();
 	}
@@ -921,6 +936,11 @@ export function registerClipKeep(clipKeepHost: ClipKeepHost) {
 		return { success: true };
 	});
 
+	ipcMain.handle("clipkeep:open-keyboard-settings", async () => {
+		if (process.platform === "win32") {
+			await shell.openExternal("ms-settings:easeofaccess-keyboard");
+		}
+	});
 	ipcMain.handle("clipkeep:update-step", (_event, step: UpdateStep) => updateStep(step));
 	ipcMain.handle("clipkeep:open-log", async (): Promise<ActionResult> => {
 		const error = await openLog();

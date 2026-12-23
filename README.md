@@ -30,7 +30,7 @@ A release needs the tag `v<version>` and files named `ClipKeep-Windows-Setup-<ve
 | Record an area, press again to stop | Ctrl + Alt + 7 | Cmd + Option + 7 |
 | Record the whole screen, press again to stop | Ctrl + Alt + 8 | Cmd + Option + 8 |
 
-Each capture is saved straight away and copied, ready to paste. A small popup offers the editor. Hotkeys, the save folder and what happens after a capture are in Library, Settings.
+Each capture is saved straight away and copied, ready to paste. A small popup offers the editor. Hotkeys, the save folder and what happens after a capture are in Library, Settings. On Windows, the Print Screen key can take a ClipKeep screenshot too: choose it there under Hotkeys.
 
 **Screenshots** open in an annotator: arrows, lines, boxes, circles, pen, highlighter, text, numbered steps, spotlight, crop, blur and solid cover. Save replaces the original, and the copy on your clipboard, so nothing you hid is left behind.
 

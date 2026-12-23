@@ -13,10 +13,21 @@ export const HOTKEY_LABELS: Record<HotkeyAction, string> = {
 	recordScreen: "Record the whole screen (press again to stop)",
 };
 
+/** What the Print Screen key does. "windows" leaves it alone. Macs don't have the key. */
+export const PRINT_SCREEN_CHOICES = {
+	windows: "Leave it to Windows",
+	screenshotArea: "Screenshot an area",
+	screenshotScreen: "Screenshot the whole screen",
+	recorder: "Open the recorder bar",
+} as const;
+export type PrintScreenChoice = keyof typeof PRINT_SCREEN_CHOICES;
+export const PRINT_SCREEN_ORDER = Object.keys(PRINT_SCREEN_CHOICES) as PrintScreenChoice[];
+
 export interface ClipKeepSettings {
 	libraryDir: string;
 	/** Electron accelerators; an empty string turns that hotkey off. */
 	hotkeys: Record<HotkeyAction, string>;
+	printScreen: PrintScreenChoice;
 	countdownSeconds: 0 | 3;
 	afterRecording: "popup" | "editor";
 	afterScreenshot: "popup" | "editor";
@@ -52,6 +63,7 @@ export function normalizeSettings(raw: unknown, defaultLibraryDir: string): Clip
 				? value.libraryDir
 				: defaultLibraryDir,
 		hotkeys,
+		printScreen: PRINT_SCREEN_ORDER.find((choice) => choice === value.printScreen) ?? "windows",
 		countdownSeconds: value.countdownSeconds === 3 ? 3 : 0,
 		afterRecording: value.afterRecording === "editor" ? "editor" : "popup",
 		afterScreenshot: value.afterScreenshot === "editor" ? "editor" : "popup",

@@ -757,6 +757,7 @@ app.whenReady().then(async () => {
 	registerClipKeep({
 		getRecorder,
 		peekRecorder: () => hudWindow,
+		showRecorder: showMainWindow,
 		selectSource: selectCaptureSource,
 		getStoredRecording,
 		adoptRecording: adoptFinishedRecording,

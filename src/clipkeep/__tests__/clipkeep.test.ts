@@ -158,6 +158,12 @@ describe("settings", () => {
 		expect([0, 3]).toContain(settings.countdownSeconds);
 	});
 
+	it("leaves the Print Screen key alone unless a known choice was made", () => {
+		const choice = (printScreen: unknown) => normalizeSettings({ printScreen }, "/v").printScreen;
+		expect(choice("screenshotArea")).toBe("screenshotArea");
+		for (const wrong of [undefined, "toString", "", 1, null]) expect(choice(wrong)).toBe("windows");
+	});
+
 	it("remembers only a real extension version", () => {
 		const seen = (extensionSeen: unknown) =>
 			normalizeSettings({ extensionSeen }, "/v").extensionSeen;
