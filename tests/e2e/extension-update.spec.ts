@@ -12,7 +12,7 @@ import {
 	type Page,
 	test,
 } from "@playwright/test";
-import { launchApp, makeHome, windowOf } from "./launch";
+import { endApp, launchApp, makeHome, windowOf } from "./launch";
 
 /** The extension comes with the app. An update must replace it and keep what a person saved. */
 const ROOT = path.join(path.dirname(fileURLToPath(import.meta.url)), "../..");
@@ -91,8 +91,7 @@ test.beforeAll(async () => {
 test.afterAll(async () => {
 	await context?.close();
 	server?.close();
-	await app?.evaluate(({ app: electronApp }) => electronApp.exit(0)).catch(() => undefined);
-	fs.rmSync(home, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
+	await endApp(app, home);
 });
 
 test("Settings walks through the setup, with the extension already in its folder", async () => {
