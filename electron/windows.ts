@@ -1,6 +1,7 @@
 import path from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { BrowserWindow, ipcMain, type Point, type Rectangle, type Size, screen } from "electron";
+import { stayOnTop } from "./clipkeep/windowsApi";
 import { type Insets, placeHud, wholePixels } from "./hudPosition";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
@@ -131,6 +132,7 @@ export function createHudOverlayWindow(): BrowserWindow {
 			backgroundThrottling: false,
 		},
 	});
+	stayOnTop(win, "hud-overlay");
 	win.setIgnoreMouseEvents(true, { forward: true });
 	// Leave the recorder bar out of recordings and screenshots.
 	win.setContentProtection(true);
@@ -267,6 +269,8 @@ export function createSourceSelectorWindow(): BrowserWindow {
 		},
 	});
 
+	stayOnTop(win, "source-selector");
+
 	// Follow the user across macOS Spaces so the selector appears on the active
 	// desktop regardless of where the HUD was opened.
 	if (process.platform === "darwin") {
@@ -321,6 +325,7 @@ export function createCountdownOverlayWindow(): BrowserWindow {
 		},
 	});
 
+	stayOnTop(win, "countdown-overlay");
 	win.setIgnoreMouseEvents(true);
 
 	if (process.platform === "darwin") {

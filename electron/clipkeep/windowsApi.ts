@@ -1,23 +1,33 @@
 import fs from "node:fs";
 import path from "node:path";
-import { app, type Display, type NativeImage, nativeImage, type Rectangle, screen } from "electron";
+import {
+	app,
+	type BrowserWindow,
+	type Display,
+	type NativeImage,
+	nativeImage,
+	type Rectangle,
+	screen,
+} from "electron";
 import { log } from "./log";
 
 /**
- * Two things Electron can't do well on Windows, asked of Windows itself through Koffi:
+ * Three things Electron can't do well on Windows, asked of Windows itself through Koffi:
  *
  * - Take a picture of a screen. `desktopCapturer` starts the graphics card's screen duplication
  *   anew for each picture, which can take more than a second.
+ * - Tell whether a window really is on top. `isAlwaysOnTop` only says what was asked for.
  * - Tell whether ClipKeep still has the Print Screen key. Windows can take it away without a word,
  *   and `globalShortcut.isRegistered` only looks at Electron's own list.
  *
- * Without it, or after it went wrong, ClipKeep does both in Electron's own way.
+ * Without it, or after it went wrong, ClipKeep does what it can in Electron's own way.
  */
 interface WindowsApi {
 	/** The exact place of the screen that shows this area, in real pixels. */
 	monitorAt: (area: Rectangle) => Rectangle;
 	picture: (area: Rectangle) => Buffer;
 	keyIsFree: (key: number) => boolean;
+	isTopmost: (window: bigint) => boolean;
 }
 
 type NativeFunction = (...args: unknown[]) => number | bigint;
@@ -31,6 +41,8 @@ const MODULE = "koffi-3.5.1.node";
 const VK_SNAPSHOT = 0x2c;
 const SRCCOPY = 0x00cc0020;
 const MONITOR_DEFAULTTONEAREST = 2;
+const GWL_EXSTYLE = -20;
+const WS_EX_TOPMOST = 0x8;
 /** Any number an app may use for its own hotkeys, up to 0xBFFF, that Chromium won't get to. */
 const HOTKEY_ID = 0xb0c1;
 
@@ -72,6 +84,7 @@ function load(): WindowsApi {
 	const releaseDC = user32.func("ReleaseDC", "int", [handle, handle]);
 	const registerHotKey = user32.func("RegisterHotKey", "int", [handle, "int", "uint", "uint"]);
 	const unregisterHotKey = user32.func("UnregisterHotKey", "int", [handle, "int"]);
+	const getWindowLong = user32.func("GetWindowLongPtrW", handle, [handle, "int"]);
 	const monitorFromRect = user32.func("MonitorFromRect", handle, ["void *", "uint"]);
 	const getMonitorInfo = user32.func("GetMonitorInfoW", "int", [handle, "void *"]);
 	const createDC = gdi32.func("CreateCompatibleDC", handle, [handle]);
@@ -138,6 +151,7 @@ function load(): WindowsApi {
 			unregisterHotKey(0, HOTKEY_ID);
 			return true;
 		},
+		isTopmost: (window) => (Number(getWindowLong(window, GWL_EXSTYLE)) & WS_EX_TOPMOST) !== 0,
 	};
 }
 
@@ -164,6 +178,7 @@ export function startWindowsApi() {
 			height: 8,
 		});
 		loaded.keyIsFree(VK_SNAPSHOT);
+		loaded.isTopmost(0n);
 		api = loaded;
 		fs.rmSync(note);
 		log("INFO", "windows", `Ready to call Windows directly after ${Date.now() - startedAt} ms`);
@@ -196,4 +211,25 @@ export function printScreenIsFree(): boolean | null {
 	} catch {
 		return null;
 	}
+}
+
+/**
+ * Keeps a small window above the others. Electron puts a window that is only `alwaysOnTop` right
+ * behind the Windows taskbar. When a full-screen window has pushed the taskbar down, that takes
+ * the window down with it, out of sight. This level doesn't look at the taskbar.
+ */
+export function stayOnTop(win: BrowserWindow, name: string) {
+	if (process.platform !== "win32") return;
+	const raise = () => win.setAlwaysOnTop(true, "pop-up-menu");
+	raise();
+	win.on("show", () => {
+		raise();
+		if (!api) return;
+		try {
+			const onTop = api.isTopmost(win.getNativeWindowHandle().readBigInt64LE());
+			if (!onTop) log("WARN", name, "Shown, but not above the other windows");
+		} catch (error) {
+			log("WARN", "windows", "Can't tell whether a window is on top:", error);
+		}
+	});
 }

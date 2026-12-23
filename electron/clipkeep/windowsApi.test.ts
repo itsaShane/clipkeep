@@ -1,9 +1,10 @@
-import { describe, expect, it, vi } from "vitest";
+import { EventEmitter } from "node:events";
+import { afterEach, describe, expect, it, vi } from "vitest";
 
 vi.mock("electron", () => ({ app: {}, nativeImage: {}, screen: {} }));
 vi.mock("./log", () => ({ log: () => undefined }));
 
-import { bitmapInfo, makeOpaque } from "./windowsApi";
+import { bitmapInfo, makeOpaque, stayOnTop } from "./windowsApi";
 
 describe("a picture from Windows", () => {
 	it("is asked for with 32 bits a pixel and the top row first", () => {
@@ -23,5 +24,25 @@ describe("a picture from Windows", () => {
 
 	it("doesn't count when it is all black", () => {
 		expect(makeOpaque(Buffer.alloc(16))).toBe(false);
+	});
+});
+
+describe("a small window", () => {
+	const { platform } = process;
+	afterEach(() => void Object.defineProperty(process, "platform", { value: platform }));
+
+	it("is raised again each time it shows, at a level that doesn't follow the taskbar", () => {
+		Object.defineProperty(process, "platform", { value: "win32" });
+		const setAlwaysOnTop = vi.fn();
+		const win = Object.assign(new EventEmitter(), { setAlwaysOnTop });
+		stayOnTop(win as never, "saved-popup");
+		win.emit("show");
+		// Electron puts these right behind the taskbar.
+		const behind = ["floating", "torn-off-menu", "modal-panel", "main-menu", "status"];
+		expect(setAlwaysOnTop).toHaveBeenCalledTimes(2);
+		for (const [onTop, level] of setAlwaysOnTop.mock.calls) {
+			expect(onTop).toBe(true);
+			expect(behind).not.toContain(level ?? "floating");
+		}
 	});
 });

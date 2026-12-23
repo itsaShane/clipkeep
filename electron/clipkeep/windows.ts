@@ -3,6 +3,7 @@ import { fileURLToPath } from "node:url";
 import { BrowserWindow, type Display, screen } from "electron";
 import type { Rect } from "../../src/clipkeep/types";
 import { wholePixels } from "../hudPosition";
+import { stayOnTop } from "./windowsApi";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const RENDERER_DIST = path.join(__dirname, "..", "dist");
@@ -125,6 +126,7 @@ export function createSavedPopup(): BrowserWindow {
 		show: false,
 		webPreferences,
 	});
+	stayOnTop(win, "saved-popup");
 	// Keep it out of a recording that starts while it is still on screen.
 	win.setContentProtection(true);
 	win.once("ready-to-show", () => {
