@@ -1,6 +1,7 @@
 import path from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
-import { BrowserWindow, ipcMain, screen } from "electron";
+import { BrowserWindow, ipcMain, type Point, type Rectangle, type Size, screen } from "electron";
+import { type Insets, placeHud, wholePixels } from "./hudPosition";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 
@@ -30,54 +31,63 @@ ipcMain.on("hud-overlay-ignore-mouse-events", (_event, ignore: boolean) => {
 	}
 });
 
-ipcMain.on("hud-overlay-move-by", (_event, deltaX: number, deltaY: number) => {
-	if (
-		!hudOverlayWindow ||
-		hudOverlayWindow.isDestroyed() ||
-		!Number.isFinite(deltaX) ||
-		!Number.isFinite(deltaY)
-	) {
-		return;
-	}
+/** Where the bar belongs: the middle of its window's bottom edge. */
+let hudAnchor: Point = { x: 0, y: 0 };
+let hudSize: Size = { width: 600, height: 160 };
+/** See-through space around the bar, as the renderer lays it out. */
+const hudMargins = (side: number): Insets => ({ left: side, top: 24, right: side, bottom: 20 });
+let hudBar = hudMargins(12);
+let hudDrag: { anchor: Point; cursor: Point } | null = null;
 
-	const [x, y] = hudOverlayWindow.getPosition();
-	hudOverlayWindow.setPosition(Math.round(x + deltaX), Math.round(y + deltaY), false);
+/** The part of the screen that the bar is on, or mostly on. */
+function hudArea(): Rectangle {
+	const { width, height } = hudSize;
+	const [x, y] = [hudAnchor.x - width / 2, hudAnchor.y - height].map(wholePixels);
+	return screen.getDisplayMatching({ x, y, width, height }).workArea;
+}
+const hudPlace = () => placeHud(hudAnchor, hudSize, hudBar, hudArea());
+
+function moveHud() {
+	if (hudOverlayWindow && !hudOverlayWindow.isDestroyed()) hudOverlayWindow.setBounds(hudPlace());
+}
+
+// The bar goes to where it was plus how far the mouse is from where the drag began. Adding up the
+// steps the page reports doesn't work: moving the window causes such reports too, and when they are
+// off by a bit, as with a display scale of 125%, the bar keeps moving by itself.
+ipcMain.on("hud-overlay-drag", (_event, dragging: boolean) => {
+	hudDrag = dragging ? { anchor: hudAnchor, cursor: screen.getCursorScreenPoint() } : null;
+});
+ipcMain.on("hud-overlay-dragged", () => {
+	if (!hudDrag) return;
+	const cursor = screen.getCursorScreenPoint();
+	const { workArea } = screen.getDisplayNearestPoint(cursor);
+	const wanted = {
+		x: hudDrag.anchor.x + cursor.x - hudDrag.cursor.x,
+		y: hudDrag.anchor.y + cursor.y - hudDrag.cursor.y,
+	};
+	const { x, y, width, height } = placeHud(wanted, hudSize, hudBar, workArea);
+	const anchor = { x: x + width / 2, y: y + height };
+	if (anchor.x === hudAnchor.x && anchor.y === hudAnchor.y) return;
+	hudAnchor = anchor;
+	moveHud();
 });
 
 // Resize the HUD to fit its rendered content. Anchored by its bottom-centre so it
 // stays where the user dragged it while only growing/shrinking, which lets the
 // vertical tray layout grow tall instead of scrolling inside a fixed window.
-ipcMain.on("hud-overlay-set-size", (_event, width: number, height: number) => {
-	if (
-		!hudOverlayWindow ||
-		hudOverlayWindow.isDestroyed() ||
-		!Number.isFinite(width) ||
-		!Number.isFinite(height)
-	) {
-		return;
-	}
-
-	const bounds = hudOverlayWindow.getBounds();
-
+ipcMain.on("hud-overlay-set-size", (_event, width: number, height: number, side: number) => {
+	if (![width, height, side].every(Number.isFinite)) return;
 	// Clamp to the work area of the display the HUD sits on; on a short screen the
 	// vertical layout can exceed the display, where the bar's own overflow scroll takes over.
-	const { workArea } = screen.getDisplayMatching(bounds);
-	const nextWidth = Math.min(workArea.width, Math.max(1, Math.round(width)));
-	const nextHeight = Math.min(workArea.height, Math.max(1, Math.round(height)));
-
-	if (bounds.width === nextWidth && bounds.height === nextHeight) {
-		return;
-	}
-
-	const centerX = bounds.x + bounds.width / 2;
-	const bottomY = bounds.y + bounds.height;
-
-	hudOverlayWindow.setBounds({
-		x: Math.round(centerX - nextWidth / 2),
-		y: Math.round(bottomY - nextHeight),
-		width: nextWidth,
-		height: nextHeight,
-	});
+	const workArea = hudArea();
+	const next = {
+		width: Math.min(workArea.width, Math.max(1, Math.round(width))),
+		height: Math.min(workArea.height, Math.max(1, Math.round(height))),
+	};
+	if (next.width === hudSize.width && next.height === hudSize.height) return;
+	hudSize = next;
+	hudBar = hudMargins(side);
+	moveHud();
 });
 
 /**
@@ -88,21 +98,17 @@ export function createHudOverlayWindow(): BrowserWindow {
 	const primaryDisplay = screen.getPrimaryDisplay();
 	const { workArea } = primaryDisplay;
 
-	const windowWidth = 600;
-	const windowHeight = 160;
-
-	const x = Math.floor(workArea.x + (workArea.width - windowWidth) / 2);
-	const y = Math.floor(workArea.y + workArea.height - windowHeight - 5);
+	hudSize = { width: 600, height: 160 };
+	hudAnchor = { x: workArea.x + workArea.width / 2, y: workArea.y + workArea.height - 5 };
+	hudBar = hudMargins(12);
+	hudDrag = null;
 
 	const win = new BrowserWindow({
-		width: windowWidth,
-		height: windowHeight,
+		...hudPlace(),
 		// Min/max are intentionally loose: the renderer resizes to fit content via
 		// "hud-overlay-set-size" (above), needed for the vertical tray to grow taller.
 		minWidth: 120,
 		minHeight: 80,
-		x: x,
-		y: y,
 		frame: false,
 		transparent: true,
 		// Fully-transparent ARGB backing. Without this macOS draws the window as a
@@ -147,7 +153,12 @@ export function createHudOverlayWindow(): BrowserWindow {
 
 	hudOverlayWindow = win;
 
+	// A screen that is unplugged or changes size must not take the bar with it.
+	screen.on("display-metrics-changed", moveHud);
+	screen.on("display-removed", moveHud);
 	win.on("closed", () => {
+		screen.off("display-metrics-changed", moveHud);
+		screen.off("display-removed", moveHud);
 		if (hudOverlayWindow === win) {
 			hudOverlayWindow = null;
 		}

@@ -277,8 +277,11 @@ interface Window {
 		hudOverlayHide: () => void;
 		hudOverlayClose: () => void;
 		setHudOverlayIgnoreMouseEvents: (ignore: boolean) => void;
-		moveHudOverlayBy: (deltaX: number, deltaY: number) => void;
-		setHudOverlaySize: (width: number, height: number) => void;
+		setHudOverlayDragging: (dragging: boolean) => void;
+		/** The mouse moved while dragging. The main process knows where to. */
+		dragHudOverlay: () => void;
+		/** `side` is the see-through space left and right of what is shown. */
+		setHudOverlaySize: (width: number, height: number, side: number) => void;
 		showCountdownOverlay: (value: number, runId: number) => Promise<void>;
 		setCountdownOverlayValue: (value: number, runId: number) => Promise<void>;
 		hideCountdownOverlay: (runId: number) => Promise<void>;

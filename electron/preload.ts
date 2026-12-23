@@ -27,11 +27,10 @@ contextBridge.exposeInMainWorld("electronAPI", {
 	setHudOverlayIgnoreMouseEvents: (ignore: boolean) => {
 		ipcRenderer.send("hud-overlay-ignore-mouse-events", ignore);
 	},
-	moveHudOverlayBy: (deltaX: number, deltaY: number) => {
-		ipcRenderer.send("hud-overlay-move-by", deltaX, deltaY);
-	},
-	setHudOverlaySize: (width: number, height: number) => {
-		ipcRenderer.send("hud-overlay-set-size", width, height);
+	setHudOverlayDragging: (dragging: boolean) => ipcRenderer.send("hud-overlay-drag", dragging),
+	dragHudOverlay: () => ipcRenderer.send("hud-overlay-dragged"),
+	setHudOverlaySize: (width: number, height: number, side: number) => {
+		ipcRenderer.send("hud-overlay-set-size", width, height, side);
 	},
 	getSources: async (opts: Electron.SourcesOptions) => {
 		return await ipcRenderer.invoke("get-sources", opts);

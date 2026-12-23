@@ -2,6 +2,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { BrowserWindow, type Display, screen } from "electron";
 import type { Rect } from "../../src/clipkeep/types";
+import { wholePixels } from "../hudPosition";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const RENDERER_DIST = path.join(__dirname, "..", "dist");
@@ -58,8 +59,8 @@ const FRAME_THICKNESS = 3;
 /** Click-through outline drawn just outside the area being recorded. */
 export function createRegionFrame(display: Display, region: Rect): BrowserWindow {
 	const win = new BrowserWindow({
-		x: Math.round(display.bounds.x + region.x - FRAME_THICKNESS),
-		y: Math.round(display.bounds.y + region.y - FRAME_THICKNESS),
+		x: wholePixels(display.bounds.x + region.x - FRAME_THICKNESS),
+		y: wholePixels(display.bounds.y + region.y - FRAME_THICKNESS),
 		width: Math.round(region.width + FRAME_THICKNESS * 2),
 		height: Math.round(region.height + FRAME_THICKNESS * 2),
 		frame: false,

@@ -372,7 +372,7 @@ export function LaunchWindow() {
 			return;
 		}
 		lastHudSizeRef.current = { width, height };
-		window.electronAPI.setHudOverlaySize(width, height);
+		window.electronAPI.setHudOverlaySize(width, height, width / 2 - halfWidth);
 	}, [trayLayout]);
 
 	// One persistent observer; elements wire themselves up via callback refs as they
@@ -494,35 +494,42 @@ export function LaunchWindow() {
 			setMicrophoneEnabled(!microphoneEnabled);
 		}
 	};
-	const dragLastPositionRef = useRef<{ x: number; y: number } | null>(null);
+	const draggingRef = useRef(false);
+	const endHudDrag = () => {
+		draggingRef.current = false;
+		window.electronAPI?.setHudOverlayDragging?.(false);
+	};
 	const handleHudDragPointerDown = (event: React.PointerEvent<HTMLDivElement>) => {
+		const bar = event.currentTarget;
+		const target = event.target as HTMLElement;
+		// Menus are drawn elsewhere on the page, but their events still come through here.
+		if (event.button !== 0 || !bar.contains(target)) return;
+		if (target.closest("button, select, input, a")) return;
 		event.preventDefault();
-		event.stopPropagation();
 		setHudMouseEventsEnabled(true);
-		event.currentTarget.setPointerCapture(event.pointerId);
-		dragLastPositionRef.current = { x: event.screenX, y: event.screenY };
+		bar.setPointerCapture(event.pointerId);
+		draggingRef.current = true;
+		window.electronAPI?.setHudOverlayDragging?.(true);
 	};
 	const handleHudDragPointerMove = (event: React.PointerEvent<HTMLDivElement>) => {
-		const lastPosition = dragLastPositionRef.current;
-		if (!lastPosition) return;
-		const deltaX = event.screenX - lastPosition.x;
-		const deltaY = event.screenY - lastPosition.y;
-		dragLastPositionRef.current = { x: event.screenX, y: event.screenY };
-		window.electronAPI?.moveHudOverlayBy?.(deltaX, deltaY);
+		if (!draggingRef.current) return;
+		// Letting go outside the window isn't always reported.
+		if (event.buttons === 0) endHudDrag();
+		else window.electronAPI?.dragHudOverlay?.();
 	};
 	const handleHudDragPointerEnd = (event: React.PointerEvent<HTMLDivElement>) => {
-		dragLastPositionRef.current = null;
+		if (!draggingRef.current) return;
+		endHudDrag();
 		if (event.currentTarget.hasPointerCapture(event.pointerId)) {
 			event.currentTarget.releasePointerCapture(event.pointerId);
 		}
-		setHudMouseEventsEnabled(false);
 	};
 
 	return (
 		// Avoid w-screen/h-screen: 100vw can exceed the inner layout width when scrollbars
 		// affect the viewport (Windows), causing a horizontal scrollbar (issue #305).
 		<div
-			className={`h-full w-full min-w-0 max-w-full overflow-x-hidden overflow-y-hidden bg-transparent ${styles.electronDrag}`}
+			className={`h-full w-full min-w-0 max-w-full overflow-x-hidden overflow-y-hidden bg-transparent`}
 			onPointerMove={(event) => {
 				const target = event.target as HTMLElement | null;
 				const shouldCapture =
@@ -726,7 +733,11 @@ export function LaunchWindow() {
 						: "items-center gap-1.5 px-2 py-1.5"
 				}`}
 				onPointerEnter={() => setHudMouseEventsEnabled(true)}
-				onPointerDown={() => setHudMouseEventsEnabled(true)}
+				onPointerDown={handleHudDragPointerDown}
+				onPointerMove={handleHudDragPointerMove}
+				onPointerUp={handleHudDragPointerEnd}
+				onPointerCancel={handleHudDragPointerEnd}
+				onLostPointerCapture={handleHudDragPointerEnd}
 				onMouseEnter={() => setHudMouseEventsEnabled(true)}
 				onMouseLeave={() => {
 					if (!isLanguageMenuOpen) {
@@ -736,11 +747,8 @@ export function LaunchWindow() {
 			>
 				{/* Drag handle */}
 				<div
-					className={`flex ${trayLayout === "vertical" ? "h-6 w-8" : "h-8 w-7"} cursor-grab items-center justify-center active:cursor-grabbing ${styles.electronNoDrag}`}
-					onPointerDown={handleHudDragPointerDown}
-					onPointerMove={handleHudDragPointerMove}
-					onPointerUp={handleHudDragPointerEnd}
-					onPointerCancel={handleHudDragPointerEnd}
+					data-testid="hud-drag-handle"
+					className={`flex ${trayLayout === "vertical" ? "h-6 w-8" : "h-8 w-7"} cursor-grab items-center justify-center active:cursor-grabbing`}
 				>
 					{getIcon("drag", "text-white/30")}
 				</div>
