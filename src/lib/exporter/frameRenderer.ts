@@ -92,7 +92,6 @@ interface FrameRenderConfig {
 	cursorMotionBlur?: number;
 	cursorClickBounce?: number;
 	cursorClipToBounds?: boolean;
-	cursorTheme?: string;
 	videoWidth: number;
 	videoHeight: number;
 	webcamSize?: Size | null;
@@ -597,12 +596,7 @@ export class FrameRenderer {
 			return;
 		}
 
-		const renderAsset = resolveNativeCursorRenderAsset(
-			activeNativeCursor.asset,
-			1,
-			displaySample,
-			this.config.cursorTheme,
-		);
+		const renderAsset = resolveNativeCursorRenderAsset(activeNativeCursor.asset, 1, displaySample);
 		let image: HTMLImageElement;
 		try {
 			image = await this.getCursorImage(renderAsset);

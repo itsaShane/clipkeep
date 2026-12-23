@@ -11,6 +11,12 @@ import {
 import { MAX_BLUR_BLOCK_SIZE, MIN_BLUR_BLOCK_SIZE } from "./types";
 
 describe("projectPersistence media compatibility", () => {
+	it("opens a project saved with a cursor style that no longer exists", () => {
+		const editor = normalizeProjectEditor({ cursorTheme: "black-pixel", padding: 20 } as never);
+		expect(editor).not.toHaveProperty("cursorTheme");
+		expect(editor.padding).toBe(20);
+	});
+
 	it("accepts legacy projects with a single videoPath", () => {
 		const project = {
 			version: 1,

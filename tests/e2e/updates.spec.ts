@@ -133,3 +133,11 @@ test("a download that was tampered with is not used", async () => {
 	expect(fs.readdirSync(path.join(userData, "updates"))).toEqual([]);
 	await expect(library.getByRole("button", { name: "Try again" })).toBeVisible();
 });
+
+test("a setup that was still in use at the start is deleted a little later", async () => {
+	const left = path.join(userData, "updates");
+	fs.mkdirSync(left, { recursive: true });
+	fs.writeFileSync(path.join(left, "ClipKeep-Windows-Setup-0.0.1.exe"), "MZ an old setup");
+	await expect.poll(() => fs.existsSync(left), { timeout: 45_000 }).toBe(false);
+	expect(asked).toEqual([]);
+});

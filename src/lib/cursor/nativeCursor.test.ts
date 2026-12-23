@@ -102,118 +102,19 @@ describe("native cursor click bounce", () => {
 	});
 });
 
-describe("custom cursor themes", () => {
-	const arrowAsset: NativeCursorAsset = {
-		id: "telemetry-arrow",
-		platform: "darwin",
-		imageDataUrl: "default-arrow",
-		width: 32,
-		height: 32,
-		hotspotX: 16,
-		hotspotY: 15,
-		cursorType: "arrow",
-	};
-
-	it("substitutes the themed art for an overridden cursor type", () => {
-		const rendered = resolveNativeCursorRenderAsset(
-			arrowAsset,
-			1,
-			{ timeMs: 0, cx: 0.5, cy: 0.5, cursorType: "arrow" },
-			"black-pixel",
-		);
-
-		expect(rendered.id).toBe("theme:black-pixel:arrow");
-		expect(rendered.imageDataUrl).toContain("cursors/black-pixel/arrow.png");
-		expect(rendered.width).toBe(32);
-		expect(rendered.hotspotX).toBeCloseTo(2);
-	});
-
-	it("classifies an untyped macOS arrow bitmap (top-left hotspot) as the themed arrow", () => {
-		const macArrow: NativeCursorAsset = {
-			id: "sha-arrow",
+describe("built-in cursor art", () => {
+	it.each(["arrow", "text"] as const)("draws a known %s cursor with the built-in art", (type) => {
+		const asset: NativeCursorAsset = {
+			id: "captured",
 			platform: "darwin",
 			imageDataUrl: "captured-bitmap",
-			width: 34,
-			height: 46,
-			hotspotX: 8,
-			hotspotY: 8,
-			scaleFactor: 2,
+			width: 32,
+			height: 32,
+			hotspotX: 16,
+			hotspotY: 15,
+			cursorType: type,
 		};
-		const rendered = resolveNativeCursorRenderAsset(
-			macArrow,
-			1,
-			{ timeMs: 0, cx: 0.5, cy: 0.5 },
-			"black-pixel",
-		);
-
-		expect(rendered.id).toBe("theme:black-pixel:arrow");
-		expect(rendered.imageDataUrl).toContain("cursors/black-pixel/arrow.png");
-	});
-
-	it("classifies an untyped macOS hand bitmap (upper-center hotspot) as the themed pointer", () => {
-		const macHand: NativeCursorAsset = {
-			id: "sha-hand",
-			platform: "darwin",
-			imageDataUrl: "captured-bitmap",
-			width: 64,
-			height: 64,
-			hotspotX: 26,
-			hotspotY: 16,
-			scaleFactor: 2,
-		};
-		const rendered = resolveNativeCursorRenderAsset(
-			macHand,
-			1,
-			{ timeMs: 0, cx: 0.5, cy: 0.5 },
-			"black-pixel",
-		);
-
-		expect(rendered.id).toBe("theme:black-pixel:pointer");
-		expect(rendered.imageDataUrl).toContain("cursors/black-pixel/pointer.png");
-	});
-
-	it("leaves an untyped text/crosshair bitmap (centered hotspot) as the real captured cursor", () => {
-		const macText: NativeCursorAsset = {
-			id: "sha-text",
-			platform: "darwin",
-			imageDataUrl: "captured-ibeam",
-			width: 18,
-			height: 36,
-			hotspotX: 8,
-			hotspotY: 18,
-			scaleFactor: 2,
-		};
-		const rendered = resolveNativeCursorRenderAsset(
-			macText,
-			1,
-			{ timeMs: 0, cx: 0.5, cy: 0.5 },
-			"black-pixel",
-		);
-
-		expect(rendered.id).toBe("sha-text");
-		expect(rendered.imageDataUrl).toBe("captured-ibeam");
-	});
-
-	it("keeps the default art for the default theme id", () => {
-		const rendered = resolveNativeCursorRenderAsset(
-			arrowAsset,
-			1,
-			{ timeMs: 0, cx: 0.5, cy: 0.5, cursorType: "arrow" },
-			"default",
-		);
-
-		expect(rendered.id).toBe("pretty:arrow");
-		expect(rendered.imageDataUrl).not.toContain("black-pixel");
-	});
-
-	it("falls back to default art for a cursor type the theme does not override", () => {
-		const rendered = resolveNativeCursorRenderAsset(
-			{ ...arrowAsset, cursorType: "text" },
-			1,
-			{ timeMs: 0, cx: 0.5, cy: 0.5, cursorType: "text" },
-			"black-pixel",
-		);
-
-		expect(rendered.id).toBe("pretty:text");
+		const sample = { timeMs: 0, cx: 0.5, cy: 0.5, cursorType: type };
+		expect(resolveNativeCursorRenderAsset(asset, 1, sample).id).toBe(`pretty:${type}`);
 	});
 });

@@ -194,8 +194,6 @@
 		"errorLoadFailed": "A fonte não pôde ser carregada. Por favor, verifique se a URL do Google Fonts está correta."
 	},
 	"cursor": {
-		"theme": "Estilo do cursor",
-		"themeDefault": "Padrão",
 		"show": "Mostrar cursor",
 		"size": "Tamanho",
 		"smoothing": "Suavização",

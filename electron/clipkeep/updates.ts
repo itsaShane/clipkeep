@@ -21,6 +21,7 @@ let release: Release | null = null;
 /** The installer or, on a Mac, the zip file, once it is downloaded. */
 let file: string | null = null;
 let installOnQuit = false;
+let clearing: Promise<void> = Promise.resolve();
 let lastLook = 0;
 let toldAbout = "";
 let host: { changed: () => void; isBusy: () => boolean; show: () => void };
@@ -68,6 +69,7 @@ async function download() {
 	const { version } = release;
 	setState({ status: "downloading", version, percent: 0 });
 	try {
+		await clearing;
 		const isMac = process.platform === "darwin";
 		const dir = isMac ? app.getPath("downloads") : folder();
 		await fs.mkdir(dir, { recursive: true });
@@ -136,6 +138,18 @@ export async function updateStep(step: UpdateStep) {
 	else if (step === "page") await shell.openExternal(releasePage(release?.version));
 }
 
+/**
+ * The setup that brought this version, or one that was never used. Windows keeps a setup's file
+ * locked until it has closed, and it starts ClipKeep just before that, so this runs twice.
+ */
+async function clearLeftovers() {
+	if (file || state.status === "downloading") return;
+	clearing = fs.rm(folder(), { recursive: true, force: true }).catch((error) => {
+		log("INFO", "update", "The last setup can't be deleted yet:", error);
+	});
+	await clearing;
+}
+
 async function lookByItself() {
 	const { updates } = getSettings();
 	// A message about an update must not end up in a recording.
@@ -156,10 +170,12 @@ async function lookByItself() {
 export function startUpdates(updateHost: typeof host) {
 	host = updateHost;
 	app.on("will-quit", startSetup);
-	setTimeout(() => void lookByItself(), FIRST_LOOK_MS);
+	setTimeout(async () => {
+		await clearLeftovers();
+		await lookByItself();
+	}, FIRST_LOOK_MS);
 	setInterval(() => void lookByItself(), TICK_MS);
-	// The setup that brought this version, or one that was never used.
-	void fs.rm(folder(), { recursive: true, force: true }).catch(() => undefined);
+	void clearLeftovers();
 }
 
 /** Choosing automatic checks looks straight away, so that the choice shows its result. */
