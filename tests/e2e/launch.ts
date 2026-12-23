@@ -62,6 +62,14 @@ export async function windowOf(app: ElectronApplication, type: string): Promise<
 export const isOpen = (app: ElectronApplication, type: string) =>
 	app.windows().some((page) => page.url().includes(`windowType=${type}`));
 
+/** Whether the area selector is on screen. One that is not in use waits hidden. */
+export const isPicking = (app: ElectronApplication) =>
+	app.evaluate(({ BrowserWindow }) =>
+		BrowserWindow.getAllWindows().some(
+			(win) => win.isVisible() && win.webContents.getURL().includes("area-overlay"),
+		),
+	);
+
 /** A short plain video in a home folder. `sound` adds a beep at that many samples a second. */
 export function makeClip(home: string, name: string, seconds = 2, sound?: number) {
 	const file = path.join(home, name);

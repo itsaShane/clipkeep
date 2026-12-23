@@ -121,6 +121,8 @@ interface Window {
 		) => Promise<import("../src/lib/nativeWindowsRecording").NativeWindowsRecordingStartResult>;
 		stopNativeWindowsRecording: (discard?: boolean) => Promise<{
 			success: boolean;
+			/** The capture stopped by itself, before anyone asked. */
+			endedEarly?: boolean;
 			path?: string;
 			session?: import("../src/lib/recordingSession").RecordingSession;
 			message?: string;
@@ -148,6 +150,8 @@ interface Window {
 		}>;
 		stopNativeMacRecording: (discard?: boolean) => Promise<{
 			success: boolean;
+			/** The capture stopped by itself, before anyone asked. */
+			endedEarly?: boolean;
 			path?: string;
 			session?: import("../src/lib/recordingSession").RecordingSession;
 			message?: string;

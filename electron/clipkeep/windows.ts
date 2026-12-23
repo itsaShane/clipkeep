@@ -24,7 +24,7 @@ function load(win: BrowserWindow, windowType: string) {
 	}
 }
 
-/** Full-screen area picker for one display, showing a still of that display. */
+/** Full-screen area picker for one display, hidden until it has drawn a still of that display. */
 export function createAreaOverlay(display: Display): BrowserWindow {
 	const win = new BrowserWindow({
 		...display.bounds,
@@ -41,7 +41,8 @@ export function createAreaOverlay(display: Display): BrowserWindow {
 		alwaysOnTop: true,
 		backgroundColor: "#000000",
 		show: false,
-		webPreferences,
+		// It has to draw while it is hidden.
+		webPreferences: { ...webPreferences, backgroundThrottling: false },
 	});
 	win.setAlwaysOnTop(true, "screen-saver");
 	if (process.platform === "darwin") {

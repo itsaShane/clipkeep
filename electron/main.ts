@@ -19,10 +19,12 @@ import {
 	listenToBrowsers,
 	onRecordingStateChanged,
 	openLibrary,
+	recorderLost,
 	registerClipKeep,
 	runCapture,
 } from "./clipkeep";
 import { openLog, startLogSession } from "./clipkeep/log";
+import { forgetInstall } from "./clipkeep/updates";
 import {
 	loadAndRegisterGlobalShortcut,
 	registerOpenAppShortcut,
@@ -124,11 +126,28 @@ const trayIconSize = isMac ? 16 : 24;
 const defaultTrayIcon = getTrayIcon("clipkeep.png", trayIconSize);
 const recordingTrayIcon = getTrayIcon("rec-button.png", trayIconSize);
 
+let finishWithoutRecorder: (wasRecording: boolean) => Promise<void> = async () => undefined;
+
 function createWindow() {
 	const win = createHudOverlayWindow();
+	const createdAt = Date.now();
 	hudWindow = win;
 	win.on("closed", () => {
-		if (hudWindow === win) hudWindow = null;
+		if (hudWindow !== win) return;
+		hudWindow = null;
+		if (isQuitting) return;
+		countdownOverlayWindow?.destroy();
+		void recorderLost(finishWithoutRecorder);
+	});
+	// A crashed bar is an empty window that no longer does anything, so put a new one in its place.
+	win.webContents.on("render-process-gone", () => {
+		setImmediate(() => {
+			if (win.isDestroyed()) return;
+			const wasVisible = win.isVisible();
+			win.destroy();
+			// One that crashes straight away would do so for ever.
+			if (wasVisible && !isQuitting && Date.now() - createdAt > 5000) createWindow();
+		});
 	});
 	return win;
 }
@@ -525,6 +544,7 @@ function createEditorWindowWrapper() {
 	});
 
 	const keepEditing = () => {
+		forgetInstall();
 		showRecorderWhenEditorCloses = false;
 		quitWhenEditorCloses = false;
 	};
@@ -731,7 +751,7 @@ app.whenReady().then(async () => {
 	setupApplicationMenu();
 	await ensureRecordingsDir();
 
-	registerIpcHandlers(
+	({ finishWithoutRecorder } = registerIpcHandlers(
 		async () => {
 			if (await mayReplaceEditor()) createEditorWindowWrapper();
 		},
@@ -751,7 +771,7 @@ app.whenReady().then(async () => {
 			}
 		},
 		switchToRecorder,
-	);
+	));
 
 	await loadAndRegisterGlobalShortcut(showMainWindow);
 	registerClipKeep({

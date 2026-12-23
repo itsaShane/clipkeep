@@ -356,6 +356,15 @@ export default function Annotator() {
 		[run],
 	);
 
+	/** Text being typed is finished first, or it would come back as a second copy. */
+	const step = useCallback(
+		(direction: typeof undo) => {
+			finishText();
+			setHistory(direction);
+		},
+		[finishText],
+	);
+
 	useEffect(() => {
 		const onKey = (event: KeyboardEvent) => {
 			const key = event.key.toLowerCase();
@@ -363,8 +372,8 @@ export default function Annotator() {
 			// While typing, every other key belongs to the text.
 			if (event.target instanceof HTMLTextAreaElement && !(isCommand && key === "s")) return;
 			if (isCommand) {
-				if (key === "z") setHistory(event.shiftKey ? redo : undo);
-				else if (key === "y") setHistory(redo);
+				if (key === "z") step(event.shiftKey ? redo : undo);
+				else if (key === "y") step(redo);
 				else if (key === "s") void save();
 				else if (key === "c") void copy();
 				else return;
@@ -384,13 +393,7 @@ export default function Annotator() {
 		};
 		window.addEventListener("keydown", onKey);
 		return () => window.removeEventListener("keydown", onKey);
-	}, [applyCrop, chooseTool, copy, deleteSelected, save, tool]);
-
-	/** Text being typed is finished first, or it would come back as a second copy. */
-	const step = (direction: typeof undo) => {
-		finishText();
-		setHistory(direction);
-	};
+	}, [applyCrop, chooseTool, copy, deleteSelected, save, step, tool]);
 
 	const toImage = (event: { clientX: number; clientY: number }): Point => {
 		const box = canvasRef.current?.getBoundingClientRect();

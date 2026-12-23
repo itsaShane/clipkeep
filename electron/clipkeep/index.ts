@@ -1,4 +1,5 @@
 import fs from "node:fs/promises";
+import { release as systemVersion } from "node:os";
 import path from "node:path";
 import {
 	app,
@@ -55,7 +56,13 @@ import {
 } from "./library";
 import { log, openLog, saveLogCopy } from "./log";
 import { getLibraryDir, getSettings, isSyncedFolder, updateSettings } from "./settings";
-import { startUpdates, updateChoiceChanged, updateState, updateStep } from "./updates";
+import {
+	forgetInstall,
+	startUpdates,
+	updateChoiceChanged,
+	updateState,
+	updateStep,
+} from "./updates";
 import {
 	createAnnotateWindow,
 	createAreaOverlay,
@@ -89,6 +96,8 @@ let host: ClipKeepHost;
 let recording = false;
 /** From the moment a recording is asked for until it runs, or is called off. */
 let starting = false;
+/** The recording was asked for again before the recorder had heard of it. */
+let calledOff = false;
 /** The recorder is still writing or handing over what it recorded. */
 let saving = false;
 let publishing = 0;
@@ -117,14 +126,19 @@ interface DisplayGrab {
 async function grabDisplays(displays: Display[]): Promise<DisplayGrab[]> {
 	const all = screen.getAllDisplays();
 	const grabs: DisplayGrab[] = [];
+	// Every call takes a picture of every screen, so screens of the same size share one.
+	const bySize = new Map<string, Electron.DesktopCapturerSource[]>();
 	for (const display of displays) {
-		const sources = await desktopCapturer.getSources({
-			types: ["screen"],
-			thumbnailSize: {
-				width: Math.round(display.bounds.width * display.scaleFactor),
-				height: Math.round(display.bounds.height * display.scaleFactor),
-			},
-		});
+		const width = Math.round(display.bounds.width * display.scaleFactor);
+		const height = Math.round(display.bounds.height * display.scaleFactor);
+		const size = `${width}x${height}`;
+		const sources =
+			bySize.get(size) ??
+			(await desktopCapturer.getSources({
+				types: ["screen"],
+				thumbnailSize: { width, height },
+			}));
+		bySize.set(size, sources);
 		// Some Linux setups leave display_id empty; fall back to matching by position in the list.
 		const source =
 			sources.find((candidate) => candidate.display_id === String(display.id)) ??
@@ -163,6 +177,14 @@ async function ensureScreenPermission(): Promise<boolean> {
 	return false;
 }
 
+/**
+ * How long a hidden window can still be in a picture of the screen. From Windows 10 version 2004
+ * the bar and the popup are left out of every capture (`setContentProtection`), so there it only
+ * has to be gone before the selector appears.
+ */
+const HIDING_MS =
+	process.platform === "win32" && Number(systemVersion().split(".")[2]) >= 19041 ? 30 : 150;
+
 /** Take our own floating windows off screen while grabbing, then put them back. */
 async function withoutOwnWindows<T>(work: () => Promise<T>): Promise<T> {
 	closePopup();
@@ -170,7 +192,7 @@ async function withoutOwnWindows<T>(work: () => Promise<T>): Promise<T> {
 	const wasVisible = alive(recorder) && recorder.isVisible() && !recorder.isMinimized();
 	if (wasVisible) {
 		recorder.hide();
-		await wait(150);
+		await wait(HIDING_MS);
 	}
 	try {
 		return await work();
@@ -189,7 +211,80 @@ interface PickedArea {
 	rect: Rect | null;
 }
 
-const overlayInits = new Map<number, OverlayInit>();
+/** A selector window. It asks for its picture as soon as it has loaded, and gets it once there is one. */
+interface Selector {
+	win: BrowserWindow;
+	id: number;
+	init: OverlayInit | null;
+	give: (init: OverlayInit) => void;
+	given: Promise<OverlayInit>;
+	/** Called when the picture is on the still hidden window. */
+	drawn: () => void;
+}
+
+const selectors = new Map<number, Selector>();
+/** Loaded in advance, one for each screen, because loading takes most of the time. */
+const spares = new Map<number, Selector>();
+const SELECTOR_GIVES_UP_MS = 10_000;
+
+function makeSelector(display: Display): Selector {
+	const win = createAreaOverlay(display);
+	let give: Selector["give"] = () => undefined;
+	const given = new Promise<OverlayInit>((resolve) => {
+		give = resolve;
+	});
+	const selector: Selector = {
+		win,
+		id: win.webContents.id,
+		init: null,
+		give,
+		given,
+		drawn: () => undefined,
+	};
+	selectors.set(selector.id, selector);
+	win.on("closed", () => selectors.delete(selector.id));
+	// Closing it also calls off choosing an area, instead of leaving a dead window over the screen.
+	win.webContents.on("render-process-gone", () => setImmediate(() => alive(win) && win.destroy()));
+	return selector;
+}
+
+function dropSpares() {
+	for (const { win } of spares.values()) if (!win.isDestroyed()) win.destroy();
+	spares.clear();
+}
+
+function takeSelector(display: Display): Selector {
+	const spare = spares.get(display.id);
+	spares.delete(display.id);
+	if (spare && alive(spare.win)) return spare;
+	return makeSelector(display);
+}
+
+let preparing: NodeJS.Timeout | null = null;
+
+/** Load the next selectors once things are quiet. A recording shouldn't have to share with them. */
+function prepareSelectors(delay = 1000) {
+	if (preparing) clearTimeout(preparing);
+	preparing = setTimeout(() => {
+		preparing = null;
+		if (finishPicking || recording || isStarting()) return;
+		for (const display of screen.getAllDisplays()) {
+			if (spares.has(display.id)) continue;
+			const spare = makeSelector(display);
+			spares.set(display.id, spare);
+			spare.win.on("closed", () => {
+				if (spares.get(display.id) === spare) spares.delete(display.id);
+			});
+		}
+	}, delay);
+}
+
+/** A selector made for another size or place would not cover its screen. */
+function screensChanged() {
+	dropSpares();
+	prepareSelectors();
+}
+
 let finishPicking: ((senderId: number | null, rect: Rect | null) => void) | null = null;
 
 function clampRect(rect: Rect, size: { width: number; height: number }): Rect | null {
@@ -201,47 +296,62 @@ function clampRect(rect: Rect, size: { width: number; height: number }): Rect | 
 	return width >= MIN_AREA && height >= MIN_AREA ? { x, y, width, height } : null;
 }
 
-async function pickArea(mode: CaptureMode): Promise<PickedArea | null> {
+async function pickArea(mode: CaptureMode, askedAt: number): Promise<PickedArea | null> {
 	if (finishPicking) return null;
 	let overlays: Array<{ win: BrowserWindow; grab: DisplayGrab; id: number }> = [];
+	let givesUp: NodeJS.Timeout | undefined;
 	// Claim the slot before the first await, so a second hotkey press can't open a second set.
 	finishPicking = () => undefined;
 	// Started from the browser, Windows may leave the keyboard with the browser until a click.
 	// Escape has to work regardless.
 	const escapeWorks = globalShortcut.register("Escape", () => finishPicking?.(null, null));
 	try {
+		const startedAt = Date.now();
 		const grabs = await grabDisplays(screen.getAllDisplays());
-		return await new Promise<PickedArea | null>((resolve) => {
+		const grabbedAt = Date.now();
+		return await new Promise<PickedArea | null>((resolve, reject) => {
+			givesUp = setTimeout(
+				() => reject(new Error("The area selector didn't open. Please try again.")),
+				SELECTOR_GIVES_UP_MS,
+			);
 			finishPicking = (senderId, rect) => {
 				const chosen = overlays.find((overlay) => overlay.id === senderId);
 				resolve(chosen ? { grab: chosen.grab, rect } : null);
 			};
 			overlays = grabs.map((grab) => {
-				const win = createAreaOverlay(grab.display);
-				const id = win.webContents.id;
-				overlayInits.set(id, {
+				const prepared = alive(spares.get(grab.display.id)?.win ?? null);
+				const selector = takeSelector(grab.display);
+				const { win, id } = selector;
+				selector.init = {
 					mode,
 					image: `data:image/jpeg;base64,${grab.image.toJPEG(90).toString("base64")}`,
 					width: grab.display.bounds.width,
 					height: grab.display.bounds.height,
-				});
+				};
 				win.on("closed", () => finishPicking?.(null, null));
-				win.once("ready-to-show", () => {
-					if (win.isDestroyed()) return;
+				selector.drawn = () => {
+					if (win.isDestroyed() || win.isVisible()) return;
+					clearTimeout(givesUp);
 					win.show();
 					const cursorDisplay = screen.getDisplayNearestPoint(screen.getCursorScreenPoint());
 					if (cursorDisplay.id === grab.display.id) win.focus();
-				});
+					const now = Date.now();
+					log(
+						"INFO",
+						"capture",
+						`Area selector shown after ${now - askedAt} ms: ${startedAt - askedAt} hiding the bar, ${grabbedAt - startedAt} picture, ${now - grabbedAt} window${prepared ? "" : ", which was not loaded yet"}`,
+					);
+				};
+				selector.give(selector.init);
 				return { win, grab, id };
 			});
 		});
 	} finally {
 		finishPicking = null;
+		clearTimeout(givesUp);
 		if (escapeWorks) globalShortcut.unregister("Escape");
-		for (const { win, id } of overlays) {
-			overlayInits.delete(id);
-			if (!win.isDestroyed()) win.destroy();
-		}
+		for (const { win } of overlays) if (!win.isDestroyed()) win.destroy();
+		prepareSelectors();
 	}
 }
 
@@ -291,6 +401,7 @@ async function saveScreenshot(image: NativeImage): Promise<void> {
 
 async function takeScreenshot(kind: "area" | "screen"): Promise<ActionResult> {
 	if (finishPicking) return { success: false, error: "Already choosing an area" };
+	const askedAt = Date.now();
 	if (!(await ensureScreenPermission())) {
 		return { success: false, error: "Screen recording permission is needed" };
 	}
@@ -299,7 +410,7 @@ async function takeScreenshot(kind: "area" | "screen"): Promise<ActionResult> {
 			const display = screen.getDisplayNearestPoint(screen.getCursorScreenPoint());
 			return (await grabDisplays([display]))[0].image;
 		}
-		const picked = await pickArea("screenshot");
+		const picked = await pickArea("screenshot", askedAt);
 		return picked ? cropToArea(picked.grab, picked.rect) : null;
 	});
 	if (!image) return { success: false };
@@ -309,9 +420,11 @@ async function takeScreenshot(kind: "area" | "screen"): Promise<ActionResult> {
 
 // ---------------------------------------------------------------- recording
 
-async function beginRecording(grab: DisplayGrab, region: Rect | null) {
+/** Hand a recording to the recorder bar. False if it was called off just before. */
+async function beginRecording(grab: DisplayGrab, region: Rect | null): Promise<boolean> {
 	host.selectSource(grab.source, region);
 	const recorder = await host.getRecorder();
+	if (calledOff) return false;
 	const command: StartRecordingCommand = {
 		region,
 		displaySize: { width: grab.display.bounds.width, height: grab.display.bounds.height },
@@ -324,6 +437,12 @@ async function beginRecording(grab: DisplayGrab, region: Rect | null) {
 	);
 	recordingArea = region ? { display: grab.display, region } : null;
 	recorder.webContents.send("clipkeep:start-recording", command);
+	return true;
+}
+
+function callOff() {
+	calledOff = true;
+	host.peekRecorder()?.webContents.send("clipkeep:cancel-countdown");
 }
 
 async function startRecording(kind: "area" | "screen"): Promise<ActionResult> {
@@ -333,12 +452,14 @@ async function startRecording(kind: "area" | "screen"): Promise<ActionResult> {
 	}
 	if (finishPicking) return { success: false, error: "Already choosing an area" };
 	if (isStarting()) {
-		// Asking again during the countdown calls it off. Changing the screen now would record
-		// the new choice under the old countdown.
-		host.peekRecorder()?.webContents.send("clipkeep:cancel-countdown");
+		// Asking again before it runs calls it off. Changing the screen now would record the new
+		// choice under the old countdown.
+		callOff();
 		return { success: true };
 	}
 	starting = true;
+	calledOff = false;
+	const askedAt = Date.now();
 	let asked = false;
 	try {
 		if (!(await ensureScreenPermission())) {
@@ -346,14 +467,14 @@ async function startRecording(kind: "area" | "screen"): Promise<ActionResult> {
 		}
 		if (kind === "screen") {
 			const display = screen.getDisplayNearestPoint(screen.getCursorScreenPoint());
-			await beginRecording((await grabDisplays([display]))[0], null);
+			asked = await beginRecording((await grabDisplays([display]))[0], null);
 		} else {
-			const picked = await withoutOwnWindows(() => pickArea("record"));
+			const picked = await withoutOwnWindows(() => pickArea("record", askedAt));
 			if (!picked) return { success: false };
-			await beginRecording(picked.grab, picked.rect);
+			calledOff = false;
+			asked = await beginRecording(picked.grab, picked.rect);
 		}
-		// From here the recorder says when it has started or stopped trying.
-		asked = true;
+		// Once asked, the recorder says when it has started or stopped trying.
 		return { success: true };
 	} finally {
 		if (!asked) starting = false;
@@ -382,11 +503,39 @@ export function onRecordingStateChanged(isRecording: boolean) {
 		log("INFO", "capture", isRecording ? "Recording started" : "Recording stopped");
 	}
 	recording = isRecording;
+	if (!isRecording) prepareSelectors();
 	if (alive(regionFrame)) regionFrame.destroy();
 	regionFrame =
 		isRecording && recordingArea
 			? createRegionFrame(recordingArea.display, recordingArea.region)
 			: null;
+}
+
+/**
+ * The recorder bar crashed or was closed. It can't say any more that it stopped, so without this
+ * the app would wait for it until a restart, with whatever it was recording out of reach.
+ */
+export async function recorderLost(finishFiles: (wasRecording: boolean) => Promise<void>) {
+	const wasRecording = recording;
+	if (!wasRecording && !starting && !saving) return;
+	log("WARN", "capture", `The recorder bar is gone while ${wasRecording ? "recording" : "busy"}`);
+	starting = false;
+	saving = false;
+	publishing++;
+	try {
+		await finishFiles(wasRecording);
+	} catch (error) {
+		console.error("[clipkeep] finishing the lost recording failed:", error);
+	} finally {
+		publishing--;
+	}
+	recording = false;
+	// It may have crashed while its recording was being saved.
+	while (publishing > 0) await wait(100);
+	// With a new recording running, this one waits for the next start.
+	if (recording || starting) return;
+	await recoverEarlierRecordings();
+	if (wasRecording) tellAboutTrouble("recorderGone");
 }
 
 /** Quick save: the recording lands in the library and on the clipboard, no editor needed. */
@@ -483,7 +632,9 @@ function openAnnotator(filePath: string) {
 			defaultId: 0,
 			cancelId: 0,
 		});
-		if (choice === 0) event.preventDefault();
+		if (choice !== 0) return;
+		event.preventDefault();
+		forgetInstall();
 	});
 	win.on("closed", () => annotators.delete(id));
 }
@@ -522,7 +673,7 @@ function handleBrowserAction(action: BrowserAction): BrowserReply {
 		if (recording) stopRecording();
 		else {
 			finishPicking?.(null, null);
-			if (isStarting()) host.peekRecorder()?.webContents.send("clipkeep:cancel-countdown");
+			if (isStarting()) callOff();
 		}
 		return { success: true, state };
 	}
@@ -651,7 +802,10 @@ function guardQuit() {
 				defaultId: 1,
 				cancelId: 0,
 			});
-			if (response === 0) return;
+			if (response === 0) {
+				forgetInstall();
+				return;
+			}
 			stopRecording();
 		}
 		// What isn't saved by then is picked up at the next start.
@@ -688,7 +842,12 @@ const TROUBLE: Record<RecordingTrouble, { message: string; detail: string }> = {
 	endedEarly: {
 		message: "The recording ended early",
 		detail:
-			"Your disk stopped taking the video, most likely because it's full. Everything up to that point is saved.",
+			"The video couldn't be written any further, for example because your disk is full. Everything up to that point is saved.",
+	},
+	recorderGone: {
+		message: "The recorder bar stopped working",
+		detail:
+			"The recording has ended. What was recorded until then is in your library, unless nothing was written yet.",
 	},
 	notSaved: {
 		message: "The recording isn't in your library yet",
@@ -791,9 +950,10 @@ export function registerClipKeep(clipKeepHost: ClipKeepHost) {
 		saving = state.saving === true;
 	});
 
-	ipcMain.handle("clipkeep:overlay-init", (event) => overlayInits.get(event.sender.id) ?? null);
+	ipcMain.handle("clipkeep:overlay-init", (event) => selectors.get(event.sender.id)?.given ?? null);
+	ipcMain.on("clipkeep:overlay-drawn", (event) => selectors.get(event.sender.id)?.drawn());
 	ipcMain.on("clipkeep:overlay-done", (event, rect: Rect | null) => {
-		const init = overlayInits.get(event.sender.id);
+		const init = selectors.get(event.sender.id)?.init;
 		if (!init) return;
 		finishPicking?.(event.sender.id, rect ? clampRect(rect, init) : null);
 	});
@@ -963,6 +1123,11 @@ export function registerClipKeep(clipKeepHost: ClipKeepHost) {
 		(error) => log("WARN", "browser", "The browser extension couldn't be put in place:", error),
 	);
 	registerHotkeys();
+	screen.on("display-added", screensChanged);
+	screen.on("display-removed", screensChanged);
+	screen.on("display-metrics-changed", screensChanged);
+	// After the recorder bar, which is what the person is waiting for at the start.
+	prepareSelectors(2000);
 	guardQuit();
 	startUpdates({
 		changed: settingsChanged,

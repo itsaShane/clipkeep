@@ -7,6 +7,7 @@ import {
 	endApp,
 	filesIn,
 	isOpen,
+	isPicking,
 	launchApp,
 	libraryIn,
 	makeClip,
@@ -118,7 +119,7 @@ test("asking again during the countdown calls the recording off", async () => {
 	await hud.waitForTimeout(700);
 	await hud.evaluate(() => window.clipkeep.captureArea("record"));
 	await hud.waitForTimeout(4000);
-	expect(isOpen(app, "area-overlay")).toBe(false);
+	expect(await isPicking(app)).toBe(false);
 	expect(await isRecording()).toBe(false);
 	expect(filesIn(libraryIn(home), ".mp4")).toEqual([]);
 });
@@ -271,6 +272,95 @@ test("a disk that fills up ends the recording, and keeps what there is", async (
 	expect(await isRecording()).toBe(false);
 });
 
+/** Have the app think it's on Windows, where a program of its own does the recording. */
+const recordWith = async (script: string) => {
+	const helper = path.join(home, "helper.sh");
+	const video = clip("helper.mp4", 3);
+	fs.writeFileSync(
+		helper,
+		`#!/bin/sh\nout=$(printf '%s' "$1" | grep -o '[^"]*recording-[0-9]*\\.mp4' | head -n 1)\necho "Recording started"\nsave() { cp '${video}' "$out"; }\n${script}\n`,
+		{ mode: 0o755 },
+	);
+	await app.evaluate((_electron, file) => {
+		process.env.OPENSCREEN_WGC_CAPTURE_EXE = file;
+		process.getSystemVersion = () => "10.0.26300";
+		Object.defineProperty(process, "platform", { value: "win32" });
+	}, helper);
+	await hud.reload();
+	await hud.getByTestId("launch-record-area-button").waitFor();
+};
+const ENDS_BY_ITSELF = "sleep 3; save; echo 'ERROR: Failed to encode WGC frame' >&2; exit 1";
+
+test("a recording program that quits halfway doesn't go unnoticed", async () => {
+	await start();
+	await recordWith(ENDS_BY_ITSELF);
+	await answerDialogs(0);
+	await startArea();
+	await expect.poll(isRecording, { timeout: 15_000 }).toBe(true);
+	// Nobody presses stop.
+	await expect.poll(() => filesIn(libraryIn(home), ".mp4").length, { timeout: 15_000 }).toBe(1);
+	await expect.poll(messages).toContain("The recording ended early");
+	expect(await isRecording()).toBe(false);
+});
+
+test("an original that can't be deleted yet doesn't make a saved recording look lost", async () => {
+	await start();
+	await recordWith(ENDS_BY_ITSELF);
+	await answerDialogs(0);
+	const work = await app.evaluate(({ app: a }) => {
+		const files = process.getBuiltinModule("node:fs/promises");
+		const { rename, rm, unlink } = files;
+		// The library is on another drive, and a virus scanner holds on to the original.
+		const isOriginal = (file: unknown) => /recording-\d+\.mp4$/.test(String(file));
+		const refuse = (code: string) => Promise.reject(Object.assign(new Error(code), { code }));
+		files.rename = (from, to) => (isOriginal(from) ? refuse("EXDEV") : rename(from, to));
+		files.rm = (file, options) => (isOriginal(file) ? refuse("EBUSY") : rm(file, options));
+		files.unlink = (file) => (isOriginal(file) ? refuse("EBUSY") : unlink(file));
+		return `${a.getPath("userData")}/recordings`;
+	});
+	await startArea();
+	await expect.poll(messages, { timeout: 20_000 }).toEqual(["The recording ended early"]);
+	expect(filesIn(libraryIn(home), ".mp4")).toHaveLength(1);
+	expect(filesIn(work, ".discarded")).toHaveLength(1);
+	await app.evaluate(({ app: electronApp }) => electronApp.exit(0)).catch(() => undefined);
+
+	// It isn't taken for a second recording at the next start.
+	await start();
+	await expect
+		.poll(() => fs.readdirSync(work).filter((name) => /^recording-/.test(name)))
+		.toEqual([]);
+	expect(filesIn(libraryIn(home), ".mp4")).toHaveLength(1);
+});
+
+const crashRecorder = () =>
+	app.evaluate(({ BrowserWindow }) =>
+		BrowserWindow.getAllWindows()
+			.find((win) => win.webContents.getURL().includes("hud-overlay"))
+			?.webContents.forcefullyCrashRenderer(),
+	);
+for (const [what, script] of [
+	["the browser's recorder", null],
+	["a program of its own", 'read stop; save; echo "Recording stopped. Output path: $out"'],
+] as const) {
+	test(`a recorder bar that crashes is replaced, and its recording saved (${what})`, async () => {
+		await start();
+		if (script) await recordWith(script);
+		await answerDialogs(0);
+		await startArea();
+		await expect.poll(isRecording, { timeout: 15_000 }).toBe(true);
+		await hud.waitForTimeout(5000);
+		await crashRecorder();
+		await expect.poll(() => filesIn(libraryIn(home), ".mp4").length, { timeout: 15_000 }).toBe(1);
+		await expect.poll(messages).toEqual(["The recorder bar stopped working"]);
+
+		// The new one works.
+		await expect.poll(isRecording, { timeout: 15_000 }).toBe(false);
+		hud = await windowOf(app, "hud-overlay");
+		await startArea();
+		await expect.poll(isRecording, { timeout: 15_000 }).toBe(true);
+	});
+}
+
 test("a recording that can't be saved is kept, and saved at the next start", async () => {
 	await start();
 	await answerDialogs(0);
@@ -375,6 +465,17 @@ test("undo while editing a text on a screenshot leaves one text", async () => {
 	await redo.click();
 	await expect(redo).toBeDisabled();
 
+	// The same goes for the keyboard, once the text no longer has it.
+	await editor.mouse.dblclick(at[0] + 15, at[1]);
+	const input = editor.getByTestId("annotate-text-input");
+	await input.fill("Hello once more");
+	await input.evaluate((element) => element.blur());
+	await editor.keyboard.press("Control+z");
+	await expect(input).toHaveCount(0);
+	await expect(redo).toBeEnabled();
+	await editor.keyboard.press("Control+y");
+	await expect(redo).toBeDisabled();
+
 	// Ctrl+S also works in the middle of typing.
 	await editor.mouse.dblclick(at[0] + 15, at[1]);
 	await editor.getByTestId("annotate-text-input").press("Control+s");
@@ -393,8 +494,8 @@ test("a shortcut pressed right after the extension's button wins", async () => {
 		socket.on("close", () => resolve());
 	});
 	void hud.evaluate(() => window.clipkeep.captureArea("record")).catch(() => undefined);
-	await windowOf(app, "area-overlay");
+	await expect.poll(() => isPicking(app)).toBe(true);
 	await hud.waitForTimeout(1500);
-	expect(isOpen(app, "area-overlay")).toBe(true);
+	expect(await isPicking(app)).toBe(true);
 	expect(await isRecording()).toBe(false);
 });

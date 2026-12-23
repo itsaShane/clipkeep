@@ -7,7 +7,7 @@ import { pathToFileURL } from "node:url";
 import { app, clipboard, nativeImage, shell } from "electron";
 import { captureBaseName, sanitizeFileName } from "../../src/clipkeep/names";
 import type { ActionResult, LibraryItem } from "../../src/clipkeep/types";
-import { finishDiscarding } from "./discard";
+import { discardRecordingFile, finishDiscarding } from "./discard";
 import { log } from "./log";
 import { isReadableVideo, remuxToMp4 } from "./remux";
 import { getLibraryDir } from "./settings";
@@ -127,7 +127,8 @@ async function moveInto(from: string, dir: string, base: string, ext: string): P
 	try {
 		await fs.copyFile(from, part);
 		const target = await placeFile(part, dir, base, ext);
-		await fs.unlink(from);
+		// It is saved by now. An original that is still held open must not make it look otherwise.
+		await discardRecordingFile(from);
 		return target;
 	} catch (error) {
 		await removeQuietly(part);
@@ -158,7 +159,8 @@ export async function publishRecording(
 	const part = path.join(libraryDir, `${base}-${randomUUID()}.mp4${PART}`);
 	if (!alreadyFinal && (await remuxToMp4(rawPath, part))) {
 		finished = await placeFile(part, libraryDir, base, ".mp4");
-		await removeQuietly(rawPath);
+		// One that can't be deleted yet would be saved a second time at the next start.
+		await discardRecordingFile(rawPath);
 	} else if (keepIfUnreadable && !(await isReadableVideo(rawPath))) {
 		throw new UnreadableRecording();
 	} else {

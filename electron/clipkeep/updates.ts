@@ -105,6 +105,11 @@ function install() {
 	app.quit();
 }
 
+/** The person chose to stay, so quitting later on is only quitting. */
+export function forgetInstall() {
+	installOnQuit = false;
+}
+
 /** Everything is closed by now. The setup runs without questions and starts ClipKeep again. */
 function startSetup(event: Electron.Event) {
 	if (!installOnQuit || !file) return;
@@ -155,6 +160,8 @@ async function lookByItself() {
 	// A message about an update must not end up in a recording.
 	if (updates === "off" || host.isBusy() || Date.now() - lastLook < DAY_MS) return;
 	await check();
+	// The person may have changed their mind while it was looking.
+	if (getSettings().updates === "off") return;
 	if (state.status === "available" && updates === "download") await download();
 	if (!release || !["available", "ready"].includes(state.status)) return;
 	if (toldAbout === release.version || host.isBusy()) return;

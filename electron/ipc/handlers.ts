@@ -36,7 +36,7 @@ import type {
 	ProjectFileResult,
 	ProjectPathResult,
 } from "../../src/native/contracts";
-import { clearRecordingArea } from "../clipkeep";
+import { clearRecordingArea, stopRecording } from "../clipkeep";
 import { discardRecordingFile } from "../clipkeep/discard";
 import {
 	cursorSidecarPath,
@@ -45,6 +45,7 @@ import {
 	writeWhole,
 } from "../clipkeep/library";
 import { readLog } from "../clipkeep/log";
+import { isReadableVideo } from "../clipkeep/remux";
 import { getLibraryDir } from "../clipkeep/settings";
 import { mainT } from "../i18n";
 import { RECORDINGS_DIR } from "../main";
@@ -52,7 +53,7 @@ import { createCursorRecordingSession } from "../native-bridge/cursor/recording/
 import { requestMacCursorAccessibilityAccess } from "../native-bridge/cursor/recording/macNativeCursorRecordingSession";
 import type { CursorRecordingSession } from "../native-bridge/cursor/recording/session";
 import { patchWebmDurationOnDisk } from "../recording/webm-duration";
-import { endCaptureHelper } from "./captureHelper";
+import { askToStop, endCaptureHelper, followCaptureHelper, hasClosed } from "./captureHelper";
 import { registerNativeBridgeHandlers } from "./nativeBridge";
 import { RecordingStreamRegistry, registerRecordingStreamHandlers } from "./recordingStream";
 
@@ -984,8 +985,7 @@ function waitForNativeWindowsCaptureStart(proc: ChildProcessWithoutNullStreams) 
 			reject(new Error("Timed out waiting for native Windows capture to start"));
 		}, 12000);
 
-		const onOutput = (chunk: Buffer) => {
-			nativeWindowsCaptureOutput += chunk.toString();
+		const onOutput = () => {
 			if (nativeWindowsCaptureOutput.includes("Recording started")) {
 				cleanup();
 				resolve();
@@ -1034,9 +1034,6 @@ function waitForNativeWindowsCaptureStop(proc: ChildProcessWithoutNullStreams) {
 				),
 			);
 		}, NATIVE_WINDOWS_CAPTURE_STOP_TIMEOUT_MS);
-		const onOutput = (chunk: Buffer) => {
-			nativeWindowsCaptureOutput += chunk.toString();
-		};
 		const onClose = (code: number | null) => {
 			cleanup();
 			const match = nativeWindowsCaptureOutput.match(/Recording stopped\. Output path: (.+)/);
@@ -1061,17 +1058,28 @@ function waitForNativeWindowsCaptureStop(proc: ChildProcessWithoutNullStreams) {
 		};
 		const cleanup = () => {
 			clearTimeout(timer);
-			proc.stdout.off("data", onOutput);
-			proc.stderr.off("data", onOutput);
 			proc.off("close", onClose);
 			proc.off("error", onError);
 		};
 
-		proc.stdout.on("data", onOutput);
-		proc.stderr.on("data", onOutput);
 		proc.once("close", onClose);
 		proc.once("error", onError);
+		if (hasClosed(proc)) onClose(proc.exitCode);
 	});
+}
+
+/**
+ * A helper that runs into trouble finishes its file before it reports that and quits, so what was
+ * recorded until then can usually be played.
+ */
+async function keepWhatThereIs(
+	proc: ChildProcessWithoutNullStreams,
+	filePath: string | null,
+	error: unknown,
+): Promise<string> {
+	if (!filePath || !hasClosed(proc) || !(await isReadableVideo(filePath))) throw error;
+	console.warn("[native-capture] the helper failed, but its file can be played:", error);
+	return filePath;
 }
 
 function readNativeWindowsWebcamFormat(output: string) {
@@ -1244,6 +1252,7 @@ function waitForNativeMacCaptureStop(proc: ChildProcessWithoutNullStreams) {
 		proc.once("close", onClose);
 		proc.once("error", onError);
 		inspectNativeMacCaptureOutput();
+		if (hasClosed(proc)) onClose(proc.exitCode);
 	});
 }
 
@@ -1611,7 +1620,7 @@ export function registerIpcHandlers(
 
 	ipcMain.handle(
 		"start-native-windows-recording",
-		async (_, request: NativeWindowsRecordingRequest) => {
+		async (event, request: NativeWindowsRecordingRequest) => {
 			try {
 				if (!isWindowsGraphicsCaptureOsSupported()) {
 					return {
@@ -1746,8 +1755,18 @@ export function registerIpcHandlers(
 					windowsHide: true,
 				});
 				nativeWindowsCaptureProcess = proc;
+				const collect = (chunk: Buffer) => {
+					// A helper on its way out must not add to what the next one says.
+					if (nativeWindowsCaptureProcess === proc) nativeWindowsCaptureOutput += chunk.toString();
+				};
+				proc.stdout.on("data", collect);
+				proc.stderr.on("data", collect);
+				followCaptureHelper(proc, () => {
+					if (nativeWindowsCaptureProcess === proc) stopRecording();
+				});
 
 				await waitForNativeWindowsCaptureStart(proc);
+				if (event.sender.isDestroyed()) throw new Error("The recorder bar is gone");
 				const captureStartedAtMs = Date.now();
 				nativeWindowsCursorOffsetMs = Math.max(0, captureStartedAtMs - cursorStartTimeMs);
 				const webcamFormat = readNativeWindowsWebcamFormat(nativeWindowsCaptureOutput);
@@ -1787,141 +1806,155 @@ export function registerIpcHandlers(
 		},
 	);
 
-	ipcMain.handle("start-native-mac-recording", async (_, request: NativeMacRecordingRequest) => {
-		try {
-			if (process.platform !== "darwin") {
-				return { success: false, error: "Native macOS capture requires macOS." };
-			}
-			if (nativeMacCaptureProcess) {
-				return { success: false, error: "Native macOS capture is already running." };
-			}
-
-			const helperPath = await findNativeMacCaptureHelperPath();
-			if (!helperPath) {
-				return { success: false, error: "Native macOS capture helper is not available." };
-			}
-
-			if (!request?.source?.sourceId) {
-				return { success: false, error: "Native macOS capture request is missing a source." };
-			}
-
-			const recordingId =
-				typeof request.recordingId === "number" && Number.isFinite(request.recordingId)
-					? request.recordingId
-					: Date.now();
-			const outputPath = path.join(RECORDINGS_DIR, `${RECORDING_FILE_PREFIX}${recordingId}.mp4`);
-			const cursorCaptureMode =
-				normalizeCursorCaptureMode(request.cursor?.mode) ?? "editable-overlay";
+	ipcMain.handle(
+		"start-native-mac-recording",
+		async (event, request: NativeMacRecordingRequest) => {
 			try {
-				await desktopCapturer.getSources({
-					types: ["screen"],
-					thumbnailSize: { width: 1, height: 1 },
-				});
-			} catch {
-				// The helper reports the final ScreenCaptureKit permission status.
-			}
-			if (request.audio?.microphone?.enabled) {
-				const micStatus = systemPreferences.getMediaAccessStatus("microphone");
-				if (micStatus !== "granted") {
-					await systemPreferences.askForMediaAccess("microphone");
+				if (process.platform !== "darwin") {
+					return { success: false, error: "Native macOS capture requires macOS." };
 				}
+				if (nativeMacCaptureProcess) {
+					return { success: false, error: "Native macOS capture is already running." };
+				}
+
+				const helperPath = await findNativeMacCaptureHelperPath();
+				if (!helperPath) {
+					return { success: false, error: "Native macOS capture helper is not available." };
+				}
+
+				if (!request?.source?.sourceId) {
+					return { success: false, error: "Native macOS capture request is missing a source." };
+				}
+
+				const recordingId =
+					typeof request.recordingId === "number" && Number.isFinite(request.recordingId)
+						? request.recordingId
+						: Date.now();
+				const outputPath = path.join(RECORDINGS_DIR, `${RECORDING_FILE_PREFIX}${recordingId}.mp4`);
+				const cursorCaptureMode =
+					normalizeCursorCaptureMode(request.cursor?.mode) ?? "editable-overlay";
+				try {
+					await desktopCapturer.getSources({
+						types: ["screen"],
+						thumbnailSize: { width: 1, height: 1 },
+					});
+				} catch {
+					// The helper reports the final ScreenCaptureKit permission status.
+				}
+				if (request.audio?.microphone?.enabled) {
+					const micStatus = systemPreferences.getMediaAccessStatus("microphone");
+					if (micStatus !== "granted") {
+						await systemPreferences.askForMediaAccess("microphone");
+					}
+				}
+				const sourceDisplay =
+					request.source.type === "display" && typeof request.source.displayId === "number"
+						? (screen.getAllDisplays().find((display) => display.id === request.source.displayId) ??
+							null)
+						: getSelectedDisplay();
+				const bounds = request.source.bounds ?? sourceDisplay?.bounds ?? getSelectedSourceBounds();
+				const config: NativeMacRecordingRequest = {
+					...request,
+					schemaVersion: 1,
+					recordingId,
+					source: {
+						...request.source,
+						bounds,
+					},
+					video: {
+						...request.video,
+						hideSystemCursor: cursorCaptureMode === "editable-overlay",
+					},
+					webcam: {
+						...request.webcam,
+						enabled: false,
+					},
+					cursor: {
+						mode: cursorCaptureMode,
+					},
+					outputs: {
+						screenPath: outputPath,
+						manifestPath: path.join(
+							RECORDINGS_DIR,
+							`${RECORDING_FILE_PREFIX}${recordingId}${RECORDING_SESSION_SUFFIX}`,
+						),
+					},
+				};
+
+				console.info("[native-sck] starting macOS capture", {
+					helperPath,
+					source: config.source,
+					audio: config.audio,
+					webcam: config.webcam,
+					cursor: config.cursor,
+					outputPath,
+				});
+
+				await fs.mkdir(RECORDINGS_DIR, { recursive: true });
+				nativeMacCaptureOutput = "";
+				nativeMacCaptureTargetPath = outputPath;
+				nativeMacCaptureRecordingId = recordingId;
+				nativeMacCursorOffsetMs = 0;
+				nativeMacCursorCaptureMode = cursorCaptureMode;
+				nativeMacCursorRecordingStartMs = 0;
+				nativeMacPauseStartedAtMs = null;
+				nativeMacPauseRanges = [];
+				nativeMacIsPaused = false;
+
+				const cursorStartTimeMs = Date.now();
+				nativeMacCursorRecordingStartMs = cursorStartTimeMs;
+				await startCursorRecording(cursorStartTimeMs, cursorCaptureMode === "system");
+
+				const proc = spawn(helperPath, [JSON.stringify(config)], {
+					cwd: RECORDINGS_DIR,
+					stdio: ["pipe", "pipe", "pipe"],
+				});
+				nativeMacCaptureProcess = proc;
+				attachNativeMacCaptureOutputDrain(proc);
+				const ended = () => {
+					if (nativeMacCaptureProcess === proc) stopRecording();
+				};
+				followCaptureHelper(proc, ended);
+
+				await waitForNativeMacCaptureStart(proc);
+				if (event.sender.isDestroyed()) throw new Error("The recorder bar is gone");
+				// When the system ends the capture, this helper finishes the file but keeps running.
+				const onEvent = (said: Record<string, unknown>) => {
+					if (said.event === "recording-stopped") ended();
+				};
+				nativeMacCaptureEvents.on("helper-event", onEvent);
+				proc.once("close", () => nativeMacCaptureEvents.off("helper-event", onEvent));
+				const captureStartedAtMs = Date.now();
+				nativeMacCursorOffsetMs = Math.max(0, captureStartedAtMs - cursorStartTimeMs);
+
+				const source = selectedSource || { name: "Screen" };
+				if (onRecordingStateChange) {
+					onRecordingStateChange(true, source.name);
+				}
+
+				return {
+					success: true,
+					recordingId,
+					path: outputPath,
+					helperPath,
+				};
+			} catch (error) {
+				console.error("Failed to start native macOS recording:", error);
+				nativeMacCaptureProcess?.kill();
+				nativeMacCaptureProcess = null;
+				nativeMacCaptureTargetPath = null;
+				nativeMacCaptureRecordingId = null;
+				nativeMacCursorOffsetMs = 0;
+				nativeMacCursorCaptureMode = "editable-overlay";
+				nativeMacCursorRecordingStartMs = 0;
+				nativeMacPauseStartedAtMs = null;
+				nativeMacPauseRanges = [];
+				nativeMacIsPaused = false;
+				await stopCursorRecording();
+				return { success: false, error: error instanceof Error ? error.message : String(error) };
 			}
-			const sourceDisplay =
-				request.source.type === "display" && typeof request.source.displayId === "number"
-					? (screen.getAllDisplays().find((display) => display.id === request.source.displayId) ??
-						null)
-					: getSelectedDisplay();
-			const bounds = request.source.bounds ?? sourceDisplay?.bounds ?? getSelectedSourceBounds();
-			const config: NativeMacRecordingRequest = {
-				...request,
-				schemaVersion: 1,
-				recordingId,
-				source: {
-					...request.source,
-					bounds,
-				},
-				video: {
-					...request.video,
-					hideSystemCursor: cursorCaptureMode === "editable-overlay",
-				},
-				webcam: {
-					...request.webcam,
-					enabled: false,
-				},
-				cursor: {
-					mode: cursorCaptureMode,
-				},
-				outputs: {
-					screenPath: outputPath,
-					manifestPath: path.join(
-						RECORDINGS_DIR,
-						`${RECORDING_FILE_PREFIX}${recordingId}${RECORDING_SESSION_SUFFIX}`,
-					),
-				},
-			};
-
-			console.info("[native-sck] starting macOS capture", {
-				helperPath,
-				source: config.source,
-				audio: config.audio,
-				webcam: config.webcam,
-				cursor: config.cursor,
-				outputPath,
-			});
-
-			await fs.mkdir(RECORDINGS_DIR, { recursive: true });
-			nativeMacCaptureOutput = "";
-			nativeMacCaptureTargetPath = outputPath;
-			nativeMacCaptureRecordingId = recordingId;
-			nativeMacCursorOffsetMs = 0;
-			nativeMacCursorCaptureMode = cursorCaptureMode;
-			nativeMacCursorRecordingStartMs = 0;
-			nativeMacPauseStartedAtMs = null;
-			nativeMacPauseRanges = [];
-			nativeMacIsPaused = false;
-
-			const cursorStartTimeMs = Date.now();
-			nativeMacCursorRecordingStartMs = cursorStartTimeMs;
-			await startCursorRecording(cursorStartTimeMs, cursorCaptureMode === "system");
-
-			const proc = spawn(helperPath, [JSON.stringify(config)], {
-				cwd: RECORDINGS_DIR,
-				stdio: ["pipe", "pipe", "pipe"],
-			});
-			nativeMacCaptureProcess = proc;
-			attachNativeMacCaptureOutputDrain(proc);
-
-			await waitForNativeMacCaptureStart(proc);
-			const captureStartedAtMs = Date.now();
-			nativeMacCursorOffsetMs = Math.max(0, captureStartedAtMs - cursorStartTimeMs);
-
-			const source = selectedSource || { name: "Screen" };
-			if (onRecordingStateChange) {
-				onRecordingStateChange(true, source.name);
-			}
-
-			return {
-				success: true,
-				recordingId,
-				path: outputPath,
-				helperPath,
-			};
-		} catch (error) {
-			console.error("Failed to start native macOS recording:", error);
-			nativeMacCaptureProcess?.kill();
-			nativeMacCaptureProcess = null;
-			nativeMacCaptureTargetPath = null;
-			nativeMacCaptureRecordingId = null;
-			nativeMacCursorOffsetMs = 0;
-			nativeMacCursorCaptureMode = "editable-overlay";
-			nativeMacCursorRecordingStartMs = 0;
-			nativeMacPauseStartedAtMs = null;
-			nativeMacPauseRanges = [];
-			nativeMacIsPaused = false;
-			await stopCursorRecording();
-			return { success: false, error: error instanceof Error ? error.message : String(error) };
-		}
-	});
+		},
+	);
 
 	ipcMain.handle("pause-native-mac-recording", async () => {
 		if (process.platform !== "darwin") {
@@ -2019,7 +2052,7 @@ export function registerIpcHandlers(
 		}
 	});
 
-	ipcMain.handle("stop-native-windows-recording", async (_, discard?: boolean) => {
+	async function stopNativeWindows(discard?: boolean) {
 		const proc = nativeWindowsCaptureProcess;
 		const preferredPath = nativeWindowsCaptureTargetPath;
 		const preferredWebcamPath = nativeWindowsCaptureWebcamTargetPath;
@@ -2030,11 +2063,14 @@ export function registerIpcHandlers(
 			return { success: false, error: "Native Windows capture is not running." };
 		}
 
+		const endedEarly = hasClosed(proc);
 		try {
 			completeNativeWindowsCursorPauseRange();
 			const stoppedPathPromise = waitForNativeWindowsCaptureStop(proc);
-			proc.stdin.write("stop\n");
-			const stoppedPath = await stoppedPathPromise;
+			askToStop(proc);
+			const stoppedPath = await stoppedPathPromise.catch((error) =>
+				keepWhatThereIs(proc, preferredPath, error),
+			);
 			const screenVideoPath = stoppedPath || preferredPath;
 			if (!screenVideoPath) {
 				throw new Error("Native Windows capture did not return an output path.");
@@ -2080,6 +2116,7 @@ export function registerIpcHandlers(
 				success: true,
 				path: screenVideoPath,
 				session,
+				endedEarly,
 				message: "Native Windows recording session stored successfully",
 			};
 		} catch (error) {
@@ -2109,9 +2146,12 @@ export function registerIpcHandlers(
 				onRecordingStateChange(false, source.name);
 			}
 		}
-	});
+	}
+	ipcMain.handle("stop-native-windows-recording", (_, discard?: boolean) =>
+		stopNativeWindows(discard),
+	);
 
-	ipcMain.handle("stop-native-mac-recording", async (_, discard?: boolean) => {
+	async function stopNativeMac(discard?: boolean) {
 		if (process.platform !== "darwin") {
 			return { success: false, error: "Native macOS capture requires macOS." };
 		}
@@ -2125,11 +2165,14 @@ export function registerIpcHandlers(
 			return { success: false, error: "Native macOS capture is not running." };
 		}
 
+		const endedEarly = hasClosed(proc) || nativeMacCaptureOutput.includes('"recording-stopped"');
 		try {
 			completeNativeMacCursorPauseRange();
 			const stoppedPathPromise = waitForNativeMacCaptureStop(proc);
-			proc.stdin.write("stop\n");
-			const stoppedPath = await stoppedPathPromise;
+			askToStop(proc);
+			const stoppedPath = await stoppedPathPromise.catch((error) =>
+				keepWhatThereIs(proc, preferredPath, error),
+			);
 			const screenVideoPath = stoppedPath || preferredPath;
 			if (!screenVideoPath) {
 				throw new Error("Native macOS capture did not return an output path.");
@@ -2168,6 +2211,7 @@ export function registerIpcHandlers(
 				success: true,
 				path: screenVideoPath,
 				session,
+				endedEarly,
 				message: "Native macOS recording session stored successfully",
 			};
 		} catch (error) {
@@ -2194,7 +2238,8 @@ export function registerIpcHandlers(
 				onRecordingStateChange(false, source.name);
 			}
 		}
-	});
+	}
+	ipcMain.handle("stop-native-mac-recording", (_, discard?: boolean) => stopNativeMac(discard));
 
 	// Adds the webcam next to a finished screen recording, without touching the recording itself.
 	ipcMain.handle(
@@ -2258,6 +2303,17 @@ export function registerIpcHandlers(
 	// Chunks append as they arrive so the renderer never buffers the full video (#616).
 	const recordingStreams = new RecordingStreamRegistry();
 	registerRecordingStreamHandlers(ipcMain, recordingStreams, resolveRecordingOutputPath);
+
+	/** The recorder bar is gone. Finish the files it was recording to, so that they can be saved. */
+	async function finishWithoutRecorder(wasRecording: boolean) {
+		if (wasRecording) {
+			if (nativeWindowsCaptureProcess) await stopNativeWindows();
+			if (nativeMacCaptureProcess) await stopNativeMac();
+		}
+		await recordingStreams.finalizeAll();
+		await stopCursorRecording();
+		onRecordingStateChange?.(false, selectedSource?.name ?? "Screen");
+	}
 
 	ipcMain.handle("store-recorded-session", async (_, payload: StoreRecordedSessionInput) => {
 		try {
@@ -2963,4 +3019,6 @@ export function registerIpcHandlers(
 		loadCursorRecordingData: readCursorRecordingFile,
 		loadCursorTelemetry: readCursorTelemetryFile,
 	});
+
+	return { finishWithoutRecorder };
 }

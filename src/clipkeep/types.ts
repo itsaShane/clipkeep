@@ -41,7 +41,7 @@ export interface RecorderState {
 	saving: boolean;
 }
 
-export type RecordingTrouble = "endedEarly" | "notSaved" | "noWebcam";
+export type RecordingTrouble = "endedEarly" | "notSaved" | "noWebcam" | "recorderGone";
 
 export interface StartRecordingCommand {
 	/** Area in display-independent pixels, relative to the display being recorded. */
@@ -90,7 +90,10 @@ export interface ClipKeepApi {
 	/** Tell the person about a recording that ended early or isn't in the library yet. */
 	recordingTrouble: (kind: RecordingTrouble) => void;
 	getCountdownSeconds: () => Promise<number>;
+	/** Waits until an area is asked for: the window is loaded well before that. */
 	overlayInit: () => Promise<OverlayInit | null>;
+	/** The picture is on the window, so it can be shown. */
+	overlayDrawn: () => void;
 	overlayDone: (rect: Rect | null) => void;
 	overlayCancel: () => void;
 	popupData: () => Promise<PopupData | null>;

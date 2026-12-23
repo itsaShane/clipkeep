@@ -67,6 +67,11 @@ export class RecordingStreamRegistry {
 		return true;
 	}
 
+	/** Flush and close every stream, keeping the files. */
+	async finalizeAll(): Promise<void> {
+		await Promise.all([...this.streams.keys()].map((fileName) => this.finalize(fileName)));
+	}
+
 	/**
 	 * Close the stream (if any) and delete the partial file, so a discarded or
 	 * failed recording doesn't leak descriptors or orphan partial files on disk.

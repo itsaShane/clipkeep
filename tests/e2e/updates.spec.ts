@@ -108,6 +108,43 @@ test("checks, downloads and installs one click at a time", async () => {
 	]);
 });
 
+test("choosing to go on recording also calls the update off", async () => {
+	const library = await openSettings();
+	await library.getByRole("button", { name: "Check now" }).click();
+	await library.getByRole("button", { name: "Download", exact: true }).click();
+	await expect(library.getByText("Version 99.0.0 is ready")).toBeVisible();
+	await app.evaluate(({ dialog }) => {
+		// The platform is only pretend, so this has to use the browser's own recorder.
+		Object.defineProperty(process, "platform", { value: "linux" });
+		dialog.showMessageBox = (async () => {
+			Object.assign(globalThis, { wasAsked: true });
+			return { response: 0, checkboxChecked: false };
+		}) as typeof dialog.showMessageBox;
+	});
+	await hud.getByTestId("launch-record-area-button").click();
+	const overlay = await windowOf(app, "area-overlay");
+	await overlay.getByTestId("area-overlay").waitFor();
+	await overlay.mouse.click(300, 300).catch(() => undefined);
+	const timer = hud.getByRole("button", { name: /\d+:\d\d/ });
+	await expect(timer).toBeVisible({ timeout: 15_000 });
+	await hud.waitForTimeout(1500);
+
+	await library.getByRole("button", { name: "Restart and update" }).click();
+	await expect.poll(() => app.evaluate(() => "wasAsked" in globalThis)).toBe(true);
+	await app.evaluate(({ BrowserWindow }) => {
+		for (const win of BrowserWindow.getAllWindows()) {
+			if (win.webContents.getURL().includes("hud-overlay")) {
+				win.webContents.send("stop-recording-from-tray");
+			}
+		}
+	});
+	await windowOf(app, "saved-popup");
+	const exited = new Promise((resolve) => app.process().once("exit", resolve));
+	await app.evaluate(({ app: electronApp }) => electronApp.quit()).catch(() => undefined);
+	await exited;
+	expect(fs.existsSync(path.join(home, "started.json"))).toBe(false);
+});
+
 test("looks by itself only after that is chosen, and can go back offline", async () => {
 	const library = await openSettings();
 	const choice = library.getByLabel("Look for updates by itself");

@@ -11,7 +11,16 @@ import {
 	type Page,
 	test,
 } from "@playwright/test";
-import { APP_ARGS, envFor, filesIn, launchApp, libraryIn, makeHome, windowOf } from "./launch";
+import {
+	APP_ARGS,
+	envFor,
+	filesIn,
+	isPicking,
+	launchApp,
+	libraryIn,
+	makeHome,
+	windowOf,
+} from "./launch";
 
 /**
  * The extension's capture buttons, through a real browser's native messaging to the real app.
@@ -159,11 +168,10 @@ test("starts a recording, refuses a second, and stops it", async () => {
 test("calls off choosing an area", async () => {
 	await press("Record area");
 	if (!app) throw new Error("no app");
-	await windowOf(app, "area-overlay");
+	const running = app;
+	await expect.poll(() => isPicking(running)).toBe(true);
 	await press("Cancel");
-	await expect
-		.poll(() => app?.windows().some((page) => page.url().includes("area-overlay")))
-		.toBe(false);
+	await expect.poll(() => isPicking(running)).toBe(false);
 	const popup = await openPopup();
 	await expect(popup.getByRole("button", { name: "Record area" })).toBeVisible();
 	if (process.env.SHOTS) {

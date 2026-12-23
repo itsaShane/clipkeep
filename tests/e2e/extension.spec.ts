@@ -206,17 +206,25 @@ test("finds emails that are in pieces, and leaves the text beside whole ones alo
 			`<p id="bold">Ask <span id="jo">jo@<b>example.com</b></span> <i id="after">today</i></p>
 			<p id="all"><span>sam</span><span>@</span><span>example</span><span>.com</span></p>
 			<p id="beside"><span id="name">Acme</span><span id="whole">a@b.co</span></p>
-			<p id="lines">Write @<br>example.com</p><p id="later"><span>kim@</span></p>`,
+			<p id="lines">Write @<br>example.com</p><p id="later"><span>kim@</span></p>
+			<p id="letters">${[..."letters@example.com"].map((one) => `<span>${one}</span>`).join("")}</p>
+			<p id="unseen">un\u00adseen@exam\u200bple.com</p>
+			<p>See <span id="contents" style="display: contents">con@example.com</span></p>`,
 		);
 	});
 	const { host } = new URL(url);
 	await send({ type: "emails", on: true, host });
-	for (const hidden of ["#jo", "#all", "#whole"]) {
+	for (const hidden of ["#jo", "#all", "#whole", "#letters", "#unseen"]) {
 		expect(await isBlurred(page, hidden), hidden).toBe(true);
 	}
 	for (const shown of ["#after", "#name", "#lines", "#later", "h1"]) {
 		expect(await isBlurred(page, shown), shown).toBe(false);
 	}
+	// Blurring this one does nothing, so its text is covered instead.
+	const covered = await page.evaluate(() =>
+		[...((CSS.highlights.get("clipkeep-email") ?? []) as Iterable<Range>)].map(String),
+	);
+	expect(covered).toEqual(["con@example.com"]);
 	await page.evaluate(() =>
 		document.querySelector("#later")?.insertAdjacentHTML("beforeend", "<b>example.com</b>"),
 	);
@@ -296,16 +304,23 @@ test("hides emails in web components and in text with nothing around it", async 
 		class Late extends HTMLElement {}
 		customElements.define("x-late", Late);
 		const element = document.createElement("x-late");
-		document.body.append(element);
+		const later = document.createElement("x-late");
+		document.body.append(element, later);
 		const { roots } = window as unknown as { roots: Record<string, ShadowRoot> };
 		roots.open.innerHTML = "<section>cat@example.com</section>";
 		setTimeout(() => {
 			roots.late = element.attachShadow({ mode: "closed" });
 			roots.late.innerHTML = "<p>dan@example.com</p>";
 		}, 100);
+		setTimeout(() => {
+			roots.later = later.attachShadow({ mode: "open" });
+			roots.later.innerHTML = "<p>fay@example.com</p>";
+		}, 2500);
 	});
 	await expect.poll(() => filterIn("open", "section")).toContain("blur");
-	await expect.poll(() => filterIn("late", "p").catch(() => "")).toContain("blur");
+	for (const which of ["late", "later"]) {
+		await expect.poll(() => filterIn(which, "p").catch(() => "")).toContain("blur");
+	}
 
 	// Text straight in the page: only that text may go, and the page stays readable.
 	await page.evaluate(() => document.body.append("Ask eve@example.com"));

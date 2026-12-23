@@ -579,6 +579,7 @@ export function useScreenRecorder(): UseScreenRecorderReturn {
 
 				await finishAndQuickSave();
 				if (webcamLost) window.clipkeep.recordingTrouble("noWebcam");
+				if (result.endedEarly) window.clipkeep.recordingTrouble("endedEarly");
 				return true;
 			} catch (error) {
 				console.error("Error saving native Windows recording:", error);
@@ -665,6 +666,7 @@ export function useScreenRecorder(): UseScreenRecorderReturn {
 
 				await finishAndQuickSave();
 				if (webcamLost) window.clipkeep.recordingTrouble("noWebcam");
+				if (result.endedEarly) window.clipkeep.recordingTrouble("endedEarly");
 				return true;
 			} catch (error) {
 				console.error("Error saving native macOS recording:", error);

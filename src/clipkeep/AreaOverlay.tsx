@@ -15,6 +15,17 @@ function rectBetween(a: Point, b: Point): Rect {
 	};
 }
 
+/** Two frames later the picture is on the window. Hidden windows may get no frames, so don't rely on it. */
+function whenDrawn(done: () => void) {
+	const timer = setTimeout(done, 150);
+	requestAnimationFrame(() =>
+		requestAnimationFrame(() => {
+			clearTimeout(timer);
+			done();
+		}),
+	);
+}
+
 /** Below this a press counts as a click, which picks the whole screen. */
 const CLICK_SLOP = 6;
 
@@ -56,7 +67,6 @@ export function AreaOverlay() {
 		<div
 			data-testid="area-overlay"
 			className="fixed inset-0 cursor-crosshair select-none overflow-hidden bg-black"
-			style={{ backgroundImage: `url(${init.image})`, backgroundSize: "100% 100%" }}
 			onPointerDown={(event) => {
 				if (event.button !== 0) {
 					window.clipkeep.overlayCancel();
@@ -72,6 +82,14 @@ export function AreaOverlay() {
 			onPointerUp={(event) => finish({ x: event.clientX, y: event.clientY })}
 			onContextMenu={(event) => event.preventDefault()}
 		>
+			<img
+				src={init.image}
+				alt=""
+				decoding="sync"
+				draggable={false}
+				className="pointer-events-none absolute inset-0 h-full w-full max-w-none"
+				onLoad={() => whenDrawn(window.clipkeep.overlayDrawn)}
+			/>
 			{dragging ? (
 				<div
 					className="pointer-events-none absolute outline outline-2 outline-[#34B27B]"

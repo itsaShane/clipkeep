@@ -297,6 +297,7 @@ const clipkeep: ClipKeepApi = {
 	setRecorderState: (state) => ipcRenderer.send("clipkeep:recorder-state", state),
 	getCountdownSeconds: () => ipcRenderer.invoke("clipkeep:countdown"),
 	overlayInit: () => ipcRenderer.invoke("clipkeep:overlay-init"),
+	overlayDrawn: () => ipcRenderer.send("clipkeep:overlay-drawn"),
 	overlayDone: (rect) => ipcRenderer.send("clipkeep:overlay-done", rect),
 	overlayCancel: () => ipcRenderer.send("clipkeep:overlay-cancel"),
 	popupData: () => ipcRenderer.invoke("clipkeep:popup-data"),

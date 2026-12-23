@@ -5,7 +5,11 @@
 	/** A frame without an address of its own belongs to the page that made it. */
 	const HOST = location.host || (self.origin === "null" ? "" : new URL(self.origin).host);
 	const KEY = `site:${HOST}`;
-	const EMAIL = /[\w.+-]+@[\w-]+(\.[\w-]+)+/;
+	/** Characters nobody sees, such as a soft hyphen, which a page may put inside an email. */
+	const UNSEEN = "\\u00ad\\u200b-\\u200d\\u2060\\ufeff";
+	const EMAIL = new RegExp(`[\\w.+${UNSEEN}-]+@[\\w${UNSEEN}-]+(\\.[\\w${UNSEEN}-]+)+`);
+	/** No email is longer than this. */
+	const EMAIL_LENGTH = 254;
 	const EMAIL_MARK = "data-clipkeep-email";
 	const HIDE = "filter: blur(12px) !important; user-select: none !important;";
 	/** For text that has no element around it to blur. */
@@ -41,12 +45,15 @@
 
 	const NOT_SHOWN = new Set(["SCRIPT", "STYLE", "NOSCRIPT", "TITLE", "TEMPLATE"]);
 	const TOO_BIG = new Set(["BODY", "HTML"]);
+	/** Whether blurring an element does anything: one that is laid out as if it weren't there can't. */
+	const canBlur = (element) =>
+		!TOO_BIG.has(element.tagName) && getComputedStyle(element).display !== "contents";
 	const loose = new Highlight();
 	let looseRanges = new WeakMap();
-	/** Hides a piece of text through what is around it, or by itself when that is the whole page. */
+	/** Hides a piece of text through what is around it, or by itself when that isn't possible. */
 	function hideText(text) {
 		const parent = text.parentElement;
-		if (parent && !TOO_BIG.has(parent.tagName)) {
+		if (parent && canBlur(parent)) {
 			parent.setAttribute(EMAIL_MARK, "");
 			return;
 		}
@@ -81,7 +88,8 @@
 			["nextNode", "push"],
 		]) {
 			walker.currentNode = node;
-			for (let left = 12; left > 0; left--) {
+			// Some pages put every letter in an element of its own.
+			for (let left = EMAIL_LENGTH; left > 0; ) {
 				const next = walker[step]();
 				if (!next || next === block) break;
 				if (next.nodeType === Node.ELEMENT_NODE) {
@@ -90,6 +98,7 @@
 				}
 				if (blockOf(next) !== block) break;
 				pieces[add](next);
+				left -= Math.max(1, next.length);
 			}
 		}
 		// Whole emails are hidden already, and mustn't take the text beside them along.
@@ -106,7 +115,7 @@
 		range.setStart(parts[0], 0);
 		range.setEnd(parts.at(-1), parts.at(-1).length);
 		const around = range.commonAncestorContainer;
-		if (around instanceof Element && !TOO_BIG.has(around.tagName)) {
+		if (around instanceof Element && canBlur(around)) {
 			around.setAttribute(EMAIL_MARK, "");
 		} else {
 			for (const part of parts) hideText(part);
@@ -144,7 +153,7 @@
 	 * styles and searches stop at their edge.
 	 */
 	const shadows = new Map();
-	/** Components that have no inside yet, and for how long they have been ready to make one. */
+	/** Components that have no inside yet, and for how many frames they have been ready to make one. */
 	const waiting = new Map();
 	const CAN_HAVE_SHADOW = new Set(
 		"ARTICLE ASIDE BLOCKQUOTE BODY DIV FOOTER H1 H2 H3 H4 H5 H6 HEADER MAIN NAV P SECTION SPAN".split(
@@ -181,8 +190,13 @@
 
 	function tendShadows() {
 		for (const [element, frames] of waiting) {
-			if (!element.isConnected || frames > 60) waiting.delete(element);
+			if (!element.isConnected) waiting.delete(element);
 			else if (element.matches(":defined")) {
+				// Most never make one, so after the first second look at them only now and then.
+				if (frames > 60 && frames % 20 > 0) {
+					waiting.set(element, frames + 1);
+					continue;
+				}
 				waiting.set(element, frames + 1);
 				enterShadow(element);
 			}
@@ -232,6 +246,10 @@
 		}
 	}
 	document.addEventListener("load", coverNewFrame, true);
+	// Only with all the page's styles there is it certain which elements can be blurred.
+	window.addEventListener("load", () => {
+		if (rules.emails) markEmails(document);
+	});
 
 	document.addEventListener(
 		"input",
@@ -350,7 +368,11 @@
 		save({ ...rules, selectors: [...rules.selectors, selector] });
 	}
 
-	function outline(element) {
+	function outline(target) {
+		let element = target;
+		while (element?.parentElement && getComputedStyle(element).display === "contents") {
+			element = element.parentElement;
+		}
 		hovered = element;
 		if (!ui) return;
 		const box = element?.getBoundingClientRect();
@@ -378,7 +400,11 @@
 			swallow(event);
 			if (hovered) choose(hovered, event.shiftKey);
 		},
-		pointerdown: swallow,
+		pointerdown(event) {
+			// A finger points at nothing until it touches the screen.
+			if (event.pointerType !== "mouse") handlers.pointermove(event);
+			swallow(event);
+		},
 		pointerup: swallow,
 		mousedown: swallow,
 		mouseup: swallow,

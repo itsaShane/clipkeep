@@ -10,6 +10,7 @@ import {
 	type Page,
 	test,
 } from "@playwright/test";
+import { endApp, isPicking } from "./launch";
 
 /**
  * Drives the real app the way a person would. It needs a display it can capture, so on Linux run
@@ -133,8 +134,7 @@ test.beforeAll(async () => {
 });
 
 test.afterAll(async () => {
-	await app?.evaluate(({ app: electronApp }) => electronApp.exit(0)).catch(() => undefined);
-	fs.rmSync(home, { recursive: true, force: true });
+	await endApp(app, home);
 });
 
 test("saves an area screenshot, then hides part of it for good", async () => {
@@ -193,9 +193,7 @@ test("records an area and quick saves it as an MP4", async () => {
 	const overlay = await windowOf("area-overlay");
 	await overlay.getByTestId("area-overlay").waitFor();
 	await drag(overlay, [440, 250], [840, 550]);
-	await expect
-		.poll(() => app.windows().some((page) => page.url().includes("area-overlay")))
-		.toBe(false);
+	await expect.poll(() => isPicking(app)).toBe(false);
 	await hud.waitForTimeout(3500);
 	if (process.env.SHOTS) {
 		execFileSync("import", ["-window", "root", path.join(process.env.SHOTS, "recording.png")]);
