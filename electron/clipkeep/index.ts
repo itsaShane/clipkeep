@@ -1,6 +1,8 @@
+import { execFile } from "node:child_process";
 import fs from "node:fs/promises";
 import { release as systemVersion } from "node:os";
 import path from "node:path";
+import { promisify } from "node:util";
 import {
 	app,
 	type BrowserWindow,
@@ -72,6 +74,7 @@ import {
 	createRegionFrame,
 	createSavedPopup,
 } from "./windows";
+import { printScreenIsFree, quickPicture, startWindowsApi } from "./windowsApi";
 
 /** What the capture tools need from the recorder and editor. */
 export interface ClipKeepHost {
@@ -121,35 +124,60 @@ const message = (error: unknown) => (error instanceof Error ? error.message : St
 
 interface DisplayGrab {
 	display: Display;
-	source: Electron.DesktopCapturerSource;
 	image: NativeImage;
+	/** Known already when the picture was taken in Electron's own way. */
+	source?: Electron.DesktopCapturerSource;
 }
 
+/** What a recording needs to know about a screen. Finding out can take a second or two. */
+const sources = new Map<number, Promise<Electron.DesktopCapturerSource>>();
+
+function sourceOf(display: Display): Promise<Electron.DesktopCapturerSource> {
+	const known = sources.get(display.id);
+	if (known) return known;
+	const finding = desktopCapturer
+		.getSources({ types: ["screen"], thumbnailSize: { width: 1, height: 1 } })
+		.then((all) => pickSource(all, display));
+	sources.set(display.id, finding);
+	// Not remembered, so the next recording asks again.
+	finding.catch(() => sources.delete(display.id));
+	return finding;
+}
+
+function pickSource(all: Electron.DesktopCapturerSource[], display: Display) {
+	const position = screen.getAllDisplays().findIndex((candidate) => candidate.id === display.id);
+	// Some Linux setups leave display_id empty; fall back to matching by position in the list.
+	const source =
+		all.find((candidate) => candidate.display_id === String(display.id)) ?? all[position] ?? all[0];
+	if (!source) throw new Error(NO_PICTURE);
+	return source;
+}
+
+const NO_PICTURE = "The screen could not be captured. Check screen recording permission.";
+
 async function grabDisplays(displays: Display[]): Promise<DisplayGrab[]> {
-	const all = screen.getAllDisplays();
 	const grabs: DisplayGrab[] = [];
 	// Every call takes a picture of every screen, so screens of the same size share one.
 	const bySize = new Map<string, Electron.DesktopCapturerSource[]>();
 	for (const display of displays) {
+		const quick = quickPicture(display);
+		if (quick) {
+			grabs.push({ display, image: quick });
+			continue;
+		}
 		const width = Math.round(display.bounds.width * display.scaleFactor);
 		const height = Math.round(display.bounds.height * display.scaleFactor);
 		const size = `${width}x${height}`;
-		const sources =
+		const found =
 			bySize.get(size) ??
 			(await desktopCapturer.getSources({
 				types: ["screen"],
 				thumbnailSize: { width, height },
 			}));
-		bySize.set(size, sources);
-		// Some Linux setups leave display_id empty; fall back to matching by position in the list.
-		const source =
-			sources.find((candidate) => candidate.display_id === String(display.id)) ??
-			sources[all.findIndex((candidate) => candidate.id === display.id)] ??
-			sources[0];
-		if (!source || source.thumbnail.isEmpty()) {
-			throw new Error("The screen could not be captured. Check screen recording permission.");
-		}
-		grabs.push({ display, source, image: source.thumbnail });
+		bySize.set(size, found);
+		const source = pickSource(found, display);
+		if (source.thumbnail.isEmpty()) throw new Error(NO_PICTURE);
+		grabs.push({ display, image: source.thumbnail, source });
 	}
 	return grabs;
 }
@@ -189,13 +217,19 @@ const HIDING_MS =
 
 /** Take our own floating windows off screen while grabbing, then put them back. */
 async function withoutOwnWindows<T>(work: () => Promise<T>): Promise<T> {
+	const startedAt = Date.now();
 	closePopup();
+	const closedAt = Date.now();
 	const recorder = host.peekRecorder();
 	const wasVisible = alive(recorder) && recorder.isVisible() && !recorder.isMinimized();
-	if (wasVisible) {
-		recorder.hide();
-		await wait(HIDING_MS);
-	}
+	if (wasVisible) recorder.hide();
+	const hiddenAt = Date.now();
+	if (wasVisible) await wait(HIDING_MS);
+	log(
+		"DEBUG",
+		"capture",
+		`Out of the way: ${closedAt - startedAt} ms for the popup, ${hiddenAt - closedAt} for the bar, ${Date.now() - hiddenAt} waiting`,
+	);
 	try {
 		return await work();
 	} finally {
@@ -284,6 +318,7 @@ function prepareSelectors(delay = 1000) {
 /** A selector made for another size or place would not cover its screen. */
 function screensChanged() {
 	dropSpares();
+	sources.clear();
 	prepareSelectors();
 }
 
@@ -341,6 +376,8 @@ async function pickArea(mode: CaptureMode, askedAt: number): Promise<PickedArea 
 					if (win.isDestroyed() || win.isVisible()) return;
 					clearTimeout(givesUp);
 					win.show();
+					// While the person chooses, so the recording doesn't have to wait for it.
+					if (mode === "record" && !grab.source) sourceOf(grab.display).catch(() => undefined);
 					const cursorDisplay = screen.getDisplayNearestPoint(screen.getCursorScreenPoint());
 					if (cursorDisplay.id === grab.display.id) win.focus();
 					const now = Date.now();
@@ -358,6 +395,7 @@ async function pickArea(mode: CaptureMode, askedAt: number): Promise<PickedArea 
 		finishPicking = null;
 		clearTimeout(givesUp);
 		if (escapeWorks) globalShortcut.unregister("Escape");
+		keepPrintScreen();
 		for (const { win } of overlays) if (!win.isDestroyed()) win.destroy();
 		prepareSelectors();
 	}
@@ -444,21 +482,24 @@ async function takeScreenshot(kind: "area" | "screen"): Promise<ActionResult> {
 // ---------------------------------------------------------------- recording
 
 /** Hand a recording to the recorder bar. False if it was called off just before. */
-async function beginRecording(grab: DisplayGrab, region: Rect | null): Promise<boolean> {
-	host.selectSource(grab.source, region);
-	const recorder = await host.getRecorder();
+async function beginRecording(
+	{ display, source: known }: Pick<DisplayGrab, "display" | "source">,
+	region: Rect | null,
+): Promise<boolean> {
+	const [source, recorder] = await Promise.all([known ?? sourceOf(display), host.getRecorder()]);
 	if (calledOff) return false;
+	host.selectSource(source, region);
 	const command: StartRecordingCommand = {
 		region,
-		displaySize: { width: grab.display.bounds.width, height: grab.display.bounds.height },
+		displaySize: { width: display.bounds.width, height: display.bounds.height },
 	};
-	const { width, height } = region ?? grab.display.bounds;
+	const { width, height } = region ?? display.bounds;
 	log(
 		"INFO",
 		"capture",
-		`Asking to record ${region ? "an area" : "the screen"}, ${Math.round(width)}x${Math.round(height)} at ${grab.display.scaleFactor}x`,
+		`Asking to record ${region ? "an area" : "the screen"}, ${Math.round(width)}x${Math.round(height)} at ${display.scaleFactor}x`,
 	);
-	recordingArea = region ? { display: grab.display, region } : null;
+	recordingArea = region ? { display, region } : null;
 	startingAt = Date.now();
 	recorder.webContents.send("clipkeep:start-recording", command);
 	return true;
@@ -492,7 +533,7 @@ async function startRecording(kind: "area" | "screen"): Promise<ActionResult> {
 		}
 		if (kind === "screen") {
 			const display = screen.getDisplayNearestPoint(screen.getCursorScreenPoint());
-			asked = await beginRecording((await grabDisplays([display]))[0], null);
+			asked = await beginRecording({ display }, null);
 		} else {
 			const picked = await withoutOwnWindows(() => pickArea("record", askedAt));
 			if (!picked) return { success: false };
@@ -654,7 +695,10 @@ export function openLibrary() {
 		registerHotkeys();
 	};
 	library.webContents.on("render-process-gone", resumeHotkeys);
-	library.on("focus", retryHotkeys);
+	library.on("focus", () => {
+		retryHotkeys();
+		void lookAtWindowsSwitch();
+	});
 	library.on("closed", () => {
 		library = null;
 		resumeHotkeys();
@@ -791,10 +835,58 @@ function registerHotkeys() {
 		if (hotkeys[action]) register(action, hotkeys[action], () => runCapture(action, "its hotkey"));
 	}
 	if (printScreen !== "windows" && process.platform !== "darwin") {
-		register("printScreen", "PrintScreen", () =>
-			printScreen === "recorder" ? host.showRecorder() : runCapture(printScreen, "Print Screen"),
-		);
+		register("printScreen", "PrintScreen", onPrintScreen);
 	}
+}
+
+function onPrintScreen() {
+	const { printScreen } = getSettings();
+	if (printScreen === "windows") return;
+	setTimeout(keepPrintScreen, 100);
+	if (printScreen === "recorder") host.showRecorder();
+	else runCapture(printScreen, "Print Screen");
+}
+
+/**
+ * While its own switch for the key is on, Windows takes the key away again after a press, and
+ * Electron doesn't notice. So look now and then, and take it back.
+ */
+function keepPrintScreen() {
+	if (hotkeysPaused || process.platform === "darwin") return;
+	if (getSettings().printScreen === "windows") return;
+	const had = registered.has("PrintScreen");
+	const free = printScreenIsFree();
+	if (had && free === false) return;
+	if (had) globalShortcut.unregister("PrintScreen");
+	const has = globalShortcut.register("PrintScreen", onPrintScreen);
+	if (has && free && had) {
+		log("INFO", "capture", "ClipKeep had lost the Print Screen key, and took it back");
+	}
+	if (has === had) return;
+	if (has) registered.add("PrintScreen");
+	else registered.delete("PrintScreen");
+	failedHotkeys = failedHotkeys.filter((name) => name !== "printScreen");
+	if (!has) failedHotkeys.push("printScreen");
+	log(has ? "INFO" : "WARN", "capture", `The Print Screen key is ${has ? "free again" : "taken"}`);
+	settingsChanged();
+}
+
+/** Whether Windows opens Snipping Tool with the key. Windows 11 does so without a choice too. */
+let windowsWantsPrintScreen: boolean | null = null;
+
+async function lookAtWindowsSwitch() {
+	if (process.platform !== "win32") return;
+	const reg = path.join(process.env.SystemRoot ?? "C:\\Windows", "System32", "reg.exe");
+	const { stdout } = await promisify(execFile)(
+		reg,
+		["query", "HKCU\\Control Panel\\Keyboard", "/v", "PrintScreenKeyForSnippingEnabled"],
+		{ windowsHide: true },
+	).catch(() => ({ stdout: "" }));
+	const wants = !/REG_DWORD\s+0x0\s/.test(stdout);
+	if (wants === windowsWantsPrintScreen) return;
+	windowsWantsPrintScreen = wants;
+	log("INFO", "capture", `The Windows switch for the Print Screen key is ${wants ? "on" : "off"}`);
+	settingsChanged();
 }
 
 /** Another app may have let go of a key since, such as after a change in the Windows settings. */
@@ -812,6 +904,7 @@ function settingsPayload(): SettingsPayload {
 		platform: process.platform,
 		libraryIsSynced: isSyncedFolder(settings.libraryDir),
 		failedHotkeys,
+		windowsWantsPrintScreen: windowsWantsPrintScreen === true,
 		extensionFolder: extensionReady ? extensionFolder() : null,
 		version: app.getVersion(),
 		update: updateState(),
@@ -1180,7 +1273,10 @@ export function registerClipKeep(clipKeepHost: ClipKeepHost) {
 		},
 		(error) => log("WARN", "browser", "The browser extension couldn't be put in place:", error),
 	);
+	startWindowsApi();
 	registerHotkeys();
+	setInterval(keepPrintScreen, 2000);
+	void lookAtWindowsSwitch();
 	startMeasuring(() => recording);
 	noteSettings("In use", getSettings());
 	void fs

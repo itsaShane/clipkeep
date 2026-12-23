@@ -65,6 +65,8 @@ export interface SettingsPayload {
 	platform: string;
 	libraryIsSynced: boolean;
 	failedHotkeys: string[];
+	/** The Windows switch that gives the Print Screen key to Snipping Tool is on. */
+	windowsWantsPrintScreen: boolean;
 	/** Where the browser loads the extension from, or null when it could not be put there. */
 	extensionFolder: string | null;
 	version: string;

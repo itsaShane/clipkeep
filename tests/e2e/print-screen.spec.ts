@@ -61,6 +61,21 @@ test("says when another app has the key, and takes it once that app lets go", as
 	expect(await isTaken()).toBe(true);
 });
 
+test("is taken back after something else took it away", async () => {
+	await library.getByLabel("Print Screen key").selectOption("screenshotArea");
+	await expect.poll(isTaken).toBe(true);
+	// Windows does this without telling Electron. Here Electron at least knows it is gone.
+	await app.evaluate(({ globalShortcut }) => globalShortcut.unregister("PrintScreen"));
+	expect(await isTaken()).toBe(false);
+	await expect.poll(isTaken, { timeout: 5000 }).toBe(true);
+
+	// Given back to Windows, it is left alone.
+	await library.getByLabel("Print Screen key").selectOption("windows");
+	await expect.poll(isTaken).toBe(false);
+	await library.waitForTimeout(2500);
+	expect(await isTaken()).toBe(false);
+});
+
 test("can be part of a hotkey, but on its own it is chosen in the list", async () => {
 	const release = (ctrlKey: boolean) =>
 		library.evaluate(

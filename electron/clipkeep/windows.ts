@@ -37,6 +37,8 @@ export function createAreaOverlay(display: Display): BrowserWindow {
 		skipTaskbar: true,
 		hasShadow: false,
 		roundedCorners: false,
+		// Otherwise Windows zooms it in when it opens, which makes the whole screen seem to jump.
+		thickFrame: false,
 		enableLargerThanScreen: true,
 		alwaysOnTop: true,
 		backgroundColor: "#000000",

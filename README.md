@@ -68,4 +68,4 @@ npm test             # unit tests
 npx vite build && npx playwright test   # end-to-end, needs a display
 ```
 
-`npm run build:win` on Windows and `npm run build:mac` on a Mac make the installers, and compile the native capture helpers first. `npx vite build && node scripts/package-windows-cross.cjs` makes the Windows installer on Linux or a Mac. The helpers in `electron/native/bin/` came from OpenScreen's own v1.5.0 release.
+`npm run build:win` on Windows and `npm run build:mac` on a Mac make the installers, and compile the native capture helpers first. `npx vite build && node scripts/package-windows-cross.cjs` makes the Windows installer on Linux or a Mac. The helpers in `electron/native/bin/` came from OpenScreen's own v1.5.0 release. `scripts/fetch-koffi.mjs` adds [Koffi](https://koffi.dev) (MIT) to them, which `electron/clipkeep/windowsApi.ts` uses to take a quick picture of the screen on Windows and to keep the Print Screen key.

@@ -198,7 +198,7 @@ export function SettingsView({
 	payload: SettingsPayload;
 	onChange: (payload: SettingsPayload) => void;
 }) {
-	const { settings, platform, libraryIsSynced, failedHotkeys } = payload;
+	const { settings, platform, libraryIsSynced, failedHotkeys, windowsWantsPrintScreen } = payload;
 	const isMac = platform === "darwin";
 	const [listeningFor, setListeningFor] = useState<HotkeyAction | null>(null);
 	const [logStatus, setLogStatus] = useState<string | null>(null);
@@ -309,7 +309,9 @@ export function SettingsView({
 								? "Another app has this key, so it doesn't reach ClipKeep yet. In the Windows keyboard settings, turn off using Print Screen for screen capture. If that doesn't help, look in OneDrive, Dropbox or another screenshot app."
 								: settings.printScreen === "windows"
 									? "Can take a ClipKeep screenshot instead of opening Snipping Tool."
-									: "The hotkeys above keep working too. If Snipping Tool still opens, turn off Print Screen for screen capture in the Windows keyboard settings."
+									: windowsWantsPrintScreen
+										? 'Windows uses this key too, and can take it back. To keep it for ClipKeep, open the Windows settings and turn off "Use the Print screen key to open screen capture".'
+										: "The hotkeys above keep working too."
 						}
 					>
 						{settings.printScreen !== "windows" && platform === "win32" && (
