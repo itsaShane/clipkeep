@@ -141,8 +141,12 @@ export function LaunchWindow() {
 		clearCaptureArea,
 	} = useScreenRecorder();
 
-	const showMicControls = microphoneEnabled && !recording;
-	const showWebcamControls = webcamEnabled && !recording;
+	/** Next to the area being recorded, the bar shows only what is of use there. */
+	const [besideArea, setBesideArea] = useState(false);
+	useEffect(() => window.clipkeep?.onBarBesideArea(setBesideArea), []);
+
+	const showMicControls = microphoneEnabled && !recording && !besideArea;
+	const showWebcamControls = webcamEnabled && !recording && !besideArea;
 
 	const [isMicHovered, setIsMicHovered] = useState(false);
 	const [isMicFocused, setIsMicFocused] = useState(false);
@@ -155,6 +159,7 @@ export function LaunchWindow() {
 	const [trayLayout, setTrayLayout] = useState<"horizontal" | "vertical">(
 		() => loadUserPreferences().trayLayout,
 	);
+	const barLayout = besideArea ? "horizontal" : trayLayout;
 	const [supportsCursorModeToggle, setSupportsCursorModeToggle] = useState(false);
 	const languageTriggerRef = useRef<HTMLButtonElement | null>(null);
 	const languageMenuPanelRef = useRef<HTMLDivElement | null>(null);
@@ -346,7 +351,7 @@ export function LaunchWindow() {
 			const rect = deviceSelectorRef.current.getBoundingClientRect();
 			if (rect.width !== 0 || rect.height !== 0) {
 				const popupBottomOffset =
-					trayLayout === "vertical"
+					barLayout === "vertical"
 						? barEl.scrollHeight + HUD_DEVICE_POPUP_GAP
 						: HUD_DEVICE_POPUP_HORIZONTAL_BOTTOM;
 				topFromBottom = Math.max(topFromBottom, popupBottomOffset + rect.height);
@@ -373,7 +378,7 @@ export function LaunchWindow() {
 		}
 		lastHudSizeRef.current = { width, height };
 		window.electronAPI.setHudOverlaySize(width, height, width / 2 - halfWidth);
-	}, [trayLayout]);
+	}, [barLayout]);
 
 	// One persistent observer; elements wire themselves up via callback refs as they
 	// mount/unmount so measurement re-runs without recreating it or threading mount state through deps.
@@ -584,9 +589,9 @@ export function LaunchWindow() {
 				<div
 					ref={setDeviceSelectorEl}
 					data-hud-interactive="true"
-					className={`fixed left-1/2 -translate-x-1/2 flex items-center gap-2 animate-mic-panel-in ${trayLayout === "vertical" ? "" : "bottom-[68px]"} ${styles.electronNoDrag}`}
+					className={`fixed left-1/2 -translate-x-1/2 flex items-center gap-2 animate-mic-panel-in ${barLayout === "vertical" ? "" : "bottom-[68px]"} ${styles.electronNoDrag}`}
 					style={
-						trayLayout === "vertical"
+						barLayout === "vertical"
 							? // Sit above the tall vertical tray, anchored to the measured bar
 								// height. Matches the offset in measureHudSize.
 								{ bottom: hudBarHeight + HUD_DEVICE_POPUP_GAP }
@@ -726,9 +731,9 @@ export function LaunchWindow() {
 			<div
 				ref={setHudBarEl}
 				data-hud-interactive="true"
-				data-tray-layout={trayLayout}
+				data-tray-layout={barLayout}
 				className={`fixed bottom-5 left-1/2 -translate-x-1/2 flex rounded-2xl border border-white/[0.10] bg-[#07080a]/90 shadow-[0_20px_60px_rgba(0,0,0,0.42),inset_0_1px_0_rgba(255,255,255,0.06)] backdrop-blur-2xl backdrop-saturate-[140%] ${
-					trayLayout === "vertical"
+					barLayout === "vertical"
 						? "max-h-[calc(100vh-2.5rem)] flex-col items-center gap-1 overflow-y-auto px-1 py-1.5"
 						: "items-center gap-1.5 px-2 py-1.5"
 				}`}
@@ -748,132 +753,138 @@ export function LaunchWindow() {
 				{/* Drag handle */}
 				<div
 					data-testid="hud-drag-handle"
-					className={`flex ${trayLayout === "vertical" ? "h-6 w-8" : "h-8 w-7"} cursor-grab items-center justify-center active:cursor-grabbing`}
+					className={`flex ${barLayout === "vertical" ? "h-6 w-8" : "h-8 w-7"} cursor-grab items-center justify-center active:cursor-grabbing`}
 				>
 					{getIcon("drag", "text-white/30")}
 				</div>
 
-				<Tooltip
-					content={
-						trayLayout === "horizontal"
-							? t("tooltips.useVerticalTray")
-							: t("tooltips.useHorizontalTray")
-					}
-				>
-					<button
-						data-testid="launch-tray-layout-button"
-						type="button"
-						aria-label={
-							trayLayout === "horizontal"
-								? t("tooltips.useVerticalTray")
-								: t("tooltips.useHorizontalTray")
-						}
-						aria-pressed={trayLayout === "vertical"}
-						className={`${hudIconBtnClasses} ${styles.electronNoDrag}`}
-						onClick={toggleTrayLayout}
-					>
-						{trayLayout === "horizontal" ? (
-							<Columns3 size={ICON_SIZE} className="text-white/60" />
-						) : (
-							<Rows3 size={ICON_SIZE} className="text-white/60" />
-						)}
-					</button>
-				</Tooltip>
-
-				{/* Source selector */}
-				<button
-					data-testid="launch-source-selector-button"
-					className={`${hudGroupClasses} h-8 ${trayLayout === "vertical" ? "w-8 justify-center px-0" : "px-2.5"} ${styles.electronNoDrag}`}
-					onClick={openSourceSelector}
-					disabled={recording}
-					title={selectedSource}
-					aria-label={selectedSource}
-				>
-					{getIcon("monitor", "text-white/80")}
-					<span
-						className={`${trayLayout === "vertical" ? "sr-only" : "max-w-[86px]"} truncate text-[11px] font-medium text-white/75`}
-					>
-						{selectedSource}
-					</span>
-				</button>
-
-				{/* Audio controls group */}
-				<div
-					className={`${hudGroupClasses} ${trayLayout === "vertical" ? "flex-col py-1" : ""} ${styles.electronNoDrag}`}
-				>
-					<button
-						data-testid="launch-system-audio-button"
-						className={`${hudIconBtnClasses} ${systemAudioEnabled ? "drop-shadow-[0_0_4px_rgba(74,222,128,0.4)]" : ""}`}
-						onClick={() => !recording && setSystemAudioEnabled(!systemAudioEnabled)}
-						disabled={recording}
-						title={
-							systemAudioEnabled ? t("audio.disableSystemAudio") : t("audio.enableSystemAudio")
-						}
-					>
-						{systemAudioEnabled
-							? getIcon("volumeOn", "text-green-400")
-							: getIcon("volumeOff", "text-white/40")}
-					</button>
-					<button
-						data-testid="launch-microphone-button"
-						className={`${hudIconBtnClasses} ${microphoneEnabled ? "drop-shadow-[0_0_4px_rgba(74,222,128,0.4)]" : ""}`}
-						onClick={toggleMicrophone}
-						disabled={recording}
-						title={microphoneEnabled ? t("audio.disableMicrophone") : t("audio.enableMicrophone")}
-						onPointerDown={() => {
-							setRecordPointerDownCount((count) => count + 1);
-						}}
-					>
-						{microphoneEnabled
-							? getIcon("micOn", "text-green-400")
-							: getIcon("micOff", "text-white/40")}
-					</button>
-					<button
-						data-testid="launch-webcam-button"
-						className={`${hudIconBtnClasses} ${webcamEnabled ? "drop-shadow-[0_0_4px_rgba(74,222,128,0.4)]" : ""}`}
-						onClick={async () => {
-							await setWebcamEnabled(!webcamEnabled);
-						}}
-						disabled={recording}
-						title={webcamEnabled ? t("webcam.disableWebcam") : t("webcam.enableWebcam")}
-					>
-						{webcamEnabled
-							? getIcon("webcamOn", "text-green-400")
-							: getIcon("webcamOff", "text-white/40")}
-					</button>
-					{supportsCursorModeToggle && (
-						<button
-							data-testid="launch-cursor-mode-button"
-							className={`${hudIconBtnClasses} ${
-								cursorCaptureMode === "editable-overlay"
-									? "drop-shadow-[0_0_4px_rgba(74,222,128,0.4)]"
-									: ""
-							}`}
-							onClick={() =>
-								!recording &&
-								setCursorCaptureMode(
-									cursorCaptureMode === "editable-overlay" ? "system" : "editable-overlay",
-								)
-							}
-							disabled={recording}
-							title={
-								cursorCaptureMode === "editable-overlay"
-									? t("cursor.useSystemCursor")
-									: t("cursor.useEditableCursor")
+				{!besideArea && (
+					<>
+						<Tooltip
+							content={
+								trayLayout === "horizontal"
+									? t("tooltips.useVerticalTray")
+									: t("tooltips.useHorizontalTray")
 							}
 						>
-							{getIcon(
-								"cursor",
-								cursorCaptureMode === "editable-overlay" ? "text-green-400" : "text-white/40",
-							)}
+							<button
+								data-testid="launch-tray-layout-button"
+								type="button"
+								aria-label={
+									trayLayout === "horizontal"
+										? t("tooltips.useVerticalTray")
+										: t("tooltips.useHorizontalTray")
+								}
+								aria-pressed={barLayout === "vertical"}
+								className={`${hudIconBtnClasses} ${styles.electronNoDrag}`}
+								onClick={toggleTrayLayout}
+							>
+								{trayLayout === "horizontal" ? (
+									<Columns3 size={ICON_SIZE} className="text-white/60" />
+								) : (
+									<Rows3 size={ICON_SIZE} className="text-white/60" />
+								)}
+							</button>
+						</Tooltip>
+
+						{/* Source selector */}
+						<button
+							data-testid="launch-source-selector-button"
+							className={`${hudGroupClasses} h-8 ${barLayout === "vertical" ? "w-8 justify-center px-0" : "px-2.5"} ${styles.electronNoDrag}`}
+							onClick={openSourceSelector}
+							disabled={recording}
+							title={selectedSource}
+							aria-label={selectedSource}
+						>
+							{getIcon("monitor", "text-white/80")}
+							<span
+								className={`${barLayout === "vertical" ? "sr-only" : "max-w-[86px]"} truncate text-[11px] font-medium text-white/75`}
+							>
+								{selectedSource}
+							</span>
 						</button>
-					)}
-				</div>
+
+						{/* Audio controls group */}
+						<div
+							className={`${hudGroupClasses} ${barLayout === "vertical" ? "flex-col py-1" : ""} ${styles.electronNoDrag}`}
+						>
+							<button
+								data-testid="launch-system-audio-button"
+								className={`${hudIconBtnClasses} ${systemAudioEnabled ? "drop-shadow-[0_0_4px_rgba(74,222,128,0.4)]" : ""}`}
+								onClick={() => !recording && setSystemAudioEnabled(!systemAudioEnabled)}
+								disabled={recording}
+								title={
+									systemAudioEnabled ? t("audio.disableSystemAudio") : t("audio.enableSystemAudio")
+								}
+							>
+								{systemAudioEnabled
+									? getIcon("volumeOn", "text-green-400")
+									: getIcon("volumeOff", "text-white/40")}
+							</button>
+							<button
+								data-testid="launch-microphone-button"
+								className={`${hudIconBtnClasses} ${microphoneEnabled ? "drop-shadow-[0_0_4px_rgba(74,222,128,0.4)]" : ""}`}
+								onClick={toggleMicrophone}
+								disabled={recording}
+								title={
+									microphoneEnabled ? t("audio.disableMicrophone") : t("audio.enableMicrophone")
+								}
+								onPointerDown={() => {
+									setRecordPointerDownCount((count) => count + 1);
+								}}
+							>
+								{microphoneEnabled
+									? getIcon("micOn", "text-green-400")
+									: getIcon("micOff", "text-white/40")}
+							</button>
+							<button
+								data-testid="launch-webcam-button"
+								className={`${hudIconBtnClasses} ${webcamEnabled ? "drop-shadow-[0_0_4px_rgba(74,222,128,0.4)]" : ""}`}
+								onClick={async () => {
+									await setWebcamEnabled(!webcamEnabled);
+								}}
+								disabled={recording}
+								title={webcamEnabled ? t("webcam.disableWebcam") : t("webcam.enableWebcam")}
+							>
+								{webcamEnabled
+									? getIcon("webcamOn", "text-green-400")
+									: getIcon("webcamOff", "text-white/40")}
+							</button>
+							{supportsCursorModeToggle && (
+								<button
+									data-testid="launch-cursor-mode-button"
+									className={`${hudIconBtnClasses} ${
+										cursorCaptureMode === "editable-overlay"
+											? "drop-shadow-[0_0_4px_rgba(74,222,128,0.4)]"
+											: ""
+									}`}
+									onClick={() =>
+										!recording &&
+										setCursorCaptureMode(
+											cursorCaptureMode === "editable-overlay" ? "system" : "editable-overlay",
+										)
+									}
+									disabled={recording}
+									title={
+										cursorCaptureMode === "editable-overlay"
+											? t("cursor.useSystemCursor")
+											: t("cursor.useEditableCursor")
+									}
+								>
+									{getIcon(
+										"cursor",
+										cursorCaptureMode === "editable-overlay" ? "text-green-400" : "text-white/40",
+									)}
+								</button>
+							)}
+						</div>
+					</>
+				)}
 
 				{/* Record/Stop group */}
 				<button
 					data-testid="launch-record-button"
-					className={`flex items-center justify-center rounded-full p-2 transition-[min-width,background-color] duration-150 ${recording ? "min-w-[78px]" : "min-w-[36px]"} ${trayLayout === "vertical" ? "min-h-9" : ""} ${styles.electronNoDrag} ${
+					className={`flex items-center justify-center rounded-full p-2 transition-[min-width,background-color] duration-150 ${recording ? "min-w-[78px]" : "min-w-[36px]"} ${barLayout === "vertical" ? "min-h-9" : ""} ${styles.electronNoDrag} ${
 						recording
 							? paused
 								? "bg-amber-500/10 hover:bg-amber-500/15"
@@ -900,7 +911,7 @@ export function LaunchWindow() {
 
 				{recording && (
 					<div
-						className={`flex items-center gap-0.5 ${trayLayout === "vertical" ? "flex-col" : ""} ${styles.electronNoDrag}`}
+						className={`flex items-center gap-0.5 ${barLayout === "vertical" ? "flex-col" : ""} ${styles.electronNoDrag}`}
 					>
 						{canPauseRecording && (
 							<Tooltip
@@ -927,9 +938,9 @@ export function LaunchWindow() {
 					</div>
 				)}
 
-				{!recording && (
+				{!recording && !besideArea && (
 					<div
-						className={`${hudGroupClasses} ${trayLayout === "vertical" ? "flex-col py-1" : ""} ${styles.electronNoDrag}`}
+						className={`${hudGroupClasses} ${barLayout === "vertical" ? "flex-col py-1" : ""} ${styles.electronNoDrag}`}
 					>
 						<Tooltip content="Record an area">
 							<button
@@ -964,7 +975,7 @@ export function LaunchWindow() {
 					</div>
 				)}
 
-				{!recording && (
+				{!recording && !besideArea && (
 					<Tooltip content={t("tooltips.openStudio")}>
 						<button
 							data-testid="launch-open-studio-button"
@@ -977,97 +988,99 @@ export function LaunchWindow() {
 				)}
 
 				{/* Right sidebar controls */}
-				<div
-					className={`${trayLayout === "vertical" ? hudSidebarVerticalClasses : hudSidebarClasses} ${styles.electronNoDrag}`}
-				>
-					<div className={`${styles.languageMenuContainer} ${styles.electronNoDrag}`}>
-						<button
-							ref={languageTriggerRef}
-							type="button"
-							aria-label={t("language")}
-							aria-expanded={isLanguageMenuOpen}
-							aria-haspopup="menu"
-							onClick={() => setIsLanguageMenuOpen((open) => !open)}
-							title={activeLanguageLabel}
-							className={`flex h-8 items-center rounded-lg border border-white/10 bg-white/[0.045] text-white/85 shadow-none transition-colors hover:bg-white/10 ${
-								trayLayout === "vertical" ? "w-8 justify-center px-0" : "gap-1.5 px-2"
-							} ${styles.electronNoDrag}`}
-						>
-							<Languages size={13} className="text-white/70" />
-							<span
-								className={`${trayLayout === "vertical" ? "sr-only" : "max-w-[54px]"} truncate text-[10px] font-semibold text-white/75`}
-							>
-								{activeLanguageLabel}
-							</span>
-						</button>
-					</div>
-
-					{isLanguageMenuOpen
-						? createPortal(
-								<div
-									ref={setLanguageMenuPanelEl}
-									data-hud-interactive="true"
-									role="menu"
-									className={`${styles.languageMenuPanel} ${styles.languageMenuScroll} ${styles.electronNoDrag}`}
-									style={
-										{
-											WebkitAppRegion: "no-drag",
-											pointerEvents: "auto",
-											right: `${languageMenuStyle.right}px`,
-											top: `${languageMenuStyle.top}px`,
-											maxHeight: `${languageMenuStyle.maxHeight}px`,
-										} as React.CSSProperties
-									}
-									onPointerDown={(event) => event.stopPropagation()}
-									onPointerEnter={() => setHudMouseEventsEnabled(true)}
-									onPointerMove={() => setHudMouseEventsEnabled(true)}
-									onWheel={(event) => {
-										setHudMouseEventsEnabled(true);
-										event.stopPropagation();
-									}}
-								>
-									{availableLocales.map((loc) => (
-										<button
-											key={loc}
-											type="button"
-											role="menuitemradio"
-											aria-checked={loc === locale}
-											onClick={() => {
-												setLocale(loc);
-												resolveSystemLocaleSuggestion();
-												setIsLanguageMenuOpen(false);
-											}}
-											className={`${styles.languageMenuItem} ${loc === locale ? styles.languageMenuItemActive : ""}`}
-										>
-											<span className="truncate">{getLocaleName(loc)}</span>
-											{loc === locale ? <Check size={11} className="text-white/85" /> : null}
-										</button>
-									))}
-								</div>,
-								document.body,
-							)
-						: null}
-
-					{/* Window controls */}
+				{!besideArea && (
 					<div
-						className={`flex items-center gap-0.5 ${trayLayout === "vertical" ? "flex-col" : ""}`}
+						className={`${barLayout === "vertical" ? hudSidebarVerticalClasses : hudSidebarClasses} ${styles.electronNoDrag}`}
 					>
-						<button
-							className={windowBtnClasses}
-							title={t("tooltips.hideHUD")}
-							onClick={sendHudOverlayHide}
+						<div className={`${styles.languageMenuContainer} ${styles.electronNoDrag}`}>
+							<button
+								ref={languageTriggerRef}
+								type="button"
+								aria-label={t("language")}
+								aria-expanded={isLanguageMenuOpen}
+								aria-haspopup="menu"
+								onClick={() => setIsLanguageMenuOpen((open) => !open)}
+								title={activeLanguageLabel}
+								className={`flex h-8 items-center rounded-lg border border-white/10 bg-white/[0.045] text-white/85 shadow-none transition-colors hover:bg-white/10 ${
+									barLayout === "vertical" ? "w-8 justify-center px-0" : "gap-1.5 px-2"
+								} ${styles.electronNoDrag}`}
+							>
+								<Languages size={13} className="text-white/70" />
+								<span
+									className={`${barLayout === "vertical" ? "sr-only" : "max-w-[54px]"} truncate text-[10px] font-semibold text-white/75`}
+								>
+									{activeLanguageLabel}
+								</span>
+							</button>
+						</div>
+
+						{isLanguageMenuOpen
+							? createPortal(
+									<div
+										ref={setLanguageMenuPanelEl}
+										data-hud-interactive="true"
+										role="menu"
+										className={`${styles.languageMenuPanel} ${styles.languageMenuScroll} ${styles.electronNoDrag}`}
+										style={
+											{
+												WebkitAppRegion: "no-drag",
+												pointerEvents: "auto",
+												right: `${languageMenuStyle.right}px`,
+												top: `${languageMenuStyle.top}px`,
+												maxHeight: `${languageMenuStyle.maxHeight}px`,
+											} as React.CSSProperties
+										}
+										onPointerDown={(event) => event.stopPropagation()}
+										onPointerEnter={() => setHudMouseEventsEnabled(true)}
+										onPointerMove={() => setHudMouseEventsEnabled(true)}
+										onWheel={(event) => {
+											setHudMouseEventsEnabled(true);
+											event.stopPropagation();
+										}}
+									>
+										{availableLocales.map((loc) => (
+											<button
+												key={loc}
+												type="button"
+												role="menuitemradio"
+												aria-checked={loc === locale}
+												onClick={() => {
+													setLocale(loc);
+													resolveSystemLocaleSuggestion();
+													setIsLanguageMenuOpen(false);
+												}}
+												className={`${styles.languageMenuItem} ${loc === locale ? styles.languageMenuItemActive : ""}`}
+											>
+												<span className="truncate">{getLocaleName(loc)}</span>
+												{loc === locale ? <Check size={11} className="text-white/85" /> : null}
+											</button>
+										))}
+									</div>,
+									document.body,
+								)
+							: null}
+
+						{/* Window controls */}
+						<div
+							className={`flex items-center gap-0.5 ${barLayout === "vertical" ? "flex-col" : ""}`}
 						>
-							{getIcon("minimize", "text-white")}
-						</button>
-						<button
-							className={windowBtnClasses}
-							title={t("tooltips.closeApp")}
-							onClick={sendHudOverlayClose}
-						>
-							{getIcon("close", "text-white")}
-						</button>
+							<button
+								className={windowBtnClasses}
+								title={t("tooltips.hideHUD")}
+								onClick={sendHudOverlayHide}
+							>
+								{getIcon("minimize", "text-white")}
+							</button>
+							<button
+								className={windowBtnClasses}
+								title={t("tooltips.closeApp")}
+								onClick={sendHudOverlayClose}
+							>
+								{getIcon("close", "text-white")}
+							</button>
+						</div>
 					</div>
-				</div>
+				)}
 			</div>
 		</div>
 	);

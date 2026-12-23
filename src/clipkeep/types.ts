@@ -89,6 +89,8 @@ export interface ClipKeepApi {
 	recordingSaved: () => Promise<ActionResult>;
 	captureArea: (mode: CaptureMode) => Promise<ActionResult>;
 	onStartRecording: (callback: (command: StartRecordingCommand) => void) => () => void;
+	/** The recorder bar is next to the area being recorded, or no longer. */
+	onBarBesideArea: (callback: (beside: boolean) => void) => () => void;
 	onCancelCountdown: (callback: () => void) => () => void;
 	setRecorderState: (state: RecorderState) => void;
 	/** Tell the person about a recording that ended early or isn't in the library yet. */

@@ -292,6 +292,7 @@ const clipkeep: ClipKeepApi = {
 	captureArea: (mode) => ipcRenderer.invoke("clipkeep:capture-area", mode),
 	onStartRecording: (callback) =>
 		subscribe<StartRecordingCommand>("clipkeep:start-recording", callback),
+	onBarBesideArea: (callback) => subscribe<boolean>("clipkeep:bar-beside-area", callback),
 	onCancelCountdown: (callback) => subscribe<void>("clipkeep:cancel-countdown", callback),
 	recordingTrouble: (kind) => ipcRenderer.send("clipkeep:recording-trouble", kind),
 	setRecorderState: (state) => ipcRenderer.send("clipkeep:recorder-state", state),

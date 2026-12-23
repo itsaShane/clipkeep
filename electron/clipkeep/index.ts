@@ -38,6 +38,7 @@ import type {
 	StartRecordingCommand,
 	UpdateStep,
 } from "../../src/clipkeep/types";
+import { showHudBeside } from "../windows";
 import {
 	type BrowserAction,
 	type BrowserReply,
@@ -216,7 +217,10 @@ const HIDING_MS =
 	process.platform === "win32" && Number(systemVersion().split(".")[2]) >= 19041 ? 30 : 150;
 
 /** Take our own floating windows off screen while grabbing, then put them back. */
-async function withoutOwnWindows<T>(work: () => Promise<T>): Promise<T> {
+async function withoutOwnWindows<T>(
+	work: () => Promise<T>,
+	beforeReturning?: (result: T) => Promise<void> | undefined,
+): Promise<T> {
 	const startedAt = Date.now();
 	closePopup();
 	const closedAt = Date.now();
@@ -231,7 +235,9 @@ async function withoutOwnWindows<T>(work: () => Promise<T>): Promise<T> {
 		`Out of the way: ${closedAt - startedAt} ms for the popup, ${hiddenAt - closedAt} for the bar, ${Date.now() - hiddenAt} waiting`,
 	);
 	try {
-		return await work();
+		const result = await work();
+		await beforeReturning?.(result);
+		return result;
 	} finally {
 		if (wasVisible && alive(recorder)) recorder.showInactive();
 	}
@@ -376,8 +382,11 @@ async function pickArea(mode: CaptureMode, askedAt: number): Promise<PickedArea 
 					if (win.isDestroyed() || win.isVisible()) return;
 					clearTimeout(givesUp);
 					win.show();
-					// While the person chooses, so the recording doesn't have to wait for it.
-					if (mode === "record" && !grab.source) sourceOf(grab.display).catch(() => undefined);
+					// While the person chooses, so the recording doesn't have to wait for it. It can hold up
+					// everything for a moment, so the selector goes first.
+					if (mode === "record" && !grab.source) {
+						setTimeout(() => sourceOf(grab.display).catch(() => undefined), 300);
+					}
 					const cursorDisplay = screen.getDisplayNearestPoint(screen.getCursorScreenPoint());
 					if (cursorDisplay.id === grab.display.id) win.focus();
 					const now = Date.now();
@@ -535,7 +544,10 @@ async function startRecording(kind: "area" | "screen"): Promise<ActionResult> {
 			const display = screen.getDisplayNearestPoint(screen.getCursorScreenPoint());
 			asked = await beginRecording({ display }, null);
 		} else {
-			const picked = await withoutOwnWindows(() => pickArea("record", askedAt));
+			const picked = await withoutOwnWindows(
+				() => pickArea("record", askedAt),
+				(area) => (area?.rect ? putBarBeside(area.grab.display, area.rect) : undefined),
+			);
 			if (!picked) return { success: false };
 			calledOff = false;
 			asked = await beginRecording(picked.grab, picked.rect);
@@ -543,8 +555,30 @@ async function startRecording(kind: "area" | "screen"): Promise<ActionResult> {
 		// Once asked, the recorder says when it has started or stopped trying.
 		return { success: true };
 	} finally {
-		if (!asked) starting = false;
+		if (!asked) {
+			starting = false;
+			putBarBack();
+		}
 	}
+}
+
+/** The bar keeps out of the area that is recorded, small and flat. */
+async function putBarBeside({ bounds }: Display, region: Rect) {
+	const recorder = host.peekRecorder();
+	if (!alive(recorder)) return;
+	showHudBeside({ ...region, x: bounds.x + region.x, y: bounds.y + region.y });
+	recorder.webContents.send("clipkeep:bar-beside-area", true);
+	// Time to become small, so it doesn't change in sight.
+	await wait(80);
+}
+
+/** After a recording, or when it didn't come to one. Starting one over goes through a stop too. */
+function putBarBack() {
+	setTimeout(() => {
+		if (recording || starting) return;
+		showHudBeside(null);
+		host.peekRecorder()?.webContents.send("clipkeep:bar-beside-area", false);
+	}, 300);
 }
 
 const recorderWorks = () => {
@@ -588,7 +622,12 @@ export function onRecordingStateChanged(isRecording: boolean) {
 		noteMemory(isRecording ? "at the start of a recording" : "at the end of a recording");
 	}
 	recording = isRecording;
-	if (!isRecording) prepareSelectors();
+	if (!isRecording) {
+		prepareSelectors();
+		putBarBack();
+	} else if (recordingArea) {
+		void putBarBeside(recordingArea.display, recordingArea.region);
+	}
 	if (alive(regionFrame)) regionFrame.destroy();
 	regionFrame =
 		isRecording && recordingArea
@@ -1096,6 +1135,7 @@ export function registerClipKeep(clipKeepHost: ClipKeepHost) {
 		if (state.starting === true && !starting) startingAt = Date.now();
 		starting = state.starting === true;
 		saving = state.saving === true;
+		if (!starting) putBarBack();
 	});
 
 	ipcMain.handle("clipkeep:overlay-init", (event) => selectors.get(event.sender.id)?.given ?? null);

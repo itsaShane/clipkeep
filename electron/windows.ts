@@ -1,8 +1,17 @@
+import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
-import { BrowserWindow, ipcMain, type Point, type Rectangle, type Size, screen } from "electron";
+import {
+	app,
+	BrowserWindow,
+	ipcMain,
+	type Point,
+	type Rectangle,
+	type Size,
+	screen,
+} from "electron";
 import { stayOnTop } from "./clipkeep/windowsApi";
-import { type Insets, placeHud, wholePixels } from "./hudPosition";
+import { besideArea, type Insets, placeHud, wholePixels } from "./hudPosition";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 
@@ -40,6 +49,29 @@ const hudMargins = (side: number): Insets => ({ left: side, top: 24, right: side
 let hudBar = hudMargins(12);
 let hudDrag: { anchor: Point; cursor: Point } | null = null;
 
+/** While an area is recorded: the area, and where the bar belongs afterwards. */
+let hudVisit: { area: Rectangle; home: Point; dragged: boolean } | null = null;
+
+const hudPlaceFile = () => path.join(app.getPath("userData"), "recorder-bar.json");
+
+/** Where the bar was last dragged to. The screen it was on may be gone, which `placeHud` solves. */
+function savedHudAnchor(): Point | null {
+	try {
+		const { x, y } = JSON.parse(fs.readFileSync(hudPlaceFile(), "utf-8"));
+		return Number.isFinite(x) && Number.isFinite(y) ? { x, y } : null;
+	} catch {
+		return null;
+	}
+}
+
+function saveHudAnchor() {
+	try {
+		fs.writeFileSync(hudPlaceFile(), JSON.stringify(hudAnchor));
+	} catch (error) {
+		console.warn("The place of the recorder bar couldn't be saved:", error);
+	}
+}
+
 /** The part of the screen that the bar is on, or mostly on. */
 function hudArea(): Rectangle {
 	const { width, height } = hudSize;
@@ -56,7 +88,11 @@ function moveHud() {
 // steps the page reports doesn't work: moving the window causes such reports too, and when they are
 // off by a bit, as with a display scale of 125%, the bar keeps moving by itself.
 ipcMain.on("hud-overlay-drag", (_event, dragging: boolean) => {
+	const from = hudDrag?.anchor;
 	hudDrag = dragging ? { anchor: hudAnchor, cursor: screen.getCursorScreenPoint() } : null;
+	const moved = from && (from.x !== hudAnchor.x || from.y !== hudAnchor.y);
+	// A place next to an area is only for that recording.
+	if (moved && !hudVisit) saveHudAnchor();
 });
 ipcMain.on("hud-overlay-dragged", () => {
 	if (!hudDrag) return;
@@ -70,8 +106,33 @@ ipcMain.on("hud-overlay-dragged", () => {
 	const anchor = { x: x + width / 2, y: y + height };
 	if (anchor.x === hudAnchor.x && anchor.y === hudAnchor.y) return;
 	hudAnchor = anchor;
+	if (hudVisit) hudVisit.dragged = true;
 	moveHud();
 });
+
+function placeBesideArea() {
+	if (!hudVisit || hudVisit.dragged) return;
+	const { workArea } = screen.getDisplayMatching(hudVisit.area);
+	hudAnchor = besideArea(hudVisit.area, hudSize, hudBar, workArea);
+}
+
+/** Put the bar next to an area while it is recorded, and with null back where it was. */
+export function showHudBeside(area: Rectangle | null) {
+	if (area) {
+		const now = hudVisit?.area;
+		const same = (["x", "y", "width", "height"] as const).every((key) => now?.[key] === area[key]);
+		// It may have been dragged since, or be in the middle of that.
+		if (same) return;
+		hudVisit = { area, home: hudVisit?.home ?? hudAnchor, dragged: false };
+		placeBesideArea();
+	} else {
+		if (!hudVisit) return;
+		hudAnchor = hudVisit.home;
+		hudVisit = null;
+	}
+	hudDrag = null;
+	moveHud();
+}
 
 // Resize the HUD to fit its rendered content. Anchored by its bottom-centre so it
 // stays where the user dragged it while only growing/shrinking, which lets the
@@ -88,21 +149,26 @@ ipcMain.on("hud-overlay-set-size", (_event, width: number, height: number, side:
 	if (next.width === hudSize.width && next.height === hudSize.height) return;
 	hudSize = next;
 	hudBar = hudMargins(side);
+	placeBesideArea();
 	moveHud();
 });
 
 /**
- * Frameless transparent HUD overlay, always-on-top, centred at the bottom of the
- * primary display. Follows the user across macOS Spaces so it isn't lost on switch.
+ * Frameless transparent HUD overlay, always-on-top, where it was last dragged to, or
+ * else centred at the bottom of the primary display. Follows the user across macOS Spaces so it isn't lost on switch.
  */
 export function createHudOverlayWindow(): BrowserWindow {
 	const primaryDisplay = screen.getPrimaryDisplay();
 	const { workArea } = primaryDisplay;
 
 	hudSize = { width: 600, height: 160 };
-	hudAnchor = { x: workArea.x + workArea.width / 2, y: workArea.y + workArea.height - 5 };
+	hudAnchor = savedHudAnchor() ?? {
+		x: workArea.x + workArea.width / 2,
+		y: workArea.y + workArea.height - 5,
+	};
 	hudBar = hudMargins(12);
 	hudDrag = null;
+	hudVisit = null;
 
 	const win = new BrowserWindow({
 		...hudPlace(),
@@ -158,9 +224,11 @@ export function createHudOverlayWindow(): BrowserWindow {
 	// A screen that is unplugged or changes size must not take the bar with it.
 	screen.on("display-metrics-changed", moveHud);
 	screen.on("display-removed", moveHud);
+	screen.on("display-added", moveHud);
 	win.on("closed", () => {
 		screen.off("display-metrics-changed", moveHud);
 		screen.off("display-removed", moveHud);
+		screen.off("display-added", moveHud);
 		if (hudOverlayWindow === win) {
 			hudOverlayWindow = null;
 		}
