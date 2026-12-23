@@ -210,6 +210,9 @@ test("44.1 kHz sound keeps its pitch and length at another speed", async () => {
 		if (samples[i - 1] < 0 !== samples[i] < 0) crossings++;
 	}
 	expect(Math.abs((crossings / 2 / samples.length) * 48_000 - 440)).toBeLessThan(15);
+	// It starts with the picture, not a moment later.
+	const start = new Int16Array(new Uint8Array(raw).buffer).findIndex((v) => Math.abs(v) > 500);
+	expect(start / 48_000).toBeLessThan(0.06);
 });
 
 test("edits to an open screenshot land in the file after it is renamed", async () => {

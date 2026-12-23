@@ -705,6 +705,15 @@ export class StreamingVideoDecoder {
 		};
 	}
 
+	/** Which parts are kept, and at which speed. The sound is cut in the same way as the picture. */
+	getKeptPieces(trimRegions?: TrimRegion[], speedRegions?: SpeedRegion[]) {
+		if (!this.metadata) throw new Error("Must call loadMetadata() first");
+		return this.splitBySpeed(
+			this.computeSegments(this.metadata.duration, trimRegions),
+			speedRegions,
+		);
+	}
+
 	/**
 	 * Splits keep-segments by overlapping speed regions, annotating each
 	 * sub-segment with its playback speed multiplier (defaults to 1×).

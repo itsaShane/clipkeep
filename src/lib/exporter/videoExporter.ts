@@ -469,9 +469,8 @@ export class VideoExporter {
 					await this.audioProcessor.process(
 						demuxer,
 						muxer,
-						this.config.videoUrl,
 						this.config.trimRegions,
-						this.config.speedRegions,
+						streamingDecoder.getKeptPieces(this.config.trimRegions, this.config.speedRegions),
 						videoInfo.duration,
 						audioExportCodec,
 					);
