@@ -233,6 +233,134 @@ test("finds emails that are in pieces, and leaves the text beside whole ones alo
 	await page.close();
 });
 
+test("finds emails that aren't ordinary text, and puts everything back afterwards", async () => {
+	const page = await context.newPage();
+	await page.goto(url);
+	await page.evaluate(() => {
+		document.title = "Inbox of jo@example.com";
+		document.body.insertAdjacentHTML(
+			"beforeend",
+			`<style>#drawn::after { content: attr(data-of) } #fixed::before { content: "sam@example.com" }</style>
+			<p><select id="list"><option>Everyone</option><option value="1" selected>Jo (jo@example.com)</option>
+				<option label="Sam sam@example.com">2</option></select> <select id="plain"><option>Acme</option></select></p>
+			<p><input id="hint" placeholder="jo@example.com"> <input id="other" placeholder="Name"></p>
+			<p id="drawn" data-of="jo@example.com"></p><p id="fixed"></p><p id="later"></p>
+			<p id="inside">jo.bloggs@localhost</p><p id="accents">zoë@bücher.example</p>
+			<p><img id="gone" alt="jo@example.com" src="data:,"> <input list="known"><datalist id="known"><option value="jo@example.com"></option><option value="Acme"></option></datalist></p>
+			<p id="tip" title="Write to jo@example.com">Hover</p>
+			<svg width="300" height="30"><text id="chart" y="20"><title>jo@example.com</title>jo@example.com</text></svg>`,
+		);
+	});
+	const { host } = new URL(url);
+	const before = await page.locator("body").innerHTML();
+	const labels = () =>
+		page
+			.locator("#list option")
+			.evaluateAll((options) => options.map((option) => (option as HTMLOptionElement).label));
+
+	await send({ type: "emails", on: true, host });
+	const hidden = ["#list", "#hint", "#drawn", "#fixed", "#inside", "#accents", "#chart", "#gone"];
+	for (const one of hidden) await expect.poll(() => isBlurred(page, one), one).toBe(true);
+	for (const one of ["#plain", "#other", "#later", "#tip"]) {
+		expect(await isBlurred(page, one), one).toBe(false);
+	}
+	expect(await labels()).toEqual(["Everyone", "Jo (•••)", "Sam •••"]);
+	expect(await page.locator("#list").inputValue()).toBe("1");
+	await expect(page).toHaveTitle("Inbox of •••");
+	await page.locator("#tip").hover();
+	await expect(page.locator("#tip")).toHaveAttribute("title", "Write to •••");
+	await page.locator("h1").hover();
+	await expect(page.locator("#tip")).toHaveAttribute("title", "Write to jo@example.com");
+	// The way an app fills things in later.
+	await page.evaluate(() => {
+		document.querySelector("#later")?.setAttribute("id", "drawn");
+		document.querySelectorAll("#drawn")[1].setAttribute("data-of", "kim@example.com");
+		document.querySelector("#list")?.append(new Option("kim@example.com"));
+		const labelled = document.createElement("option");
+		labelled.label = "lee@example.com";
+		document.querySelector("#list")?.append(labelled);
+		document.querySelector("#tip")?.insertAdjacentHTML("afterend", '<p id="fixed"></p>');
+	});
+	expect(await isBlurred(page, "#drawn >> nth=1")).toBe(true);
+	expect(await isBlurred(page, "#fixed >> nth=1")).toBe(true);
+	expect((await labels()).slice(-2)).toEqual(["•••", "•••"]);
+	const suggested = page.locator("#known option:enabled");
+	expect(await suggested.evaluateAll((all) => all.map((one) => one.getAttribute("value")))).toEqual(
+		["Acme"],
+	);
+	if (process.env.SHOTS) {
+		const file = path.join(process.env.SHOTS, "emails.png");
+		await page.screenshot({ path: file, caret: "initial" });
+	}
+
+	await page.evaluate(() => {
+		document.querySelectorAll("#drawn")[1].remove();
+		for (let i = 0; i < 2; i++) document.querySelector("#list")?.lastElementChild?.remove();
+		document.querySelectorAll("#fixed")[1].remove();
+		document.querySelector("#fixed")?.insertAdjacentHTML("afterend", '<p id="later"></p>');
+	});
+	await page.locator("#chart").hover();
+	await send({ type: "emails", on: false, host });
+	await expect(page).toHaveTitle("Inbox of jo@example.com");
+	expect(await isBlurred(page, "#list")).toBe(false);
+	const after = await page
+		.locator("body")
+		.evaluate((body) => body.innerHTML.replace(/ data-clipkeep-email=""/g, ""));
+	expect(after).toBe(before);
+	await send({ type: "clear", host });
+	await page.close();
+});
+
+test("text of any size can't be read any more", async () => {
+	const page = await context.newPage();
+	await page.goto(url);
+	const sizes = [14, 40, 64, 120];
+	await page.evaluate((all) => {
+		const rows = all.map(
+			(size) =>
+				`<div class="figure" style="font: 700 ${size}px/1.4 Arial; color: #111 !important; transition: all 3s">$48,392</div>`,
+		);
+		document.body.innerHTML = `<style>.fancy { color: transparent !important; background: linear-gradient(red, blue); background-clip: text; -webkit-text-fill-color: transparent !important }</style>
+			${rows.join("")}<div class="fancy" style="font: 700 90px Arial">$48,392</div>`;
+	}, sizes);
+	/** How much the brightness changes from one pixel to the next, at the sharpest edge. */
+	const sharpest = async (index: number) => {
+		const png = await page.locator(".figure, .fancy").nth(index).screenshot();
+		return page.evaluate(
+			async (data) => {
+				const picture = await createImageBitmap(await (await fetch(data)).blob());
+				const canvas = new OffscreenCanvas(picture.width, picture.height);
+				const ctx = canvas.getContext("2d");
+				if (!ctx) return 255;
+				ctx.drawImage(picture, 0, 0);
+				const { data: pixels } = ctx.getImageData(0, 0, picture.width, picture.height);
+				let most = 0;
+				for (let i = 4; i < pixels.length; i += 4) {
+					if ((i / 4) % picture.width) most = Math.max(most, Math.abs(pixels[i] - pixels[i - 4]));
+				}
+				return most;
+			},
+			`data:image/png;base64,${png.toString("base64")}`,
+		);
+	};
+	expect(await sharpest(3)).toBeGreaterThan(100);
+	await send({ type: "pick" });
+	await page
+		.locator(".figure")
+		.first()
+		.click({ modifiers: ["Shift"] });
+	await page.locator(".fancy").click();
+	await page.keyboard.press("Escape");
+	if (process.env.SHOTS) {
+		await page.screenshot({ path: path.join(process.env.SHOTS, "sizes.png") });
+	}
+	for (let index = 0; index <= sizes.length; index++) {
+		expect(await sharpest(index), `row ${index}`).toBeLessThan(10);
+	}
+	await send({ type: "clear", host: new URL(url).host });
+	await page.close();
+});
+
 test("Done and Escape stop choosing in every frame of the page", async () => {
 	const page = await context.newPage();
 	await page.goto(url);

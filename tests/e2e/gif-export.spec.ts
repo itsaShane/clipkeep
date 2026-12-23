@@ -4,6 +4,7 @@ import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { _electron as electron, expect, test } from "@playwright/test";
+import { windowOf } from "./launch";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const ROOT = path.join(__dirname, "../..");
@@ -84,10 +85,7 @@ async function exportFromLoadedVideo(format: "gif" | "mp4"): Promise<Buffer> {
 			}
 		}
 
-		const editorWindow = await app.waitForEvent("window", {
-			predicate: (w) => w.url().includes("windowType=editor"),
-			timeout: 15_000,
-		});
+		const editorWindow = await windowOf(app, "editor");
 
 		// WebCodecs may not be registered in the renderer on first load.
 		await editorWindow.reload();

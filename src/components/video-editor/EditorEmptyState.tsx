@@ -94,6 +94,8 @@ export function EditorEmptyState({ onVideoImported, onProjectOpened }: EditorEmp
 				setDropError("load-failed");
 				return;
 			}
+			// The person was asked about its video, or told what is wrong with it.
+			if (result.canceled) return;
 			if (!result.success || !result.project) {
 				setDropError("load-failed");
 				return;

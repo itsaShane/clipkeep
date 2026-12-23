@@ -17,6 +17,7 @@ import {
 	systemPreferences,
 } from "electron";
 import type { Rect } from "../../src/clipkeep/types";
+import { isEmbeddedImage } from "../../src/lib/embeddedImage";
 import type { NativeMacRecordingRequest } from "../../src/lib/nativeMacRecording";
 import type { NativeWindowsRecordingRequest } from "../../src/lib/nativeWindowsRecording";
 import {
@@ -24,7 +25,6 @@ import {
 	normalizeCursorCaptureMode,
 	normalizeProjectMedia,
 	normalizeRecordingSession,
-	type ProjectMedia,
 	type RecordedVideoAssetInput,
 	type RecordingSession,
 	type StoreRecordedSessionInput,
@@ -37,6 +37,7 @@ import type {
 	ProjectPathResult,
 } from "../../src/native/contracts";
 import { clearRecordingArea, stopRecording } from "../clipkeep";
+import { Approvals, isInside, isOnThisComputer } from "../clipkeep/access";
 import { discardRecordingFile } from "../clipkeep/discard";
 import {
 	cursorSidecarPath,
@@ -76,27 +77,29 @@ const PREVIEW_AUDIO_DIR = path.join(app.getPath("userData"), "preview-audio");
 const nativeMacCaptureEvents = new EventEmitter();
 
 // Paths the user approved via file picker or project load (i.e. outside the default dirs).
-const approvedPaths = new Set<string>();
+const approvedPaths = new Approvals();
+/** Where the person chose to save an export that isn't written yet, and those that are. */
+const exportTargets = new Approvals();
+const exportedFiles = new Approvals();
+/** Project files the person dropped on the editor. */
+const droppedProjects = new Approvals();
 
 function approveFilePath(filePath: string): void {
-	approvedPaths.add(path.resolve(filePath));
+	approvedPaths.add(filePath);
 }
 
-function getAllowedReadDirs(): string[] {
-	return [RECORDINGS_DIR, getLibraryDir()];
-}
-
-function isPathWithinDir(filePath: string, dirPath: string): boolean {
-	const resolved = path.resolve(filePath);
-	const resolvedDir = path.resolve(dirPath);
-	return resolved === resolvedDir || resolved.startsWith(resolvedDir + path.sep);
-}
+const isPathWithinDir = (filePath: string, dirPath: string) => isInside(filePath, dirPath);
 
 function isPathAllowed(filePath: string): boolean {
-	const resolved = path.resolve(filePath);
-	if (approvedPaths.has(resolved)) return true;
-	return getAllowedReadDirs().some((dir) => isPathWithinDir(resolved, dir));
+	return (
+		approvedPaths.has(filePath) ||
+		[RECORDINGS_DIR, getLibraryDir()].some((dir) => isInside(filePath, dir))
+	);
 }
+
+/** For what a window loads by its address, such as the video being edited. */
+export const mayReadFile = (filePath: string) =>
+	isPathAllowed(filePath) || isInside(filePath, PREVIEW_AUDIO_DIR);
 
 function resolveApprovedVideoPath(videoPath?: string | null): string | null {
 	const normalizedPath = normalizeVideoSourcePath(videoPath);
@@ -157,7 +160,7 @@ function parseAfinfoAudioTrackBitrates(output: string): number[] {
 }
 
 async function prepareSupplementalPreviewAudioTrack(videoPath: string) {
-	const normalizedPath = await approveReadableVideoPath(videoPath);
+	const normalizedPath = resolveApprovedVideoPath(videoPath);
 	if (!normalizedPath) {
 		return {
 			success: false,
@@ -305,49 +308,82 @@ async function finalizeRecordingFile(
 	return streamed;
 }
 
-async function getApprovedProjectSession(
-	project: unknown,
-	projectFilePath?: string,
-): Promise<RecordingSession | null> {
+const PROJECT_VIDEO_REFUSED = "The project wasn't opened";
+
+/**
+ * Whether a project may use this video. Anyone can make a project file, so a video that isn't next
+ * to it or in the library is opened only when the person agrees, and never from another computer.
+ */
+async function mayUseProjectVideo(
+	videoPath: string,
+	projectFolder: string,
+	parentWindow: BrowserWindow | null,
+): Promise<boolean> {
+	const ask = (options: Electron.MessageBoxOptions) =>
+		parentWindow && !parentWindow.isDestroyed()
+			? dialog.showMessageBox(parentWindow, options)
+			: dialog.showMessageBox(options);
+
+	const isVideo = hasAllowedImportVideoExtension(videoPath);
+	if (isVideo && (isPathAllowed(videoPath) || isPathWithinDir(videoPath, projectFolder))) {
+		return true;
+	}
+	if (!isVideo || !isOnThisComputer(videoPath)) {
+		console.warn("Refused a project whose video is on another computer or isn't a video");
+		await ask({
+			type: "warning",
+			message: PROJECT_VIDEO_REFUSED,
+			detail: isVideo
+				? "Its video isn't on this computer. If you trust the project, copy its video into the same folder and import that instead."
+				: "What it calls its video isn't a video file.",
+			buttons: ["OK"],
+		});
+		return false;
+	}
+	const { response } = await ask({
+		type: "question",
+		message: "Open a video from another folder?",
+		detail: `This project uses a video that isn't next to it or in your library:\n\n${videoPath}\n\nOpen it only if you know where the project came from.`,
+		buttons: ["Open the video", "Cancel"],
+		defaultId: 1,
+		cancelId: 1,
+		noLink: true,
+	});
+	return response === 0;
+}
+
+/** Reads a project and makes it the current one, once its videos may be used. */
+async function openProject(
+	projectFilePath: string,
+	parentWindow: BrowserWindow | null,
+): Promise<ProjectFileResult> {
+	const project: unknown = JSON.parse(await fs.readFile(projectFilePath, "utf-8"));
 	if (!project || typeof project !== "object") {
-		return null;
+		return { success: false, message: "Not a ClipKeep project file" };
 	}
 
-	const rawProject = project as { media?: unknown; videoPath?: unknown };
-	const media: ProjectMedia | null =
-		normalizeProjectMedia(rawProject.media) ??
-		(typeof rawProject.videoPath === "string"
-			? {
-					screenVideoPath: normalizeVideoSourcePath(rawProject.videoPath) ?? rawProject.videoPath,
-				}
-			: null);
-
-	if (!media) {
-		return null;
+	const { videoPath, ...rest } = project as { media?: unknown; videoPath?: unknown };
+	const media =
+		normalizeProjectMedia(rest.media) ?? normalizeProjectMedia({ screenVideoPath: videoPath });
+	for (const key of ["screenVideoPath", "webcamVideoPath"] as const) {
+		const wanted = normalizeVideoSourcePath(media?.[key]);
+		if (!media || !wanted) continue;
+		if (!(await mayUseProjectVideo(wanted, path.dirname(projectFilePath), parentWindow))) {
+			return { success: false, canceled: true, message: PROJECT_VIDEO_REFUSED };
+		}
+		// One that was moved or deleted is for the editor to tell.
+		approveFilePath(wanted);
+		media[key] = wanted;
 	}
 
-	// Only auto-approve media within the project's dir or RECORDINGS_DIR, so a crafted
-	// project file can't approve reads to arbitrary locations.
-	const trustedDirs = [RECORDINGS_DIR, getLibraryDir()];
-	if (projectFilePath) {
-		trustedDirs.push(path.dirname(path.resolve(projectFilePath)));
-	}
-
-	const screenVideoPath = await approveReadableVideoPath(media.screenVideoPath, trustedDirs);
-	if (!screenVideoPath) {
-		throw new Error("Project references an invalid or unsupported screen video path");
-	}
-
-	const webcamVideoPath = media.webcamVideoPath
-		? await approveReadableVideoPath(media.webcamVideoPath, trustedDirs)
-		: undefined;
-	if (media.webcamVideoPath && !webcamVideoPath) {
-		throw new Error("Project references an invalid or unsupported webcam video path");
-	}
-
-	return webcamVideoPath
-		? { screenVideoPath, webcamVideoPath, createdAt: Date.now() }
-		: { screenVideoPath, createdAt: Date.now() };
+	currentProjectPath = projectFilePath;
+	setCurrentRecordingSessionState(media ? { ...media, createdAt: Date.now() } : null);
+	// The editor gets exactly the videos that were checked.
+	return {
+		success: true,
+		path: projectFilePath,
+		project: { ...rest, media: media ?? undefined },
+	};
 }
 
 type SelectedSource = {
@@ -471,7 +507,11 @@ function normalizeCursorAsset(asset: unknown): NativeCursorAsset | null {
 	}
 
 	const candidate = asset as Partial<NativeCursorAsset>;
-	if (typeof candidate.id !== "string" || typeof candidate.imageDataUrl !== "string") {
+	if (
+		typeof candidate.id !== "string" ||
+		typeof candidate.imageDataUrl !== "string" ||
+		!isEmbeddedImage(candidate.imageDataUrl)
+	) {
 		return null;
 	}
 
@@ -2511,6 +2551,7 @@ export function registerIpcHandlers(
 				return { success: false, canceled: true, message: "Export canceled" };
 			}
 
+			exportTargets.add(result.filePath);
 			return { success: true, path: path.normalize(result.filePath) };
 		} catch (error) {
 			console.error("Failed to show save dialog:", error);
@@ -2524,8 +2565,6 @@ export function registerIpcHandlers(
 
 	ipcMain.handle("write-export-to-path", async (_, videoData: ArrayBuffer, filePath: string) => {
 		try {
-			// Sanity-check the path: the renderer is trusted (contextIsolation on), but a
-			// stale-state bug shouldn't be able to clobber arbitrary files.
 			if (typeof filePath !== "string" || !path.isAbsolute(filePath)) {
 				return { success: false, message: "Invalid path" };
 			}
@@ -2535,8 +2574,13 @@ export function registerIpcHandlers(
 			}
 
 			const normalizedPath = path.normalize(filePath);
+			if (!exportTargets.has(normalizedPath)) {
+				return { success: false, message: "This place wasn't chosen in the save window" };
+			}
 			await fs.mkdir(path.dirname(normalizedPath), { recursive: true });
 			await fs.writeFile(normalizedPath, Buffer.from(videoData));
+			exportTargets.delete(normalizedPath);
+			exportedFiles.add(normalizedPath);
 
 			return {
 				success: true,
@@ -2600,6 +2644,9 @@ export function registerIpcHandlers(
 	});
 
 	ipcMain.handle("reveal-in-folder", async (_, filePath: string) => {
+		if (typeof filePath !== "string" || !(exportedFiles.has(filePath) || isPathAllowed(filePath))) {
+			return { success: false, error: "ClipKeep didn't make this file" };
+		}
 		try {
 			// showItemInFolder returns nothing, it throws on error
 			shell.showItemInFolder(filePath);
@@ -2624,7 +2671,7 @@ export function registerIpcHandlers(
 
 	ipcMain.handle("read-binary-file", async (_, filePath: string) => {
 		try {
-			const normalizedPath = await approveReadableVideoPath(filePath);
+			const normalizedPath = resolveApprovedVideoPath(filePath);
 			if (!normalizedPath) {
 				return {
 					success: false,
@@ -2787,16 +2834,7 @@ export function registerIpcHandlers(
 			}
 
 			const filePath = result.filePaths[0];
-			const content = await fs.readFile(filePath, "utf-8");
-			const project = JSON.parse(content);
-			currentProjectPath = filePath;
-			setCurrentRecordingSessionState(await getApprovedProjectSession(project, filePath));
-
-			return {
-				success: true,
-				path: filePath,
-				project,
-			};
+			return await openProject(filePath, getMainWindow());
 		} catch (error) {
 			console.error("Failed to load project file:", error);
 			return {
@@ -2806,6 +2844,10 @@ export function registerIpcHandlers(
 			};
 		}
 	}
+
+	ipcMain.on("project-dropped", (_event, filePath: unknown) => {
+		if (typeof filePath === "string" && filePath) droppedProjects.add(filePath);
+	});
 
 	ipcMain.handle("load-project-file-from-path", async (_event, filePath: string) => {
 		return loadProjectFileFromPath(filePath);
@@ -2820,27 +2862,14 @@ export function registerIpcHandlers(
 			if (path.extname(filePath).toLowerCase() !== `.${PROJECT_FILE_EXTENSION}`) {
 				return { success: false, message: "Not a ClipKeep project file" };
 			}
+			if (!droppedProjects.has(filePath)) {
+				return { success: false, message: "The project wasn't chosen by the person" };
+			}
 			const stats = await fs.stat(filePath).catch(() => null);
 			if (!stats?.isFile()) {
 				return { success: false, message: "File not found" };
 			}
-			const content = await fs.readFile(filePath, "utf-8");
-			const project = JSON.parse(content);
-			currentProjectPath = filePath;
-
-			// Approve session paths but tolerate failures (e.g. video moved outside trusted
-			// dirs) so the project still loads and the renderer can show "video not found".
-			let session: import("../../src/lib/recordingSession").RecordingSession | null = null;
-			try {
-				session = await getApprovedProjectSession(project, filePath);
-			} catch (sessionError) {
-				console.warn(
-					"[loadProjectFileFromPath] Could not approve session paths, proceeding without session:",
-					sessionError,
-				);
-			}
-			setCurrentRecordingSessionState(session);
-			return { success: true, path: filePath, project };
+			return await openProject(filePath, getMainWindow());
 		} catch (error) {
 			console.error("Failed to load project file from path:", error);
 			return {
@@ -2861,14 +2890,7 @@ export function registerIpcHandlers(
 				return { success: false, message: "No active project" };
 			}
 
-			const content = await fs.readFile(currentProjectPath, "utf-8");
-			const project = JSON.parse(content);
-			setCurrentRecordingSessionState(await getApprovedProjectSession(project, currentProjectPath));
-			return {
-				success: true,
-				path: currentProjectPath,
-				project,
-			};
+			return await openProject(currentProjectPath, getMainWindow());
 		} catch (error) {
 			console.error("Failed to load current project file:", error);
 			return {
@@ -2885,6 +2907,10 @@ export function registerIpcHandlers(
 
 	ipcMain.handle("set-current-recording-session", (_, session: RecordingSession | null) => {
 		const normalizedSession = normalizeRecordingSession(session);
+		const paths = [normalizedSession?.screenVideoPath, normalizedSession?.webcamVideoPath];
+		if (!paths.every((filePath) => !filePath || isPathAllowed(filePath))) {
+			return { success: false, message: "Video path has not been approved" };
+		}
 		setCurrentRecordingSessionState(normalizedSession);
 		currentVideoPath = normalizedSession?.screenVideoPath ?? null;
 		currentProjectPath = null;
@@ -3015,7 +3041,7 @@ export function registerIpcHandlers(
 		clearCurrentVideoPath,
 		resolveAssetBasePath,
 		resolveVideoPath: (videoPath?: string | null) =>
-			normalizeVideoSourcePath(videoPath ?? currentVideoPath),
+			resolveApprovedVideoPath(videoPath ?? currentVideoPath),
 		loadCursorRecordingData: readCursorRecordingFile,
 		loadCursorTelemetry: readCursorTelemetryFile,
 	});

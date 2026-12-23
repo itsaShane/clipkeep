@@ -11,13 +11,13 @@ Download the file for your computer from [Releases](https://github.com/itsaShane
 The builds are not signed with a paid Microsoft or Apple certificate, so both systems warn you the first time.
 
 - **Windows:** run the setup file. If SmartScreen appears, choose More info, then Run anyway. It installs for you only and needs no administrator password.
-- **Mac:** move ClipKeep to Applications and open it. When macOS refuses, go to System Settings, Privacy & Security, and choose Open Anyway. Then allow Screen Recording when asked, and reopen the app. Use the AppleSilicon file for M-series Macs and the Intel file for older ones.
+- **Mac:** move ClipKeep to Applications and open it. When macOS refuses, go to System Settings, Privacy & Security, and choose Open Anyway. Then allow Screen Recording when asked, and reopen the app. Use the AppleSilicon file for M-series Macs and the Intel file for older ones. macOS 13 or later is needed.
 
 ## Updates
 
 ClipKeep stays offline until you decide otherwise in Library, Settings, Updates. "Check now" asks GitHub once. You can also let it look once a day, and either tell you about a new version or download it as well. Installing always takes a click: on Windows ClipKeep closes, updates and opens again; on a Mac it shows you the downloaded file.
 
-Those requests go to GitHub only, over HTTPS, and carry nothing but the name ClipKeep. GitHub sees your internet address, as with any website. A download is used only when it matches the checksum GitHub lists for the release. That protects against a damaged or swapped file, but not against someone who can publish releases here, so the account that does should use two-factor sign-in.
+Those requests go to GitHub only, over HTTPS, and carry nothing but the name ClipKeep. GitHub sees your internet address, as with any website. A download is used only when it matches the checksum GitHub lists for the release, and on Windows it is compared once more right before it is installed. That protects against a damaged or swapped file, but not against someone who can publish releases here, so the account that does should use two-factor sign-in.
 
 A release needs the tag `v<version>` and files named `ClipKeep-Windows-Setup-<version>.zip`, `ClipKeep-Mac-AppleSilicon-<version>.zip` and `ClipKeep-Mac-Intel-<version>.zip`, or the app won't find them.
 
@@ -32,11 +32,11 @@ A release needs the tag `v<version>` and files named `ClipKeep-Windows-Setup-<ve
 
 Each capture is saved straight away and copied, ready to paste. A small popup offers the editor. Hotkeys, the save folder and what happens after a capture are in Library, Settings. On Windows, the Print Screen key can take a ClipKeep screenshot too: choose it there under Hotkeys.
 
-**Screenshots** open in an annotator: arrows, lines, boxes, circles, pen, highlighter, text, numbered steps, spotlight, crop, blur and solid cover. Save replaces the original, and the copy on your clipboard, so nothing you hid is left behind.
+**Screenshots** open in an annotator: arrows, lines, boxes, circles, pen, highlighter, text, numbered steps, spotlight, crop, blur and solid cover. The + button takes another screenshot and puts it directly below, in the same picture. Save replaces the original, and the copy on your clipboard, so nothing you hid is left behind.
 
 **Recordings** open in a timeline editor: zooms, trims, speed, text, arrows, boxes, numbered steps, highlights, spotlight, and blur boxes that can follow moving content. Exports to MP4 or GIF. A zoom moves in and out inside its piece on the timeline; drag the green square to aim it and its corners to set how far it zooms. A new blur covers the whole video until you shorten it.
 
-**The browser extension** in `extension/` starts recordings and screenshots in the installed app from the browser's toolbar, and blurs parts of a web page before you record it. It comes with the app: Library, Settings, Browser extension has the setup steps, once per browser. The app keeps the extension's files in its own data folder and replaces them when it updates; the browser reads them again when it restarts, or straight away with "Finish updating this extension" in its popup. Raise `version` in `extension/manifest.json` with every change, and never change `key`: it gives the extension its ID, so a different one would install as a second extension without the saved blurs.
+**The browser extension** in `extension/` starts recordings and screenshots in the installed app from the browser's toolbar, and blurs parts of a web page before you record it. It comes with the app: Library, Settings, Browser extension has the setup steps, once per browser. The app keeps the extension's files in its own data folder and replaces them when it updates; the browser reads them again when it restarts, or straight away with "Finish updating this extension" in its popup. For emails it also covers drop-down lists, hints in empty boxes, tooltips and the tab's title. It can still miss one, such as an email inside a picture, so look the page over before you record. Raise `version` in `extension/manifest.json` with every change, and never change `key`: it gives the extension its ID, so a different one would install as a second extension without the saved blurs.
 
 ## If something goes wrong
 
@@ -51,6 +51,7 @@ A recording that a crash or a full disk cut short is saved to the library the ne
 ## Where things are
 
 - `electron/clipkeep/` is the capture flow: hotkeys, area picker, library, settings.
+- `electron/clipkeep/guard.ts` decides what each window may ask for and which files it may load, and `access.ts` keeps the list of files the person chose.
 - `electron/clipkeep/release.ts` is the only code that goes online, for updates.
 - `src/clipkeep/` has the windows for it, with the screenshot annotator in `annotate/`.
 - `src/lib/blurLayer.ts` draws video blur for both the preview and the export.

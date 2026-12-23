@@ -171,6 +171,29 @@ test("a download that was tampered with is not used", async () => {
 	await expect(library.getByRole("button", { name: "Try again" })).toBeVisible();
 });
 
+test("a setup that changed on disk after it was checked is not started", async () => {
+	const library = await openSettings();
+	await library.getByRole("button", { name: "Check now" }).click();
+	await library.getByRole("button", { name: "Download", exact: true }).click();
+	await expect(library.getByText("Version 99.0.0 is ready")).toBeVisible();
+	fs.appendFileSync(path.join(userData, "updates", "ClipKeep-Windows-Setup-99.0.0.exe"), "!");
+	await app.evaluate(
+		({ dialog }, told) => {
+			dialog.showErrorBox = (title) =>
+				process.getBuiltinModule("node:fs").writeFileSync(told, String(title));
+		},
+		path.join(home, "told.txt"),
+	);
+	const exited = new Promise((resolve) => app.process().once("exit", resolve));
+	await library
+		.getByRole("button", { name: "Restart and update" })
+		.click()
+		.catch(() => undefined);
+	await exited;
+	expect(fs.existsSync(path.join(home, "started.json"))).toBe(false);
+	expect(fs.readFileSync(path.join(home, "told.txt"), "utf8")).toBe("The update wasn't installed");
+});
+
 test("a setup that was still in use at the start is deleted a little later", async () => {
 	const left = path.join(userData, "updates");
 	fs.mkdirSync(left, { recursive: true });

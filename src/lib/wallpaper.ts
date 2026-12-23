@@ -1,4 +1,5 @@
 import { getAssetPath } from "@/lib/assetPath";
+import { isEmbeddedImage } from "@/lib/embeddedImage";
 
 export const WALLPAPER_COUNT = 18;
 
@@ -15,24 +16,48 @@ export type WallpaperClassification =
 	| { kind: "image"; path: string };
 
 const GRADIENT_RE = /^(repeating-)?(linear|radial|conic)-gradient\(/;
-const COLOR_FUNC_RE = /^(rgb|rgba|hsl|hsla|hwb|lab|lch|oklab|oklch|color)\(/;
-const IMAGE_URL_RE = /^(\/|https?:\/\/|file:\/\/|data:)/;
+const COLOR_FUNCTIONS = "rgba?|hsla?|hwb|lab|lch|oklab|oklch|color";
+const COLOR_RE = new RegExp(
+	`^(#[\\da-f]{3,8}|[a-z]+|(${COLOR_FUNCTIONS})\\([\\w\\s.,%/+-]*\\))$`,
+	"i",
+);
+const GRADIENT_FUNCTION_RE = new RegExp(
+	`^((repeating-)?(linear|radial|conic)-gradient|${COLOR_FUNCTIONS}|calc)$`,
+	"i",
+);
+const BUNDLED_IMAGE_RE = /^\/?wallpapers\/[\w-]+\.\w+$/;
+
+export const isPlainColor = (value: unknown): value is string =>
+	typeof value === "string" && COLOR_RE.test(value.trim());
+
+/** Colours only: CSS can also name an image in a gradient, and the browser would go and get it. */
+function isPlainGradient(value: string): boolean {
+	if (!GRADIENT_RE.test(value) || /[^\w\s.,%#()+/*-]/.test(value)) return false;
+	return [...value.matchAll(/([\w-]*)\s*\(/g)].every(
+		([, name]) => !name || GRADIENT_FUNCTION_RE.test(name),
+	);
+}
+
+/**
+ * A project file can come from anyone, so what it calls its background is used only when it is a
+ * colour, a gradient, one of our own pictures or a picture inside the project itself.
+ */
+export function isSafeWallpaper(value: string): boolean {
+	const trimmed = value.trim();
+	return (
+		isPlainColor(trimmed) ||
+		isPlainGradient(trimmed) ||
+		BUNDLED_IMAGE_RE.test(trimmed) ||
+		isEmbeddedImage(trimmed)
+	);
+}
 
 export function classifyWallpaper(value: string): WallpaperClassification {
 	const trimmed = value.trim();
-	if (trimmed === "") {
-		return { kind: "color", value: "#000000" };
-	}
-	if (trimmed.startsWith("#") || COLOR_FUNC_RE.test(trimmed)) {
-		return { kind: "color", value: trimmed };
-	}
-	if (GRADIENT_RE.test(trimmed)) {
-		return { kind: "gradient", value: trimmed };
-	}
-	if (IMAGE_URL_RE.test(trimmed)) {
-		return { kind: "image", path: trimmed };
-	}
-	return { kind: "color", value: trimmed };
+	if (!isSafeWallpaper(trimmed)) return { kind: "color", value: "#000000" };
+	if (GRADIENT_RE.test(trimmed)) return { kind: "gradient", value: trimmed };
+	if (isPlainColor(trimmed)) return { kind: "color", value: trimmed };
+	return { kind: "image", path: trimmed };
 }
 
 const ALLOWED_IMAGE_PREFIX = "/wallpapers/";
@@ -45,14 +70,7 @@ export class UnsafeImagePrefixError extends Error {
 }
 
 export function resolveImageWallpaperUrl(imagePath: string): string {
-	if (
-		imagePath.startsWith("http://") ||
-		imagePath.startsWith("https://") ||
-		imagePath.startsWith("file://") ||
-		imagePath.startsWith("data:")
-	) {
-		return imagePath;
-	}
+	if (isEmbeddedImage(imagePath)) return imagePath;
 	const withLeadingSlash = imagePath.startsWith("/") ? imagePath : `/${imagePath}`;
 	if (!withLeadingSlash.startsWith(ALLOWED_IMAGE_PREFIX)) {
 		throw new BackgroundLoadError(imagePath, new UnsafeImagePrefixError(ALLOWED_IMAGE_PREFIX));

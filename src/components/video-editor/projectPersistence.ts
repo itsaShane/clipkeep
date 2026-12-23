@@ -1,9 +1,10 @@
 import { normalizeTextAnimation } from "@/lib/annotationTextAnimation";
 import { normalizeBlurData } from "@/lib/blurEffects";
+import { isEmbeddedImage } from "@/lib/embeddedImage";
 import type { ExportFormat, ExportQuality, GifFrameRate, GifSizePreset } from "@/lib/exporter";
 import type { ProjectMedia } from "@/lib/recordingSession";
 import { normalizeProjectMedia } from "@/lib/recordingSession";
-import { DEFAULT_WALLPAPER, WALLPAPER_PATHS } from "@/lib/wallpaper";
+import { DEFAULT_WALLPAPER, isPlainColor, isSafeWallpaper, WALLPAPER_PATHS } from "@/lib/wallpaper";
 import { ASPECT_RATIOS, type AspectRatio, isPortraitAspectRatio } from "@/utils/aspectRatioUtils";
 import {
 	DEFAULT_EDITOR_APPEARANCE_SETTINGS,
@@ -50,7 +51,7 @@ const CANONICAL_WALLPAPERS = new Set(WALLPAPER_PATHS);
 
 function normalizeWallpaperValue(value: string): string {
 	const match = LEGACY_FILE_WALLPAPER_RE.exec(value);
-	if (!match) return value;
+	if (!match) return isSafeWallpaper(value) ? value : DEFAULT_WALLPAPER;
 	const canonical = `/wallpapers/${match[1]}`;
 	return CANONICAL_WALLPAPERS.has(canonical) ? canonical : DEFAULT_WALLPAPER;
 }
@@ -338,9 +339,13 @@ export function normalizeProjectEditor(editor: Partial<ProjectEditorState>): Pro
 							region.type === "image" || region.type === "figure" || region.type === "blur"
 								? region.type
 								: "text",
-						content: typeof region.content === "string" ? region.content : "",
+						content:
+							typeof region.content === "string" &&
+							(region.type !== "image" || isEmbeddedImage(region.content))
+								? region.content
+								: "",
 						textContent: typeof region.textContent === "string" ? region.textContent : undefined,
-						imageContent: typeof region.imageContent === "string" ? region.imageContent : undefined,
+						imageContent: isEmbeddedImage(region.imageContent) ? region.imageContent : undefined,
 						annotationSource:
 							region.annotationSource === "auto-caption" ? ("auto-caption" as const) : undefined,
 						position: {
@@ -385,6 +390,9 @@ export function normalizeProjectEditor(editor: Partial<ProjectEditorState>): Pro
 							? {
 									...DEFAULT_FIGURE_DATA,
 									...region.figureData,
+									color: isPlainColor(region.figureData.color)
+										? region.figureData.color
+										: DEFAULT_FIGURE_DATA.color,
 									kind: FIGURE_KINDS.find((kind) => kind === region.figureData?.kind) ?? "arrow",
 								}
 							: undefined,

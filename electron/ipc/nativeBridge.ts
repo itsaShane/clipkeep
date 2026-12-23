@@ -9,6 +9,7 @@ import {
 	type ProjectFileResult,
 	type ProjectPathResult,
 } from "../../src/native/contracts";
+import { isEditor } from "../clipkeep/guard";
 import type { CursorTelemetryLoadResult } from "../native-bridge/cursor/adapter";
 import { TelemetryCursorAdapter } from "../native-bridge/cursor/telemetryCursorAdapter";
 import { CursorService } from "../native-bridge/services/cursorService";
@@ -121,13 +122,16 @@ export function registerNativeBridgeHandlers(context: NativeBridgeContext) {
 		getCursorCapabilities: () => cursorService.getCapabilities(),
 	});
 
-	ipcMain.handle(NATIVE_BRIDGE_CHANNEL, async (_, request: unknown) => {
+	ipcMain.handle(NATIVE_BRIDGE_CHANNEL, async ({ sender }, request: unknown) => {
 		if (!isBridgeRequest(request)) {
 			return createErrorResponse(undefined, "INVALID_REQUEST", "Invalid native bridge request.");
 		}
 
 		const requestId = request.requestId;
 		const domain = request.domain as string;
+		if (request.domain === "project" && !isEditor(sender)) {
+			return createErrorResponse(requestId, "INVALID_REQUEST", "Only the editor opens projects.");
+		}
 
 		try {
 			switch (request.domain) {

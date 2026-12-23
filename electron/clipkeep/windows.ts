@@ -159,4 +159,4 @@ function createAppWindow(windowType: string, title: string, width: number, heigh
 export const createLibraryWindow = () => createAppWindow("library", "ClipKeep library", 1080, 740);
 
 export const createAnnotateWindow = (name: string) =>
-	createAppWindow("annotate", `${name} - ClipKeep`, 1240, 820);
+	createAppWindow("annotate", `${name} - ClipKeep`, 1320, 820);

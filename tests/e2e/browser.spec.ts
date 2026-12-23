@@ -13,6 +13,7 @@ import {
 } from "@playwright/test";
 import {
 	APP_ARGS,
+	copiedSize,
 	envFor,
 	filesIn,
 	isPicking,
@@ -126,7 +127,7 @@ test("takes a screenshot and copies it", async () => {
 	const seen = async () =>
 		(await hud.evaluate(() => window.clipkeep.getSettings())).settings.extensionSeen;
 	await expect.poll(seen).toBe(version);
-	const size = await app?.evaluate(({ clipboard }) => clipboard.readImage().getSize());
+	const size = app && (await copiedSize(app));
 	expect(size?.width).toBeGreaterThan(600);
 });
 

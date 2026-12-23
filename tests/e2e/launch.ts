@@ -97,3 +97,11 @@ export const pickMenu = (app: ElectronApplication, label: string) =>
 		const file = Menu.getApplicationMenu()?.items.find((item) => item.label === "File");
 		file?.submenu?.items.find((item) => item.label.startsWith(text))?.click();
 	}, label);
+
+/** The size of the picture on the clipboard. */
+export const copiedSize = (app: ElectronApplication) =>
+	app.evaluate(async ({ clipboard, nativeImage }) => {
+		const [item] = await clipboard.read();
+		const picture = await item.getType("image/png");
+		return nativeImage.createFromBuffer(Buffer.from(await picture.arrayBuffer())).getSize();
+	});

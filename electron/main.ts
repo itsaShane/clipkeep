@@ -23,6 +23,8 @@ import {
 	registerClipKeep,
 	runCapture,
 } from "./clipkeep";
+// Next, so that it also guards every request answered below.
+import { guardRequests } from "./clipkeep/guard";
 import { openLog, startLogSession } from "./clipkeep/log";
 import { forgetInstall } from "./clipkeep/updates";
 import {
@@ -36,6 +38,7 @@ import {
 	getSelectedDesktopSource,
 	getStoredRecording,
 	loadRecordingForEditor,
+	mayReadFile,
 	registerIpcHandlers,
 	selectCaptureSource,
 } from "./ipc/handlers";
@@ -659,19 +662,11 @@ app.whenReady().then(async () => {
 		app.dock?.show();
 	}
 
-	// A second guard for our own pages: refuse every web request they could make.
+	// A second guard for our own pages: refuse every web request they could make, and other files.
 	session.defaultSession.setSpellCheckerEnabled(false);
 	// Windows shows notifications only from an app it can match with its Start menu entry.
 	app.setAppUserModelId("com.clipkeep.app");
-	session.defaultSession.webRequest.onBeforeRequest(
-		{ urls: ["http://*/*", "https://*/*", "ws://*/*", "wss://*/*"] },
-		(details, callback) => {
-			const { hostname } = new URL(details.url);
-			const isDevServer =
-				Boolean(VITE_DEV_SERVER_URL) && (hostname === "localhost" || hostname === "127.0.0.1");
-			callback({ cancel: !isDevServer });
-		},
-	);
+	guardRequests(session.defaultSession, mayReadFile);
 
 	session.defaultSession.setPermissionCheckHandler((_webContents, permission) => {
 		const allowed = [

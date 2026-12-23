@@ -4,6 +4,7 @@ import {
 	BackgroundLoadError,
 	classifyWallpaper,
 	DEFAULT_WALLPAPER,
+	isSafeWallpaper,
 	resolveImageWallpaperUrl,
 	UnsafeImagePrefixError,
 	WALLPAPER_COUNT,
@@ -82,18 +83,25 @@ describe("classifyWallpaper", () => {
 		});
 	});
 
-	it("http URL as image", () => {
-		expect(classifyWallpaper("https://example.com/bg.jpg")).toEqual({
-			kind: "image",
-			path: "https://example.com/bg.jpg",
-		});
-	});
-
-	it("file:// URL as image", () => {
-		expect(classifyWallpaper("file:///tmp/bg.jpg")).toEqual({
-			kind: "image",
-			path: "file:///tmp/bg.jpg",
-		});
+	it("only uses what the app or the project itself holds", () => {
+		for (const value of [
+			"https://example.com/bg.jpg",
+			"//example.com/bg.jpg",
+			"file:///tmp/bg.jpg",
+			"/tmp/bg.jpg",
+			"C:\\pictures\\bg.jpg",
+			"/wallpapers/../bg.jpg",
+			"data:image/svg+xml;base64,AAAA",
+			"data:image/png,AAAA",
+			"linear-gradient(red, blue), url(bg.jpg)",
+			"linear-gradient(red, image-set('bg.jpg' 1x))",
+			"linear-gradient(red, u\\72l(bg.jpg))",
+			"linear-gradient(red, blue) /**/ , element(#a)",
+			"var(--picture)",
+		]) {
+			expect(isSafeWallpaper(value), value).toBe(false);
+			expect(classifyWallpaper(value), value).toEqual({ kind: "color", value: "#000000" });
+		}
 	});
 
 	it("data URI as image", () => {
@@ -136,18 +144,10 @@ describe("resolveImageWallpaperUrl", () => {
 		vi.unstubAllGlobals();
 	});
 
-	it("passes through http URL", () => {
-		expect(resolveImageWallpaperUrl("http://example.com/bg.jpg")).toBe("http://example.com/bg.jpg");
-	});
-
-	it("passes through https URL", () => {
-		expect(resolveImageWallpaperUrl("https://example.com/bg.jpg")).toBe(
-			"https://example.com/bg.jpg",
-		);
-	});
-
-	it("passes through file:// URL", () => {
-		expect(resolveImageWallpaperUrl("file:///tmp/bg.jpg")).toBe("file:///tmp/bg.jpg");
+	it("rejects addresses of any other picture", () => {
+		for (const value of ["https://example.com/bg.jpg", "file:///tmp/bg.jpg"]) {
+			expect(() => resolveImageWallpaperUrl(value), value).toThrow(BackgroundLoadError);
+		}
 	});
 
 	it("passes through data URI", () => {

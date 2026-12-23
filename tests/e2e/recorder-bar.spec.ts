@@ -122,7 +122,8 @@ test("sits below the area while it is recorded, then goes back", async () => {
 		await overlay.mouse.down();
 		await overlay.mouse.move(700, 400, { steps: 4 });
 		await overlay.mouse.move(900, 500, { steps: 4 });
-		await overlay.mouse.up();
+		// Letting go closes the window, sometimes before Playwright hears back from it.
+		await overlay.mouse.up().catch(() => undefined);
 		await expect(hud.getByTestId("launch-record-button")).toContainText("00:0", {
 			timeout: 15_000,
 		});

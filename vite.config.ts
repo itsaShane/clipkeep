@@ -1,12 +1,68 @@
 import path from "node:path";
 import react from "@vitejs/plugin-react";
-import { defineConfig } from "vite";
+import { defineConfig, type Plugin } from "vite";
 import electron from "vite-plugin-electron/simple";
+
+/**
+ * What the app's page may load: its own code, and pictures and videos from this computer, which
+ * electron/clipkeep/guard.ts looks at one by one. The development server needs more than this.
+ */
+const CONTENT_POLICY = [
+	"default-src 'none'",
+	"script-src 'self' 'wasm-unsafe-eval'",
+	"worker-src 'self' blob:",
+	"style-src 'self' 'unsafe-inline'",
+	"font-src 'self' data:",
+	"img-src 'self' file: data: blob:",
+	"media-src 'self' file: data: blob:",
+	"connect-src 'self' file: data: blob:",
+	"base-uri 'none'",
+	"form-action 'none'",
+].join("; ");
+
+const contentPolicy: Plugin = {
+	name: "content-policy",
+	apply: "build",
+	transformIndexHtml: () => [
+		{
+			tag: "meta",
+			attrs: { "http-equiv": "Content-Security-Policy", content: CONTENT_POLICY },
+			injectTo: "head-prepend",
+		},
+	],
+};
+
+/**
+ * web-demuxer carries its worker as text and starts it from a blob address, which makes it follow
+ * the page's policy. It makes functions out of text, so it gets a file of its own instead, and the
+ * page itself can do without that.
+ */
+const demuxerWorkerFile: Plugin = {
+	name: "demuxer-worker-file",
+	apply: "build",
+	transform(code, id) {
+		if (!id.includes("web-demuxer/dist/web-demuxer.js")) return;
+		const text = /\bt = "([\w+/=]{1000,})"/.exec(code);
+		const start = "(window.URL || window.webkitURL).createObjectURL(s)";
+		if (!text || !code.includes(start)) throw new Error("web-demuxer has changed");
+		const file = this.emitFile({
+			type: "asset",
+			name: "web-demuxer.worker.js",
+			source: Buffer.from(text[1], "base64").toString(),
+		});
+		return {
+			code: code.replace(text[1], "").replace(start, `import.meta.ROLLUP_FILE_URL_${file}`),
+			map: null,
+		};
+	},
+};
 
 // https://vitejs.dev/config/
 export default defineConfig({
 	plugins: [
 		react(),
+		contentPolicy,
+		demuxerWorkerFile,
 		electron({
 			main: {
 				entry: "electron/main.ts",

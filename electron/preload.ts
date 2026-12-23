@@ -178,7 +178,12 @@ contextBridge.exposeInMainWorld("electronAPI", {
 	},
 	getPathForFile: (file: File) => {
 		try {
-			return webUtils.getPathForFile(file);
+			const filePath = webUtils.getPathForFile(file);
+			// Only a file the person really dropped has a path, so this one may be opened.
+			if (filePath.toLowerCase().endsWith(".openscreen")) {
+				ipcRenderer.send("project-dropped", filePath);
+			}
+			return filePath;
 		} catch {
 			return "";
 		}
@@ -314,6 +319,7 @@ const clipkeep: ClipKeepApi = {
 	renameItem: (path, name) => ipcRenderer.invoke("clipkeep:rename-item", path, name),
 	dragItem: (path) => ipcRenderer.send("clipkeep:drag-item", path),
 	annotateInit: () => ipcRenderer.invoke("clipkeep:annotate-init"),
+	addScreenshot: () => ipcRenderer.invoke("clipkeep:add-screenshot"),
 	saveImage: (png, asCopy) => ipcRenderer.invoke("clipkeep:save-image", png, asCopy),
 	copyImage: (png) => ipcRenderer.invoke("clipkeep:copy-image", png),
 	setAnnotateDirty: (dirty) => ipcRenderer.send("clipkeep:annotate-dirty", dirty),

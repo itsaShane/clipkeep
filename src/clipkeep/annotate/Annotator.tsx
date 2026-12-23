@@ -12,6 +12,7 @@ import {
 	Minus,
 	MousePointer2,
 	Pencil,
+	Plus,
 	RectangleHorizontal,
 	Redo2,
 	Save,
@@ -38,6 +39,7 @@ import {
 	clampToImage,
 	commit,
 	constrain,
+	EMPTY_DOC,
 	type Handle,
 	handlesOf,
 	isBoxKind,
@@ -60,7 +62,7 @@ import {
 	type Tool,
 	undo,
 } from "./model";
-import { contrastColor, drawDoc, renderPng, textFont } from "./render";
+import { addBelow, contrastColor, drawDoc, newSheet, renderPng, textFont } from "./render";
 
 const TOOLS: Array<{ tool: Tool; label: string; key: string; icon: LucideIcon }> = [
 	{ tool: "select", label: "Select and move", key: "V", icon: MousePointer2 },
@@ -120,7 +122,6 @@ const measureText: MeasureText = (line, fontSize) => {
 };
 
 export default function Annotator() {
-	const [image, setImage] = useState<ImageBitmap | null>(null);
 	const [failed, setFailed] = useState(false);
 	const [history, setHistory] = useState(newHistory);
 	const [savedDoc, setSavedDoc] = useState<AnnotationDoc>(history.present);
@@ -139,6 +140,7 @@ export default function Annotator() {
 	const dragRef = useRef<Drag | null>(null);
 
 	const doc = history.present;
+	const image = doc.sheet?.picture ?? null;
 
 	useEffect(() => {
 		void (async () => {
@@ -146,7 +148,9 @@ export default function Annotator() {
 				const init = await window.clipkeep.annotateInit();
 				if (!init) throw new Error("No image");
 				const picture = await createImageBitmap(new Blob([init.data]));
-				setImage(picture);
+				const opened = { ...EMPTY_DOC, sheet: newSheet(picture) };
+				setHistory(newHistory(opened));
+				setSavedDoc(opened);
 				sayOpen(`a picture of ${picture.width}x${picture.height}`);
 			} catch (error) {
 				console.error("Opening the screenshot failed:", error);
@@ -165,22 +169,31 @@ export default function Annotator() {
 		return () => observer.disconnect();
 	}, []);
 
+	// Another picture, because one was added or that was undone. What was chosen on the old one is gone.
+	// biome-ignore lint/correctness/useExhaustiveDependencies: only when the picture changes
+	useEffect(() => {
+		setTool((current) => (current === "crop" ? "select" : current));
+		setSelectedId(null);
+	}, [image]);
+
 	// While cropping, the whole picture is shown so a crop can also be made bigger again.
 	const view = useMemo<Rect>(() => {
 		if (!image) return { x: 0, y: 0, width: 1, height: 1 };
 		if (tool !== "crop" && doc.crop) return doc.crop;
 		return { x: 0, y: 0, width: image.width, height: image.height };
 	}, [image, tool, doc.crop]);
+	const fullSize = 1 / window.devicePixelRatio;
 	const scale = Math.max(
 		0.02,
 		Math.min(
-			1 / window.devicePixelRatio,
+			fullSize,
 			(stage.width - STAGE_PADDING * 2) / view.width,
-			(stage.height - STAGE_PADDING * 2) / view.height,
+			// Several screenshots below each other are scrolled, not shrunk until nothing can be read.
+			Math.max(fullSize / 2, (stage.height - STAGE_PADDING * 2) / view.height),
 		),
 	);
 
-	const unit = image ? Math.max(0.8, Math.min(3, Math.min(image.width, image.height) / 700)) : 1;
+	const unit = doc.sheet ? Math.max(0.8, Math.min(3, doc.sheet.shortSide / 700)) : 1;
 	const sizeFor = useCallback(
 		(type: Shape["type"], index = sizeIndex) => {
 			const base = type === "text" ? 26 : type === "step" ? 20 : type === "highlighter" ? 22 : 5;
@@ -207,7 +220,7 @@ export default function Annotator() {
 		}
 		const frame = requestAnimationFrame(() => {
 			const ctx = canvas.getContext("2d");
-			if (ctx) drawDoc(ctx, image, shown);
+			if (ctx) drawDoc(ctx, shown);
 		});
 		return () => cancelAnimationFrame(frame);
 	}, [image, shown]);
@@ -314,6 +327,15 @@ export default function Annotator() {
 		setSelectedId(null);
 	}, [change, selectedId]);
 
+	/**
+	 * What is on screen is what counts: text still being typed is included, and everything outside
+	 * a crop that wasn't applied yet is left out.
+	 */
+	const asShown = useCallback(() => {
+		const typed = withTextDraft(doc);
+		return tool === "crop" ? withCropDraft(typed) : typed;
+	}, [doc, tool, withCropDraft, withTextDraft]);
+
 	const run = useCallback(
 		async (
 			work: (png: ArrayBuffer) => Promise<ActionResult>,
@@ -323,14 +345,11 @@ export default function Annotator() {
 			if (!image || busy) return;
 			setBusy(true);
 			try {
-				// What is on screen is what gets saved: text still being typed is included, and
-				// everything outside a crop that wasn't applied yet is left out.
-				const typed = withTextDraft(doc);
-				const finalDoc = tool === "crop" ? withCropDraft(typed) : typed;
+				const finalDoc = asShown();
 				setHistory((current) => commit(current, finalDoc));
 				setTextDraft(null);
 				if (tool === "crop") setTool("select");
-				const result = await work(await renderPng(image, finalDoc));
+				const result = await work(await renderPng(finalDoc));
 				if (!result.success) {
 					toast.error(result.error ?? "That didn't work");
 					return;
@@ -345,8 +364,33 @@ export default function Annotator() {
 				setBusy(false);
 			}
 		},
-		[image, busy, doc, tool, withCropDraft, withTextDraft],
+		[image, busy, asShown, tool],
 	);
+
+	const addScreenshot = useCallback(async () => {
+		if (!image || busy) return;
+		setBusy(true);
+		try {
+			const { data, error } = await window.clipkeep.addScreenshot();
+			if (error) toast.error(error);
+			if (!data) return;
+			const before = asShown();
+			const after = addBelow(before, await createImageBitmap(new Blob([data])), measureText);
+			if (!after) {
+				toast.error("The picture is too tall for another screenshot. Save it and start a new one.");
+				return;
+			}
+			setHistory((current) => commit(commit(current, before), after));
+			setTextDraft(null);
+			console.info(`Added a screenshot, the picture is now ${after.sheet?.picture.height} high`);
+			// Once it is drawn, show the one that was just added.
+			setTimeout(() => stageRef.current?.scrollTo({ top: stageRef.current.scrollHeight }), 50);
+		} catch (error) {
+			toast.error(error instanceof Error ? error.message : "That didn't work");
+		} finally {
+			setBusy(false);
+		}
+	}, [image, busy, asShown]);
 
 	const save = useCallback(
 		() => run((png) => window.clipkeep.saveImage(png, false), "Saved", true),
@@ -660,6 +704,18 @@ export default function Annotator() {
 				>
 					<Trash2 size={18} />
 				</button>
+				<div className="mx-1.5 h-6 w-px bg-white/15" />
+				<button
+					type="button"
+					aria-label="Add another screenshot below"
+					title="Add another screenshot below"
+					data-testid="annotate-add"
+					className={iconButton(false)}
+					disabled={!image || busy}
+					onClick={() => void addScreenshot()}
+				>
+					<Plus size={20} />
+				</button>
 
 				<div className="ml-auto flex items-center gap-2">
 					{tool === "crop" ? (
@@ -709,105 +765,116 @@ export default function Annotator() {
 			<div
 				ref={stageRef}
 				data-testid="annotate-stage"
-				className="relative min-h-0 flex-1 touch-none select-none overflow-hidden bg-[#0a0b0e]"
-				style={{ cursor: tool === "select" ? "default" : tool === "text" ? "text" : "crosshair" }}
-				onPointerDown={onPointerDown}
-				onPointerMove={onPointerMove}
-				onPointerUp={onPointerUp}
-				onPointerCancel={onPointerUp}
-				onDoubleClick={(event) => {
-					if (tool !== "select") return;
-					const hit = shapeAt(doc.shapes, toImage(event), slop, measureText);
-					if (hit?.type !== "text") return;
-					setSelectedId(null);
-					setTextDraft({
-						id: hit.id,
-						at: { x: hit.x, y: hit.y },
-						text: hit.text,
-						color: hit.color,
-						size: hit.size,
-					});
-				}}
+				className="min-h-0 flex-1 overflow-x-hidden overflow-y-auto bg-[#0a0b0e] [color-scheme:dark]"
+				// Always the same room for the scroll bar, or it could keep coming and going.
+				style={{ scrollbarGutter: "stable both-edges" }}
 			>
-				{failed && (
-					<p className="absolute inset-0 flex items-center justify-center text-sm text-white/70">
-						This screenshot couldn't be opened. It may have been moved or deleted.
-					</p>
-				)}
 				<div
-					className="absolute overflow-hidden"
+					className="relative min-h-full touch-none select-none overflow-hidden"
 					style={{
-						width: view.width * scale,
-						height: view.height * scale,
-						left: (stage.width - view.width * scale) / 2,
-						top: (stage.height - view.height * scale) / 2,
-						visibility: image && stage.width > 0 ? "visible" : "hidden",
+						height: view.height * scale + STAGE_PADDING * 2,
+						cursor: tool === "select" ? "default" : tool === "text" ? "text" : "crosshair",
+					}}
+					onPointerDown={onPointerDown}
+					onPointerMove={onPointerMove}
+					onPointerUp={onPointerUp}
+					onPointerCancel={onPointerUp}
+					onDoubleClick={(event) => {
+						if (tool !== "select") return;
+						const hit = shapeAt(doc.shapes, toImage(event), slop, measureText);
+						if (hit?.type !== "text") return;
+						setSelectedId(null);
+						setTextDraft({
+							id: hit.id,
+							at: { x: hit.x, y: hit.y },
+							text: hit.text,
+							color: hit.color,
+							size: hit.size,
+						});
 					}}
 				>
-					<canvas
-						ref={canvasRef}
-						data-testid="annotate-canvas"
-						className="absolute max-w-none"
+					{failed && (
+						<p className="absolute inset-0 flex items-center justify-center text-sm text-white/70">
+							This screenshot couldn't be opened. It may have been moved or deleted.
+						</p>
+					)}
+					<div
+						className="absolute overflow-hidden"
 						style={{
-							left: -view.x * scale,
-							top: -view.y * scale,
-							width: (image?.width ?? 0) * scale,
-							height: (image?.height ?? 0) * scale,
+							width: view.width * scale,
+							height: view.height * scale,
+							left: (stage.width - view.width * scale) / 2,
+							top: Math.max(STAGE_PADDING, (stage.height - view.height * scale) / 2),
+							visibility: image && stage.width > 0 ? "visible" : "hidden",
 						}}
-					/>
-					{outline && (
-						<div
-							className="pointer-events-none absolute border border-dashed border-white"
+					>
+						<canvas
+							ref={canvasRef}
+							data-testid="annotate-canvas"
+							className="absolute max-w-none"
 							style={{
-								left: (outline.x - view.x) * scale,
-								top: (outline.y - view.y) * scale,
-								width: outline.width * scale,
-								height: outline.height * scale,
-								boxShadow:
-									tool === "crop" ? "0 0 0 100vmax rgba(0,0,0,0.6)" : "0 0 0 1px rgba(0,0,0,0.5)",
+								left: -view.x * scale,
+								top: -view.y * scale,
+								width: (image?.width ?? 0) * scale,
+								height: (image?.height ?? 0) * scale,
 							}}
 						/>
-					)}
-					{handles.map(({ handle, at }) => (
-						<div
-							key={handle}
-							className="pointer-events-none absolute h-3 w-3 -translate-x-1/2 -translate-y-1/2 rounded-sm border border-black/60 bg-white"
-							style={{ left: (at.x - view.x) * scale, top: (at.y - view.y) * scale }}
-						/>
-					))}
-					{textDraft && (
-						<textarea
-							autoFocus
-							aria-label="Text"
-							data-testid="annotate-text-input"
-							value={textDraft.text}
-							rows={textDraft.text.split("\n").length}
-							onPointerDown={(event) => event.stopPropagation()}
-							onChange={(event) => setTextDraft({ ...textDraft, text: event.target.value })}
-							onKeyDown={(event) => {
-								if (event.key === "Escape" || (event.key === "Enter" && !event.shiftKey)) {
-									event.preventDefault();
-									finishText();
-								}
-							}}
-							className="absolute resize-none overflow-hidden whitespace-pre rounded border-none bg-black/25 p-0 outline outline-2 outline-[#34B27B]"
-							style={{
-								left: (textDraft.at.x - view.x) * scale,
-								top: (textDraft.at.y - view.y) * scale,
-								font: textFont(textDraft.size * scale),
-								lineHeight: TEXT_LINE_HEIGHT,
-								color: textDraft.color,
-								caretColor: contrastColor("#111318"),
-								width:
-									Math.max(
-										60,
-										...textDraft.text.split("\n").map((line) => measureText(line, textDraft.size)),
-									) *
-										scale +
-									textDraft.size * scale,
-							}}
-						/>
-					)}
+						{outline && (
+							<div
+								className="pointer-events-none absolute border border-dashed border-white"
+								style={{
+									left: (outline.x - view.x) * scale,
+									top: (outline.y - view.y) * scale,
+									width: outline.width * scale,
+									height: outline.height * scale,
+									boxShadow:
+										tool === "crop" ? "0 0 0 100vmax rgba(0,0,0,0.6)" : "0 0 0 1px rgba(0,0,0,0.5)",
+								}}
+							/>
+						)}
+						{handles.map(({ handle, at }) => (
+							<div
+								key={handle}
+								className="pointer-events-none absolute h-3 w-3 -translate-x-1/2 -translate-y-1/2 rounded-sm border border-black/60 bg-white"
+								style={{ left: (at.x - view.x) * scale, top: (at.y - view.y) * scale }}
+							/>
+						))}
+						{textDraft && (
+							<textarea
+								autoFocus
+								aria-label="Text"
+								data-testid="annotate-text-input"
+								value={textDraft.text}
+								rows={textDraft.text.split("\n").length}
+								onPointerDown={(event) => event.stopPropagation()}
+								onChange={(event) => setTextDraft({ ...textDraft, text: event.target.value })}
+								onKeyDown={(event) => {
+									if (event.key === "Escape" || (event.key === "Enter" && !event.shiftKey)) {
+										event.preventDefault();
+										finishText();
+									}
+								}}
+								className="absolute resize-none overflow-hidden whitespace-pre rounded border-none bg-black/25 p-0 outline outline-2 outline-[#34B27B]"
+								style={{
+									left: (textDraft.at.x - view.x) * scale,
+									top: (textDraft.at.y - view.y) * scale,
+									font: textFont(textDraft.size * scale),
+									lineHeight: TEXT_LINE_HEIGHT,
+									color: textDraft.color,
+									caretColor: contrastColor("#111318"),
+									width:
+										Math.max(
+											60,
+											...textDraft.text
+												.split("\n")
+												.map((line) => measureText(line, textDraft.size)),
+										) *
+											scale +
+										textDraft.size * scale,
+								}}
+							/>
+						)}
+					</div>
 				</div>
 			</div>
 		</div>

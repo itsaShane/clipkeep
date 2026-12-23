@@ -85,6 +85,14 @@ export type ActionResult = {
 	warning?: string;
 };
 
+/** A second screenshot for the one being edited. No data and no error means it was called off. */
+export interface AddedScreenshot {
+	success: boolean;
+	error?: string;
+	/** The picture as a PNG file. */
+	data?: Uint8Array<ArrayBuffer>;
+}
+
 export interface ClipKeepApi {
 	recordingSaved: () => Promise<ActionResult>;
 	captureArea: (mode: CaptureMode) => Promise<ActionResult>;
@@ -115,6 +123,8 @@ export interface ClipKeepApi {
 	renameItem: (path: string, name: string) => Promise<ActionResult>;
 	dragItem: (path: string) => void;
 	annotateInit: () => Promise<{ path: string; name: string; data: ArrayBuffer } | null>;
+	/** Hides the window, lets the person choose an area, and comes back with the picture of it. */
+	addScreenshot: () => Promise<AddedScreenshot>;
 	saveImage: (png: ArrayBuffer, asCopy: boolean) => Promise<ActionResult>;
 	copyImage: (png: ArrayBuffer) => Promise<ActionResult>;
 	setAnnotateDirty: (dirty: boolean) => void;

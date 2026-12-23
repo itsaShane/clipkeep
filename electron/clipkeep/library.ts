@@ -1,10 +1,9 @@
-import { execFile } from "node:child_process";
 import { randomUUID } from "node:crypto";
 import { constants as fsConstants } from "node:fs";
 import fs from "node:fs/promises";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
-import { app, clipboard, nativeImage, shell } from "electron";
+import { app, ClipboardItem, clipboard, nativeImage, shell } from "electron";
 import { captureBaseName, sanitizeFileName } from "../../src/clipkeep/names";
 import type { ActionResult, LibraryItem } from "../../src/clipkeep/types";
 import { discardRecordingFile, finishDiscarding } from "./discard";
@@ -311,53 +310,21 @@ export async function renameItem(filePath: string, newName: string): Promise<Act
 	return { success: true, path: target };
 }
 
-function run(command: string, args: string[], env?: Record<string, string>): Promise<boolean> {
-	return new Promise((resolve) => {
-		execFile(
-			command,
-			args,
-			{ windowsHide: true, timeout: 15_000, env: { ...process.env, ...env } },
-			(error) => {
-				if (error) console.error(`[clipkeep] ${command} failed:`, error.message);
-				resolve(!error);
-			},
-		);
-	});
+/** False when it isn't a picture that can be read. */
+export async function copyPicture(data: Buffer): Promise<boolean> {
+	const image = nativeImage.createFromBuffer(data);
+	if (image.isEmpty()) return false;
+	const png = data.subarray(1, 4).toString("latin1") === "PNG" ? data : image.toPNG();
+	const picture = new Blob([new Uint8Array(png)], { type: "image/png" });
+	await clipboard.write([new ClipboardItem({ "image/png": picture })]);
+	return true;
 }
 
 /** Put the capture on the clipboard so it can be pasted into a chat, email or folder. */
 export async function copyFileToClipboard(filePath: string): Promise<boolean> {
-	if (isImageFile(filePath)) {
-		const image = nativeImage.createFromBuffer(await fs.readFile(filePath));
-		if (image.isEmpty()) return false;
-		clipboard.writeImage(image);
-		return true;
-	}
-	if (process.platform === "win32") {
-		// The path travels as an environment variable, so nothing in it can be read as code.
-		return run(
-			"powershell.exe",
-			[
-				"-NoProfile",
-				"-NonInteractive",
-				"-STA",
-				"-Command",
-				"Set-Clipboard -LiteralPath $env:CLIPKEEP_FILE",
-			],
-			{ CLIPKEEP_FILE: filePath },
-		);
-	}
-	if (process.platform === "darwin") {
-		return run("osascript", [
-			"-e",
-			"on run argv",
-			"-e",
-			"set the clipboard to (POSIX file (item 1 of argv))",
-			"-e",
-			"end run",
-			filePath,
-		]);
-	}
-	clipboard.writeBuffer("text/uri-list", Buffer.from(`${pathToFileURL(filePath)}\r\n`));
+	if (isImageFile(filePath)) return copyPicture(await fs.readFile(filePath));
+	// Each system turns this into its own kind of copied file.
+	const files = `${pathToFileURL(filePath).href}\r\n`;
+	await clipboard.write([new ClipboardItem({ "text/uri-list": files })]);
 	return true;
 }

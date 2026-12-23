@@ -1,4 +1,6 @@
 import { spawn } from "node:child_process";
+import { createHash } from "node:crypto";
+import { readFileSync } from "node:fs";
 import fs from "node:fs/promises";
 import path from "node:path";
 import { app, dialog, Notification, shell } from "electron";
@@ -20,6 +22,8 @@ let state: UpdateState = { status: "idle" };
 let release: Release | null = null;
 /** The installer or, on a Mac, the zip file, once it is downloaded. */
 let file: string | null = null;
+/** Of the installer that was downloaded, because the file can wait on disk for a long time. */
+let fingerprint = "";
 let installOnQuit = false;
 let clearing: Promise<void> = Promise.resolve();
 let lastLook = 0;
@@ -28,6 +32,7 @@ let host: { changed: () => void; isBusy: () => boolean; show: () => void };
 
 export const updateState = () => state;
 
+const fingerprintOf = (data: Uint8Array) => createHash("sha256").update(data).digest("hex");
 const folder = () => path.join(app.getPath("userData"), "updates");
 const arch = () => (app.runningUnderARM64Translation ? "arm64" : process.arch);
 
@@ -83,7 +88,9 @@ async function download() {
 			file = zip;
 		} else {
 			const setup = zip.replace(/\.zip$/, ".exe");
-			await fs.writeFile(setup, unzipSetup(await fs.readFile(zip)));
+			const data = unzipSetup(await fs.readFile(zip));
+			await fs.writeFile(setup, data);
+			fingerprint = fingerprintOf(data);
 			await fs.rm(zip, { force: true });
 			file = setup;
 		}
@@ -115,14 +122,31 @@ export function forgetInstall() {
 	installOnQuit = false;
 }
 
+function isUnchanged(setup: string) {
+	try {
+		return fingerprintOf(readFileSync(setup)) === fingerprint;
+	} catch {
+		return false;
+	}
+}
+
 /** Everything is closed by now. The setup runs without questions and starts ClipKeep again. */
 function startSetup(event: Electron.Event) {
 	if (!installOnQuit || !file) return;
 	event.preventDefault();
 	installOnQuit = false;
-	log("INFO", "update", "Starting the setup of the new version");
 	// Electron ignores being told to quit again while it is still being told not to.
 	const quit = () => setImmediate(() => app.quit());
+	if (!isUnchanged(file)) {
+		log("ERROR", "update", "The setup on disk is not the one that was downloaded");
+		dialog.showErrorBox(
+			"The update wasn't installed",
+			`The downloaded file was changed or removed after it was checked, so you still have version ${app.getVersion()}. Open ClipKeep to download it again.`,
+		);
+		quit();
+		return;
+	}
+	log("INFO", "update", "Starting the setup of the new version");
 	const setup = spawn(file, ["/S", "--updated", "--force-run"], {
 		detached: true,
 		stdio: "ignore",

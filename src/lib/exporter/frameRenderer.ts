@@ -1,3 +1,4 @@
+import "pixi.js/unsafe-eval";
 import {
 	Application,
 	BlurFilter,
@@ -332,10 +333,6 @@ export class FrameRenderer {
 		} else {
 			const imageUrl = resolveImageWallpaperUrl(classified.path);
 			const img = new Image();
-			if (imageUrl.startsWith("http") && !imageUrl.startsWith(window.location.origin)) {
-				img.crossOrigin = "anonymous";
-			}
-
 			try {
 				await new Promise<void>((resolve, reject) => {
 					img.onload = () => resolve();

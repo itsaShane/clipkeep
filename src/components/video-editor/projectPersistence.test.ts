@@ -256,9 +256,25 @@ describe("wallpaper legacy normalization", () => {
 		).toBe("linear-gradient(90deg, red, blue)");
 	});
 
-	it("does NOT rewrite user files outside the known install layout", () => {
-		const userPath = "file:///home/user/Pictures/wallpapers/wallpaper1.jpg";
-		expect(normalizeProjectEditor({ wallpaper: userPath }).wallpaper).toBe(userPath);
+	it("falls back to the default for pictures that aren't in the app or the project", () => {
+		for (const wallpaper of [
+			"file:///home/user/Pictures/wallpapers/wallpaper1.jpg",
+			"https://example.com/picture.jpg",
+			"linear-gradient(red, blue), url(picture.jpg)",
+		]) {
+			expect(normalizeProjectEditor({ wallpaper }).wallpaper).toBe("/wallpapers/wallpaper1.jpg");
+		}
+	});
+
+	it("keeps only pictures that are inside the project", () => {
+		const picture = (content: string) =>
+			normalizeProjectEditor({
+				annotationRegions: [{ id: "a", type: "image", content, imageContent: content }] as never,
+			}).annotationRegions[0];
+		const embedded = "data:image/png;base64,AAAA";
+		expect(picture(embedded)).toMatchObject({ content: embedded, imageContent: embedded });
+		expect(picture("https://example.com/a.png").content).toBe("");
+		expect(picture("https://example.com/a.png").imageContent).toBeUndefined();
 	});
 
 	it("falls back to default for bundled paths outside WALLPAPER_PATHS", () => {

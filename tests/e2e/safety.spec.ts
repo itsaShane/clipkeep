@@ -4,6 +4,7 @@ import net from "node:net";
 import path from "node:path";
 import { type ElectronApplication, expect, type Page, test } from "@playwright/test";
 import {
+	copiedSize,
 	endApp,
 	filesIn,
 	isOpen,
@@ -110,7 +111,10 @@ test("unsaved edits are asked about, however the editor is left", async () => {
 
 test("asking again during the countdown calls the recording off", async () => {
 	await start();
-	await hud.evaluate(() => window.clipkeep.updateSettings({ countdownSeconds: 3 }));
+	await hud.evaluate(() => window.clipkeep.openLibrary());
+	const library = await windowOf(app, "library");
+	await library.evaluate(() => window.clipkeep.updateSettings({ countdownSeconds: 3 }));
+	await library.close();
 	await hud.getByTestId("launch-record-area-button").click();
 	const overlay = await windowOf(app, "area-overlay");
 	await overlay.getByTestId("area-overlay").waitFor();
@@ -201,7 +205,7 @@ test("saving an edited screenshot crops it and replaces the copied picture", asy
 	await editor.keyboard.press("Control+s");
 	await expect(editor.getByText("Saved and copied, ready to paste")).toBeVisible();
 
-	const size = await app.evaluate(({ clipboard }) => clipboard.readImage().getSize());
+	const size = await copiedSize(app);
 	expect(Math.abs(size.width - 200)).toBeLessThan(4);
 	expect(Math.abs(size.height - 150)).toBeLessThan(4);
 	const saved = execFileSync("ffprobe", [

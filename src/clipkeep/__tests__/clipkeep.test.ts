@@ -5,12 +5,16 @@ import {
 	clampToImage,
 	commit,
 	constrain,
+	cutShapes,
+	cutStarts,
+	EMPTY_DOC,
 	newHistory,
 	nextStepNumber,
 	redo,
 	removeShape,
 	resizeRect,
 	type Shape,
+	screenshotAt,
 	shapeAt,
 	undo,
 } from "../annotate/model";
@@ -82,13 +86,40 @@ describe("screenshot annotations", () => {
 	});
 
 	it("undoes and redoes, and forgets the redo after a new change", () => {
-		const one: AnnotationDoc = { shapes: [step("a", 1)], crop: null };
-		const two: AnnotationDoc = { shapes: [], crop: null };
+		const one: AnnotationDoc = { ...EMPTY_DOC, shapes: [step("a", 1)] };
+		const two: AnnotationDoc = { ...EMPTY_DOC };
 		const start = newHistory();
 		const after = commit(start, one);
 		expect(undo(after).present).toBe(start.present);
 		expect(redo(undo(after)).present).toBe(one);
 		expect(redo(commit(undo(after), two)).present).toBe(two);
+	});
+
+	it("cuts shapes down to a crop, and never makes a blur finer", () => {
+		const area = { x: 0, y: 50, width: 400, height: 100 };
+		const cut = (shape: Shape) => cutShapes([shape], area, () => 24);
+		expect(cut(box("b", "blur"))).toEqual([
+			{ ...box("b", "blur"), y: 0, width: 100, height: 20, minBlock: 24 },
+		]);
+		expect(cut({ ...box("b", "blur"), y: 200 } as Shape)).toEqual([]);
+		// Other shapes stay whole when any of them can be seen.
+		expect(cut(box("r", "rect"))).toEqual([{ ...box("r", "rect"), y: -40 }]);
+		expect(cut(step("s", 1))).toEqual([]);
+		const level = { id: "l", type: "line", size: 4, color: "#ff0000" } as const;
+		const at = (y: number): Shape => ({ ...level, from: { x: 0, y }, to: { x: 90, y } });
+		expect(cut(at(60))).toEqual([at(10)]);
+		expect(cut(at(20))).toEqual([]);
+	});
+
+	it("knows where each screenshot in a picture begins", () => {
+		expect(cutStarts([0, 300, 900], { x: 0, y: 200, width: 10, height: 500 })).toEqual([0, 100]);
+		const sheet = {
+			picture: { height: 1000 } as HTMLCanvasElement,
+			starts: [0, 300],
+			shortSide: 1,
+		};
+		expect(screenshotAt(sheet, 100)).toEqual({ top: 0, bottom: 300 });
+		expect(screenshotAt(sheet, 300)).toEqual({ top: 300, bottom: 1000 });
 	});
 
 	it("uses blocks big enough to swallow a line of text", () => {

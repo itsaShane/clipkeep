@@ -20,6 +20,8 @@ interface ShapeBase {
 }
 export interface BoxShape extends ShapeBase, Rect {
 	type: BoxKind;
+	/** A blur that was cut smaller stays at least as coarse as it was. */
+	minBlock?: number;
 }
 export interface LineShape extends ShapeBase {
 	type: LineKind;
@@ -40,12 +42,25 @@ export interface StepShape extends ShapeBase, Point {
 }
 export type Shape = BoxShape | LineShape | PathShape | TextShape | StepShape;
 
+export type Picture = HTMLCanvasElement | ImageBitmap;
+
+/** What is drawn on: one screenshot, or several below each other. */
+export interface Sheet {
+	picture: Picture;
+	/** Where each screenshot in it begins, from top to bottom. */
+	starts: number[];
+	/** The short side of the largest screenshot, which decides how coarse a blur has to be. */
+	shortSide: number;
+}
+
 export interface AnnotationDoc {
+	/** Part of the document, so that adding a screenshot can be undone. */
+	sheet: Sheet | null;
 	shapes: Shape[];
 	crop: Rect | null;
 }
 
-export const EMPTY_DOC: AnnotationDoc = { shapes: [], crop: null };
+export const EMPTY_DOC: AnnotationDoc = { sheet: null, shapes: [], crop: null };
 export const TEXT_LINE_HEIGHT = 1.25;
 
 const BOX_KINDS: readonly string[] = ["rect", "ellipse", "blur", "redact", "spotlight"];
@@ -184,6 +199,49 @@ export function moveShape(shape: Shape, dx: number, dy: number): Shape {
 	if (isLine(shape)) return { ...shape, from: shift(shape.from), to: shift(shape.to) };
 	if (isPath(shape)) return { ...shape, points: shape.points.map(shift) };
 	return { ...shape, ...shift(shape) };
+}
+
+const overlap = (a: Rect, b: Rect): Rect | null => {
+	const x = Math.max(a.x, b.x);
+	const y = Math.max(a.y, b.y);
+	const width = Math.min(a.x + a.width, b.x + b.width) - x;
+	const height = Math.min(a.y + a.height, b.y + b.height) - y;
+	return width > 0 && height > 0 ? { x, y, width, height } : null;
+};
+
+/** What is left of the shapes when everything outside `area` goes, seen from its corner. */
+export function cutShapes(
+	shapes: Shape[],
+	area: Rect,
+	blockSize: (box: BoxShape) => number,
+	measure?: MeasureText,
+): Shape[] {
+	return shapes.flatMap((shape) => {
+		if (isBox(shape) && shape.type !== "rect" && shape.type !== "ellipse") {
+			const rest = overlap(shape, area);
+			if (!rest) return [];
+			const minBlock = shape.type === "blur" ? { minBlock: blockSize(shape) } : {};
+			return [moveShape({ ...shape, ...rest, ...minBlock }, -area.x, -area.y)];
+		}
+		const { x, y, width, height } = boundsOf(shape, measure);
+		// Room for the line itself, or a level line would have no height at all.
+		const edge = shape.type === "text" || shape.type === "step" ? 0 : shape.size / 2;
+		const bounds = { x: x - edge, y: y - edge, width: width + edge * 2, height: height + edge * 2 };
+		return overlap(bounds, area) ? [moveShape(shape, -area.x, -area.y)] : [];
+	});
+}
+
+/** Where the screenshots in a sheet begin once only `area` of it is left. */
+export const cutStarts = (starts: number[], area: Rect) => [
+	0,
+	...starts.map((start) => start - area.y).filter((start) => start > 0 && start < area.height),
+];
+
+/** From the top of the screenshot that a point is in, down to the next one. */
+export function screenshotAt(sheet: Sheet, y: number): { top: number; bottom: number } {
+	const top = sheet.starts.filter((start) => start <= y).at(-1) ?? 0;
+	const bottom = sheet.starts.find((start) => start > top) ?? sheet.picture.height;
+	return { top, bottom };
 }
 
 export type Handle = "nw" | "ne" | "sw" | "se" | "from" | "to";

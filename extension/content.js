@@ -7,11 +7,42 @@
 	const KEY = `site:${HOST}`;
 	/** Characters nobody sees, such as a soft hyphen, which a page may put inside an email. */
 	const UNSEEN = "\\u00ad\\u200b-\\u200d\\u2060\\ufeff";
-	const EMAIL = new RegExp(`[\\w.+${UNSEEN}-]+@[\\w${UNSEEN}-]+(\\.[\\w${UNSEEN}-]+)+`);
+	const LETTER = `\\p{L}\\p{M}\\p{N}_${UNSEEN}`;
+	/** Also one without a dot, such as those inside a company. */
+	const EMAIL = new RegExp(`[${LETTER}.+%'-]+@[${LETTER}-]+(\\.[${LETTER}-]+)*`, "u");
+	/** For text joined from pieces, where one without a dot could be anything. */
+	const DOTTED = new RegExp(`[${LETTER}.+%'-]+@[${LETTER}-]+(\\.[${LETTER}-]+)+`, "u");
+	const withoutEmails = (text) => text.replace(new RegExp(EMAIL, "gu"), "•••");
 	/** No email is longer than this. */
 	const EMAIL_LENGTH = 254;
 	const EMAIL_MARK = "data-clipkeep-email";
-	const HIDE = "filter: blur(12px) !important; user-select: none !important;";
+	/** What the label of an option was before it was covered. */
+	const LABEL = "data-clipkeep-label";
+	/** A suggestion for a text box that was switched off. */
+	const SUGGESTION = "data-clipkeep-suggestion";
+	/** Also how the styles of a copy from before an update are recognised, so it can't change. */
+	const BLUR = "filter: blur(12px) !important; user-select: none !important;";
+	/** More than any rule of the page itself. */
+	const FIRST = ":not(#_#_#_)";
+	/**
+	 * One blur can't suit every size: large text shines through what makes small text unreadable.
+	 * So text is replaced by a shadow of itself that grows with the letters.
+	 */
+	const SMEAR = `
+	&${FIRST}, & *${FIRST}, & *${FIRST}::before, & *${FIRST}::after, &${FIRST}::before, &${FIRST}::after,
+	&${FIRST}::placeholder, & *${FIRST}::placeholder, &${FIRST}::selection, & *${FIRST}::selection {
+		color: transparent !important;
+		-webkit-text-fill-color: transparent !important;
+		-webkit-text-stroke-color: transparent !important;
+		text-shadow: 0 0 0.8em rgb(110 110 110), 0 0 0.8em rgb(110 110 110) !important;
+		background-clip: border-box !important;
+		transition: none !important;
+	}
+	&:is(text, tspan, textPath)${FIRST}, & :is(text, tspan, textPath)${FIRST} {
+		fill: transparent !important;
+		stroke: transparent !important;
+	}`;
+	const HIDE = `${BLUR} transition: none !important; ${SMEAR}`;
 	/** For text that has no element around it to blur. */
 	const LOOSE = "clipkeep-email";
 	const HIDE_EMAILS = `[${EMAIL_MARK}] { ${HIDE} }
@@ -40,6 +71,7 @@
 		if (!rules.emails) {
 			loose.clear();
 			looseRanges = new WeakMap();
+			uncoverAll();
 		}
 	}
 
@@ -102,8 +134,8 @@
 			}
 		}
 		// Whole emails are hidden already, and mustn't take the text beside them along.
-		const texts = pieces.map(({ data }) => (EMAIL.test(data) ? " ".repeat(data.length) : data));
-		const found = EMAIL.exec(texts.join(""));
+		const texts = pieces.map(({ data }) => (DOTTED.test(data) ? " ".repeat(data.length) : data));
+		const found = DOTTED.exec(texts.join(""));
 		if (!found) return;
 		let start = 0;
 		const parts = pieces.filter((_piece, index) => {
@@ -123,10 +155,71 @@
 	}
 
 	function markText(node, changed) {
-		if (NOT_SHOWN.has(node.parentElement?.tagName)) return;
+		const parent = node.parentElement;
+		if (NOT_SHOWN.has(parent?.tagName.toUpperCase())) return;
+		if (parent instanceof HTMLOptionElement) {
+			coverOption(parent);
+			return;
+		}
 		if (EMAIL.test(node.data)) hideText(node);
 		// Every email has an @, so on a whole page only the text with one needs a closer look.
-		else if (changed ? node.data.trim() : node.data.includes("@")) markSplit(node);
+		if (DOTTED.test(node.data)) return;
+		if (changed ? node.data.trim() : node.data.includes("@")) markSplit(node);
+	}
+
+	/** A list of options opens outside the page, where nothing can be blurred. */
+	function coverOption(option) {
+		if (option.closest("datalist")) {
+			if (option.disabled || !EMAIL.test(`${option.value} ${option.label}`)) return;
+			// Those that are switched off aren't suggested.
+			option.disabled = true;
+			option.setAttribute(SUGGESTION, "");
+			return;
+		}
+		const original = option.getAttribute(LABEL) ?? option.getAttribute("label");
+		const shown = original || option.text;
+		if (EMAIL.test(shown)) {
+			if (!option.hasAttribute(LABEL)) option.setAttribute(LABEL, original ?? "");
+			const covered = withoutEmails(shown);
+			if (option.label !== covered) option.label = covered;
+		} else uncoverOption(option);
+	}
+	function uncoverOption(option) {
+		const original = option.getAttribute(LABEL);
+		if (original === null) return;
+		option.removeAttribute(LABEL);
+		if (original) option.label = original;
+		else option.removeAttribute("label");
+	}
+
+	/** What an element shows that isn't text in the page: from its attributes, or from a style. */
+	function markElement(element) {
+		if (element instanceof HTMLOptionElement) coverOption(element);
+		// Shown when a picture can't be loaded.
+		else if (EMAIL.test(element.alt)) element.setAttribute(EMAIL_MARK, "");
+		else markGenerated(element);
+	}
+	/** Text that comes from a style, which is nowhere in the page itself. */
+	function markGenerated(element) {
+		const isEmail = ["::before", "::after"].some((part) =>
+			EMAIL.test(getComputedStyle(element, part).content),
+		);
+		if (isEmail && canBlur(element)) element.setAttribute(EMAIL_MARK, "");
+	}
+	const hasAt = (element) => {
+		for (const { value } of element.attributes) if (value.includes("@")) return true;
+		return false;
+	};
+	/** Asking the browser about every element's style is fine for this many: a whole page, or a change. */
+	const MANY = { page: 4000, change: 500 };
+	function markElements(root) {
+		const elements = [...root.querySelectorAll("*")];
+		if (root instanceof Element) elements.unshift(root);
+		const all = elements.length < (root instanceof Element ? MANY.change : MANY.page);
+		for (const element of elements) {
+			if (all || hasAt(element)) markElement(element);
+			enterShadow(element);
+		}
 	}
 	function markEmails(root) {
 		if (root.nodeType === Node.TEXT_NODE) {
@@ -142,8 +235,72 @@
 			last = walker.currentNode;
 		}
 		if (last) markText(last, true);
-		if (root instanceof Element) enterShadow(root);
-		for (const element of root.querySelectorAll("*")) enterShadow(element);
+		markElements(root);
+	}
+
+	// ---------------------------------------------------------------- what is shown outside the page
+
+	/** The tab's title, before and after its emails were taken out. */
+	let tab = null;
+	function coverTab() {
+		if (window !== window.top || !EMAIL.test(document.title)) return;
+		const original = document.title;
+		document.title = withoutEmails(original);
+		tab = { original, covered: document.title };
+	}
+
+	/** What the pointer or the keyboard is on shows its title in a small window of its own. */
+	const tooltips = new Map();
+	const isChosen = (element) =>
+		rules.selectors.some((selector) => {
+			try {
+				return element.closest(selector);
+			} catch {
+				return false;
+			}
+		});
+	function uncoverTooltip(holder) {
+		const { original, covered } = tooltips.get(holder);
+		tooltips.delete(holder);
+		if (holder instanceof SVGElement) {
+			if (holder.textContent === covered) holder.textContent = original;
+		} else if (holder.title === covered) holder.title = original;
+	}
+	function coverTooltips(event) {
+		const path = event.composedPath().filter((node) => node instanceof Element);
+		const holders = path.flatMap((element) =>
+			element instanceof SVGElement
+				? [...element.children].filter((child) => child.localName === "title")
+				: [element],
+		);
+		for (const holder of tooltips.keys()) if (!holders.includes(holder)) uncoverTooltip(holder);
+		for (const holder of holders) {
+			const inDrawing = holder instanceof SVGElement;
+			const original = inDrawing ? holder.textContent : holder.title;
+			if (!original || tooltips.has(holder)) continue;
+			const chosen = isChosen(holder);
+			if (!chosen && !(rules.emails && EMAIL.test(original))) continue;
+			const covered = chosen ? "•••" : withoutEmails(original);
+			if (inDrawing) holder.textContent = covered;
+			else holder.title = covered;
+			tooltips.set(holder, { original, covered });
+		}
+	}
+	for (const type of ["pointerover", "focusin"]) {
+		document.addEventListener(type, coverTooltips, true);
+	}
+
+	function uncoverAll() {
+		for (const holder of tooltips.keys()) uncoverTooltip(holder);
+		if (tab && document.title === tab.covered) document.title = tab.original;
+		tab = null;
+		for (const root of [document, ...shadows.keys()]) {
+			for (const option of root.querySelectorAll(`[${LABEL}]`)) uncoverOption(option);
+			for (const option of root.querySelectorAll(`[${SUGGESTION}]`)) {
+				option.disabled = false;
+				option.removeAttribute(SUGGESTION);
+			}
+		}
 	}
 
 	// ---------------------------------------------------------------- web components
@@ -177,7 +334,7 @@
 		if (shadows.has(root)) return;
 		// As in the page itself: what a copy from before an update hid must stay clearable.
 		for (const other of root.querySelectorAll("style")) {
-			if (other.textContent.includes(HIDE)) other.remove();
+			if (other.textContent.includes(BLUR)) other.remove();
 		}
 		const inner = document.createElement("style");
 		inner.textContent = HIDE_EMAILS;
@@ -185,6 +342,8 @@
 		shadows.set(root, inner);
 		observer.observe(root, WATCH);
 		root.addEventListener("load", coverNewFrame, true);
+		root.addEventListener("pointerover", coverTooltips, true);
+		root.addEventListener("focusin", coverTooltips, true);
 		markEmails(root);
 	}
 
@@ -213,14 +372,21 @@
 	 * A page can fill in a field without the browser telling anyone, so look at all of them just
 	 * before each paint for as long as emails are being hidden.
 	 */
+	const hidesField = (field) => {
+		if (field instanceof HTMLSelectElement) {
+			return [...field.selectedOptions].some((option) => option.hasAttribute(LABEL));
+		}
+		return field.type === "email" || EMAIL.test(field.value || field.placeholder);
+	};
 	let watching = false;
 	function watchFields() {
 		watching = rules.emails;
 		if (!watching) return;
 		tendShadows();
+		coverTab();
 		for (const root of [document, ...shadows.keys()]) {
-			for (const field of root.querySelectorAll("input, textarea")) {
-				const hide = field.type === "email" || EMAIL.test(field.value);
+			for (const field of root.querySelectorAll("input, textarea, select")) {
+				const hide = hidesField(field);
 				if (hide !== field.hasAttribute(EMAIL_MARK)) field.toggleAttribute(EMAIL_MARK, hide);
 			}
 		}
@@ -228,12 +394,19 @@
 	}
 
 	// This runs before the browser paints, so new content is never on screen unblurred.
-	const WATCH = { childList: true, subtree: true, characterData: true };
+	const WATCH = { childList: true, subtree: true, characterData: true, attributes: true };
 	const observer = new MutationObserver((changes) => {
 		attachStyle();
 		if (!rules.emails) return;
+		coverTab();
 		for (const change of changes) {
 			if (change.type === "characterData") markText(change.target, true);
+			if (change.type === "attributes") {
+				if (!change.target.getAttribute(change.attributeName)?.includes("@")) continue;
+				// The page gave an option another label, so the one kept from before is out of date.
+				if (change.attributeName === "label") change.target.removeAttribute(LABEL);
+				if (change.attributeName !== LABEL) markElement(change.target);
+			}
 			for (const node of change.addedNodes) markEmails(node);
 		}
 	});
@@ -256,7 +429,7 @@
 		(event) => {
 			const field = event.composedPath()[0];
 			if (rules.emails && "value" in field) {
-				field.toggleAttribute(EMAIL_MARK, field.type === "email" || EMAIL.test(field.value));
+				field.toggleAttribute(EMAIL_MARK, hidesField(field));
 			}
 		},
 		true,
@@ -505,7 +678,7 @@
 	/** Without the saved blurs there is no telling what must stay hidden, so hide everything. */
 	function hideEverything() {
 		attachStyle();
-		style.textContent = "body { filter: blur(24px) !important; pointer-events: none !important; }";
+		style.textContent = `body { filter: blur(24px) !important; pointer-events: none !important; ${SMEAR} }`;
 		if (window !== window.top) return;
 		const notice = document.createElement("div");
 		notice.style.cssText = "all: initial; position: fixed; z-index: 2147483647;";
@@ -531,7 +704,7 @@
 		// After an update, the copy from before it stays in open pages but no longer hears about
 		// changes, so what it blurred could never be cleared. This one has the same rules by now.
 		for (const other of document.querySelectorAll("style")) {
-			if (other !== style && other.textContent.includes(HIDE)) other.textContent = "";
+			if (other !== style && other.textContent.includes(BLUR)) other.textContent = "";
 		}
 	}, hideEverything);
 

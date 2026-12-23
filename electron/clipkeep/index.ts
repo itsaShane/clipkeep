@@ -5,7 +5,7 @@ import path from "node:path";
 import { promisify } from "node:util";
 import {
 	app,
-	type BrowserWindow,
+	BrowserWindow,
 	clipboard,
 	type Display,
 	desktopCapturer,
@@ -26,6 +26,7 @@ import {
 } from "../../src/clipkeep/settings";
 import type {
 	ActionResult,
+	AddedScreenshot,
 	CaptureMode,
 	ExportStep,
 	ExtensionSetupStep,
@@ -48,6 +49,7 @@ import {
 } from "./browser";
 import {
 	copyFileToClipboard,
+	copyPicture,
 	isImageFile,
 	isLibraryFile,
 	listLibrary,
@@ -446,7 +448,7 @@ async function saveScreenshot(image: NativeImage): Promise<void> {
 	);
 
 	const settings = getSettings();
-	if (settings.copyToClipboard) clipboard.writeImage(image);
+	const copied = settings.copyToClipboard && (await tryToCopy(png));
 	notifyLibrary();
 	if (settings.afterScreenshot === "editor") {
 		openAnnotator(filePath);
@@ -457,13 +459,16 @@ async function saveScreenshot(image: NativeImage): Promise<void> {
 		name: path.parse(filePath).name,
 		kind: "screenshot",
 		thumbnail: image.resize({ width: Math.min(width, 720), quality: "good" }).toDataURL(),
-		copied: settings.copyToClipboard,
+		copied,
 		hasWebcam: false,
 	});
 }
 
-async function takeScreenshot(kind: "area" | "screen"): Promise<ActionResult> {
-	if (finishPicking) return { success: false, error: "Already choosing an area" };
+/** One picture of the screen, or of the area the person chooses. Neither image nor error: called off. */
+async function takePicture(
+	kind: "area" | "screen",
+): Promise<{ image?: NativeImage; error?: string }> {
+	if (finishPicking) return { error: "Already choosing an area" };
 	const askedAt = Date.now();
 	log(
 		"DEBUG",
@@ -471,7 +476,7 @@ async function takeScreenshot(kind: "area" | "screen"): Promise<ActionResult> {
 		`Asked for a screenshot of ${kind === "area" ? "an area" : "the screen"}`,
 	);
 	if (!(await ensureScreenPermission())) {
-		return { success: false, error: "Screen recording permission is needed" };
+		return { error: "Screen recording permission is needed" };
 	}
 	const image = await withoutOwnWindows(async () => {
 		if (kind === "screen") {
@@ -483,9 +488,35 @@ async function takeScreenshot(kind: "area" | "screen"): Promise<ActionResult> {
 		const picked = await pickArea("screenshot", askedAt);
 		return picked ? cropToArea(picked.grab, picked.rect) : null;
 	});
-	if (!image) return { success: false };
+	return image ? { image } : {};
+}
+
+async function takeScreenshot(kind: "area" | "screen"): Promise<ActionResult> {
+	const { image, error } = await takePicture(kind);
+	if (!image) return { success: false, error };
 	await saveScreenshot(image);
 	return { success: true };
+}
+
+/** How long an ordinary window takes to fade out. Until then it would be in the picture. */
+const FADING_MS = 250;
+
+/** Another screenshot for the one being edited. It goes to that window only, and isn't saved. */
+async function addScreenshot(win: BrowserWindow): Promise<AddedScreenshot> {
+	if (finishPicking) return { success: false, error: "Already choosing an area" };
+	win.hide();
+	try {
+		await wait(FADING_MS);
+		const { image, error } = await takePicture("area");
+		return image
+			? { success: true, data: new Uint8Array(image.toPNG()) }
+			: { success: false, error };
+	} catch (error) {
+		console.error("[clipkeep] Adding a screenshot failed:", error);
+		return { success: false, error: message(error) };
+	} finally {
+		if (alive(win)) win.show();
+	}
 }
 
 // ---------------------------------------------------------------- recording
@@ -754,6 +785,8 @@ function openAnnotator(filePath: string) {
 	annotators.set(id, { path: filePath, dirty: false });
 	win.on("close", (event) => {
 		if (!annotators.get(id)?.dirty) return;
+		// It hides while another screenshot is taken, and a question about it needs it there.
+		if (!win.isVisible()) win.show();
 		const choice = dialog.showMessageBoxSync(win, {
 			type: "question",
 			message: "Close without saving your changes?",
@@ -1073,11 +1106,14 @@ async function recoverEarlierRecordings() {
 
 // ---------------------------------------------------------------- wiring
 
-function copyPng(png: Buffer): boolean {
-	const image = nativeImage.createFromBuffer(png);
-	if (image.isEmpty()) return false;
-	clipboard.writeImage(image);
-	return true;
+/** The picture is safe in the library by now, so a clipboard that is in use is no reason to fail. */
+async function tryToCopy(png: Buffer): Promise<boolean> {
+	try {
+		return await copyPicture(png);
+	} catch (error) {
+		log("WARN", "capture", "The picture couldn't be copied:", error);
+		return false;
+	}
 }
 
 function toJpeg(png: Buffer): Buffer {
@@ -1212,6 +1248,10 @@ export function registerClipKeep(clipKeepHost: ClipKeepHost) {
 			data: data.buffer.slice(data.byteOffset, data.byteOffset + data.byteLength),
 		};
 	});
+	ipcMain.handle("clipkeep:add-screenshot", async (event): Promise<AddedScreenshot> => {
+		const win = BrowserWindow.fromWebContents(event.sender);
+		return alive(win) ? addScreenshot(win) : { success: false };
+	});
 	ipcMain.on("clipkeep:annotate-dirty", (event, dirty: boolean) => {
 		const entry = annotators.get(event.sender.id);
 		if (entry) entry.dirty = dirty === true;
@@ -1237,15 +1277,15 @@ export function registerClipKeep(clipKeepHost: ClipKeepHost) {
 				}
 				notifyLibrary();
 				// Until now the clipboard held the unedited picture, without its blurs.
-				const copied = getSettings().copyToClipboard && copyPng(data);
+				const copied = getSettings().copyToClipboard && (await tryToCopy(data));
 				return { success: true, path: entry.path, copied, warning };
 			} catch (error) {
 				return { success: false, error: message(error) };
 			}
 		},
 	);
-	ipcMain.handle("clipkeep:copy-image", (_event, png: ArrayBuffer): ActionResult => {
-		return copyPng(Buffer.from(png))
+	ipcMain.handle("clipkeep:copy-image", async (_event, png: ArrayBuffer): Promise<ActionResult> => {
+		return (await tryToCopy(Buffer.from(png)))
 			? { success: true }
 			: { success: false, error: "The image couldn't be copied" };
 	});
@@ -1275,14 +1315,17 @@ export function registerClipKeep(clipKeepHost: ClipKeepHost) {
 		return settingsPayload();
 	});
 
-	ipcMain.handle("clipkeep:extension-setup", (_event, step: ExtensionSetupStep): ActionResult => {
-		if (step === "show") shell.showItemInFolder(extensionFolder());
-		else if (step === "folder") clipboard.writeText(extensionFolder());
-		else if (step === "chromeAddress") clipboard.writeText("chrome://extensions");
-		else if (step === "edgeAddress") clipboard.writeText("edge://extensions");
-		else return { success: false, error: "Unknown step" };
-		return { success: true };
-	});
+	ipcMain.handle(
+		"clipkeep:extension-setup",
+		async (_event, step: ExtensionSetupStep): Promise<ActionResult> => {
+			if (step === "show") shell.showItemInFolder(extensionFolder());
+			else if (step === "folder") await clipboard.writeText(extensionFolder());
+			else if (step === "chromeAddress") await clipboard.writeText("chrome://extensions");
+			else if (step === "edgeAddress") await clipboard.writeText("edge://extensions");
+			else return { success: false, error: "Unknown step" };
+			return { success: true };
+		},
+	);
 
 	ipcMain.handle("clipkeep:open-keyboard-settings", async () => {
 		if (process.platform === "win32") {

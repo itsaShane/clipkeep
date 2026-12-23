@@ -2,11 +2,17 @@ import type { Rect } from "../types";
 import {
 	type AnnotationDoc,
 	type BoxShape,
+	cutShapes,
+	cutStarts,
 	isBox,
 	isLine,
 	isPath,
 	type LineShape,
+	type MeasureText,
+	type Picture,
 	type Shape,
+	type Sheet,
+	screenshotAt,
 	TEXT_LINE_HEIGHT,
 	type TextShape,
 } from "./model";
@@ -15,7 +21,6 @@ export const FONT_STACK = 'system-ui, "Segoe UI", -apple-system, sans-serif';
 export const textFont = (size: number) => `600 ${size}px ${FONT_STACK}`;
 
 type Ctx = CanvasRenderingContext2D;
-export type Picture = HTMLCanvasElement | ImageBitmap;
 
 /** Black or white, whichever reads better on the given #rrggbb colour. */
 export function contrastColor(hex: string): string {
@@ -36,14 +41,18 @@ export function mosaicBlockSize(rect: Rect, imageShortSide: number): number {
 
 let scratch: HTMLCanvasElement | null = null;
 
-function drawMosaic(ctx: Ctx, image: Picture, rect: Rect) {
+const blockSizeOf = (box: BoxShape, sheet: Sheet) =>
+	Math.max(box.minBlock ?? 0, mosaicBlockSize(box, sheet.shortSide));
+
+function drawMosaic(ctx: Ctx, sheet: Sheet, rect: BoxShape) {
+	const image = sheet.picture;
 	const x = Math.max(0, Math.floor(rect.x));
 	const y = Math.max(0, Math.floor(rect.y));
 	const width = Math.min(image.width, Math.ceil(rect.x + rect.width)) - x;
 	const height = Math.min(image.height, Math.ceil(rect.y + rect.height)) - y;
 	if (width < 1 || height < 1) return;
 
-	const block = mosaicBlockSize(rect, Math.min(image.width, image.height));
+	const block = blockSizeOf(rect, sheet);
 	const columns = Math.max(1, Math.round(width / block));
 	const rows = Math.max(1, Math.round(height / block));
 	scratch ??= document.createElement("canvas");
@@ -63,12 +72,15 @@ function drawMosaic(ctx: Ctx, image: Picture, rect: Rect) {
 	ctx.restore();
 }
 
-function drawSpotlights(ctx: Ctx, spotlights: BoxShape[], width: number, height: number) {
+function drawSpotlights(ctx: Ctx, spotlights: BoxShape[], sheet: Sheet) {
+	const { width, height } = sheet.picture;
 	// One spotlight's dimming must not darken what another one lights up.
 	const dim = new Path2D();
-	dim.rect(0, 0, width, height);
 	const lit = new Path2D();
 	for (const spot of spotlights) {
+		// Other screenshots in the picture stay as they are.
+		const { top, bottom } = screenshotAt(sheet, spot.y + spot.height / 2);
+		dim.rect(0, top, width, bottom - top);
 		const radius = Math.min(12, spot.width / 6, spot.height / 6);
 		lit.roundRect(spot.x, spot.y, spot.width, spot.height, radius);
 	}
@@ -189,12 +201,15 @@ function drawShape(ctx: Ctx, shape: Shape) {
 }
 
 /** Draw the picture and its annotations at full size, ignoring the crop. */
-export function drawDoc(ctx: Ctx, image: Picture, doc: AnnotationDoc) {
+export function drawDoc(ctx: Ctx, doc: AnnotationDoc) {
+	const { sheet } = doc;
+	if (!sheet) return;
+	const image = sheet.picture;
 	ctx.clearRect(0, 0, image.width, image.height);
 	ctx.drawImage(image, 0, 0);
 	// Hiding always acts on the screenshot itself, so arrows and text stay readable on top.
 	for (const shape of doc.shapes) {
-		if (shape.type === "blur") drawMosaic(ctx, image, shape);
+		if (shape.type === "blur") drawMosaic(ctx, sheet, shape);
 	}
 	for (const shape of doc.shapes) {
 		if (shape.type !== "redact") continue;
@@ -209,17 +224,64 @@ export function drawDoc(ctx: Ctx, image: Picture, doc: AnnotationDoc) {
 	const spotlights = doc.shapes.filter(
 		(shape): shape is BoxShape => isBox(shape) && shape.type === "spotlight",
 	);
-	if (spotlights.length > 0) drawSpotlights(ctx, spotlights, image.width, image.height);
+	if (spotlights.length > 0) drawSpotlights(ctx, spotlights, sheet);
 	for (const shape of doc.shapes) drawShape(ctx, shape);
 }
 
-export async function renderPng(image: Picture, doc: AnnotationDoc): Promise<ArrayBuffer> {
-	const full = document.createElement("canvas");
-	full.width = image.width;
-	full.height = image.height;
-	const ctx = full.getContext("2d");
+export const newSheet = (picture: Picture): Sheet => ({
+	picture,
+	starts: [0],
+	shortSide: Math.min(picture.width, picture.height),
+});
+
+/** Much more than this, and a graphics card can't hold the picture any more. */
+const MAX_HEIGHT = 16_000;
+
+/** The same document with another screenshot directly below what is there, or null if it's too tall. */
+export function addBelow(
+	doc: AnnotationDoc,
+	added: Picture,
+	measure?: MeasureText,
+): AnnotationDoc | null {
+	const { sheet } = doc;
+	if (!sheet) return null;
+	const { picture, starts, shortSide } = sheet;
+	const kept = doc.crop ?? { x: 0, y: 0, width: picture.width, height: picture.height };
+	const joined = document.createElement("canvas");
+	joined.width = Math.max(kept.width, added.width);
+	joined.height = kept.height + added.height;
+	if (joined.height > MAX_HEIGHT) return null;
+	const ctx = joined.getContext("2d");
 	if (!ctx) throw new Error("The image couldn't be drawn");
-	drawDoc(ctx, image, doc);
+	// Beside the narrower of the two. See-through would turn black in many programs.
+	ctx.fillStyle = "#ffffff";
+	if (kept.width < joined.width) {
+		ctx.fillRect(kept.width, 0, joined.width - kept.width, kept.height);
+	}
+	if (added.width < joined.width) {
+		ctx.fillRect(added.width, kept.height, joined.width - added.width, added.height);
+	}
+	const { x, y, width, height } = kept;
+	ctx.drawImage(picture, x, y, width, height, 0, 0, width, height);
+	ctx.drawImage(added, 0, height);
+	return {
+		sheet: {
+			picture: joined,
+			starts: [...cutStarts(starts, kept), height],
+			shortSide: Math.max(shortSide, Math.min(added.width, added.height)),
+		},
+		shapes: cutShapes(doc.shapes, kept, (box) => blockSizeOf(box, sheet), measure),
+		crop: null,
+	};
+}
+
+export async function renderPng(doc: AnnotationDoc): Promise<ArrayBuffer> {
+	const full = document.createElement("canvas");
+	const ctx = full.getContext("2d");
+	if (!ctx || !doc.sheet) throw new Error("The image couldn't be drawn");
+	full.width = doc.sheet.picture.width;
+	full.height = doc.sheet.picture.height;
+	drawDoc(ctx, doc);
 
 	let output = full;
 	if (doc.crop) {
