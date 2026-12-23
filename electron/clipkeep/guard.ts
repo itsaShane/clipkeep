@@ -76,6 +76,7 @@ const ONLY_FROM: Record<string, string[]> = {
 	"clipkeep:open-keyboard-settings": LIBRARY,
 	"clipkeep:update-step": LIBRARY,
 	"clipkeep:save-log": LIBRARY,
+	"clipkeep:keep-item": LIBRARY,
 	"clipkeep:annotate-init": ANNOTATOR,
 	"clipkeep:add-screenshot": ANNOTATOR,
 	"clipkeep:save-image": ANNOTATOR,

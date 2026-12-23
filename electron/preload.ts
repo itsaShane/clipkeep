@@ -314,6 +314,7 @@ const clipkeep: ClipKeepApi = {
 	copyItem: (path) => ipcRenderer.invoke("clipkeep:copy-item", path),
 	revealItem: (path) => ipcRenderer.invoke("clipkeep:reveal-item", path),
 	trashItem: (path) => ipcRenderer.invoke("clipkeep:trash-item", path),
+	keepItem: (path, keep) => ipcRenderer.invoke("clipkeep:keep-item", path, keep),
 	renameItem: (path, name) => ipcRenderer.invoke("clipkeep:rename-item", path, name),
 	dragItem: (path) => ipcRenderer.send("clipkeep:drag-item", path),
 	annotateInit: () => ipcRenderer.invoke("clipkeep:annotate-init"),

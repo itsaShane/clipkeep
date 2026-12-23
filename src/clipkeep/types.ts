@@ -16,6 +16,10 @@ export interface LibraryItem {
 	sizeBytes: number;
 	modifiedMs: number;
 	hasWebcam: boolean;
+	/** Whether it stays when old captures are removed. Null if ClipKeep didn't make it: it stays. */
+	kept: boolean | null;
+	/** When it is old enough to be removed, or null if it stays. */
+	goesAtMs: number | null;
 }
 
 export interface PopupData {
@@ -129,6 +133,7 @@ export interface ClipKeepApi {
 	copyItem: (path: string) => Promise<ActionResult>;
 	revealItem: (path: string) => Promise<ActionResult>;
 	trashItem: (path: string) => Promise<ActionResult>;
+	keepItem: (path: string, keep: boolean) => Promise<ActionResult>;
 	renameItem: (path: string, name: string) => Promise<ActionResult>;
 	dragItem: (path: string) => void;
 	annotateInit: () => Promise<{ path: string; name: string; data: ArrayBuffer } | null>;

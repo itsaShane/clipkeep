@@ -9,6 +9,7 @@ import {
 	PRINT_SCREEN_CHOICES,
 	PRINT_SCREEN_ORDER,
 	type PrintScreenChoice,
+	REMOVE_AFTER_DAYS,
 } from "./settings";
 import type { ExtensionSetupStep, SettingsPayload, UpdateStep } from "./types";
 
@@ -272,6 +273,52 @@ export function SettingsView({
 						folder outside it to keep them only on this computer.
 					</p>
 				)}
+			</Section>
+
+			<Section title="Remove old captures">
+				{(
+					[
+						["removeRecordingsAfterDays", "Remove recordings"],
+						["removeScreenshotsAfterDays", "Remove screenshots"],
+					] as const
+				).map(([key, label]) => (
+					<Row key={key} label={label}>
+						<select
+							aria-label={label}
+							className={selectClass}
+							value={settings[key]}
+							onChange={(event) => void update({ [key]: Number(event.target.value) })}
+						>
+							{REMOVE_AFTER_DAYS.map((days) => (
+								<option key={days} value={days}>
+									{days === 0 ? "Never" : days === 365 ? "After a year" : `After ${days} days`}
+								</option>
+							))}
+						</select>
+					</Row>
+				))}
+				<Row
+					label="Where they go"
+					hint={
+						settings.removeForGood
+							? "They can't be brought back."
+							: "Their space is free once you empty the bin."
+					}
+				>
+					<select
+						aria-label="Where they go"
+						className={selectClass}
+						value={settings.removeForGood ? "gone" : "bin"}
+						onChange={(event) => void update({ removeForGood: event.target.value === "gone" })}
+					>
+						<option value="bin">To the bin</option>
+						<option value="gone">Deleted for good</option>
+					</select>
+				</Row>
+				<p className="px-4 py-3 text-xs text-white/60">
+					Counted from the last change to a capture. Ones that you pin, rename or use in a project
+					stay, and so does everything in the folder that ClipKeep didn't make.
+				</p>
 			</Section>
 
 			<Section title="Hotkeys">

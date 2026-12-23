@@ -23,6 +23,7 @@ import {
 	type ClipKeepSettings,
 	HOTKEY_ACTIONS,
 	type HotkeyAction,
+	normalizeSettings,
 } from "../../src/clipkeep/settings";
 import type {
 	ActionResult,
@@ -47,6 +48,8 @@ import {
 	installExtensionFolder,
 	startBrowserBridge,
 } from "./browser";
+import { isKept, keepCapture, noteCapture } from "./captures";
+import { type CleanupHost, findOld, removeOldCaptures, startCleanup } from "./cleanup";
 import {
 	copyFileToClipboard,
 	copyPicture,
@@ -440,6 +443,7 @@ async function saveScreenshot(image: NativeImage): Promise<void> {
 		".png",
 		png,
 	);
+	noteCapture(filePath);
 	const { width, height } = image.getSize();
 	const savedAt = Date.now();
 	log(
@@ -1004,6 +1008,44 @@ async function applySettings(patch: Partial<ClipKeepSettings>): Promise<Settings
 	return settingsPayload();
 }
 
+// ---------------------------------------------------------------- old captures
+
+const cleanupHost: CleanupHost = {
+	isBusy: () => recording || isSaving() || isStarting() || finishPicking !== null,
+	isOpen: (filePath) =>
+		[...annotators.values()].some((entry) => path.resolve(entry.path) === path.resolve(filePath)),
+	changed: notifyLibrary,
+};
+
+const count = (number: number, what: string) => `${number} ${what}${number === 1 ? "" : "s"}`;
+
+/** Say what a choice would remove right away, before it does. */
+async function mayRemoveOld(patch: Partial<ClipKeepSettings>): Promise<boolean> {
+	const settings = normalizeSettings({ ...getSettings(), ...patch }, getLibraryDir());
+	const old = await findOld(settings);
+	if (old.length === 0) return true;
+	const recordings = old.filter((item) => item.kind === "recording").length;
+	const megabytes = old.reduce((sum, item) => sum + item.sizeBytes, 0) / 1024 ** 2;
+	const what = [
+		recordings > 0 && count(recordings, "recording"),
+		old.length > recordings && count(old.length - recordings, "screenshot"),
+	]
+		.filter(Boolean)
+		.join(" and ");
+	const where = settings.removeForGood
+		? "They are deleted for good, and can't be brought back."
+		: "They go to the bin. Their space is free once you empty it.";
+	const { response } = await dialog.showMessageBox({
+		type: "warning",
+		message: `Remove ${what} now?`,
+		detail: `That is ${megabytes < 1 ? "less than 1" : Math.round(megabytes)} MB of captures that are older than you chose. ${where}\n\nFrom now on, ClipKeep does this by itself. To keep a capture, pin it in the library or give it a name of your own.\n\nRecordings that you use in a project stay too. Only if an older project is saved outside the library folder, pin its recording first.`,
+		buttons: [settings.removeForGood ? "Delete them" : "Move them to the bin", "Cancel"],
+		defaultId: 1,
+		cancelId: 1,
+	});
+	return response === 0;
+}
+
 // ---------------------------------------------------------------- quitting
 
 /** Quitting halfway through a recording would lose it, so finish it first. */
@@ -1139,15 +1181,21 @@ function toJpeg(png: Buffer): Buffer {
 }
 
 /** Only files in the library can be opened, copied, renamed or binned from a window. */
-function handleFile(channel: string, work: (filePath: string) => Promise<ActionResult>) {
-	ipcMain.handle(channel, async (_event, filePath: unknown): Promise<ActionResult> => {
-		if (!isLibraryFile(filePath)) return { success: false, error: "Not a ClipKeep file" };
-		try {
-			return await work(filePath);
-		} catch (error) {
-			return { success: false, error: message(error) };
-		}
-	});
+function handleFile(
+	channel: string,
+	work: (filePath: string, choice: unknown) => Promise<ActionResult>,
+) {
+	ipcMain.handle(
+		channel,
+		async (_event, filePath: unknown, choice: unknown): Promise<ActionResult> => {
+			if (!isLibraryFile(filePath)) return { success: false, error: "Not a ClipKeep file" };
+			try {
+				return await work(filePath, choice);
+			} catch (error) {
+				return { success: false, error: message(error) };
+			}
+		},
+	);
 }
 
 const DRAG_ICON = nativeImage.createFromDataURL(
@@ -1238,6 +1286,11 @@ export function registerClipKeep(clipKeepHost: ClipKeepHost) {
 		notifyLibrary();
 		return result;
 	});
+	handleFile("clipkeep:keep-item", async (filePath, keep) => {
+		if (!keepCapture(filePath, keep !== false)) return { success: false, error: "This one stays" };
+		notifyLibrary();
+		return { success: true };
+	});
 	ipcMain.handle("clipkeep:rename-item", async (_event, filePath: string, name: string) => {
 		try {
 			const result = await renameItem(filePath, name);
@@ -1285,7 +1338,9 @@ export function registerClipKeep(clipKeepHost: ClipKeepHost) {
 				const data = Buffer.from(png);
 				let warning: string | undefined;
 				if (asCopy) {
+					const isOurs = isKept(entry.path) !== null;
 					entry.path = await saveNew(dir, `${name} edited`, ".png", data);
+					if (isOurs) noteCapture(entry.path);
 				} else {
 					const there = await fs.stat(entry.path).catch(() => null);
 					if (!there) {
@@ -1316,10 +1371,20 @@ export function registerClipKeep(clipKeepHost: ClipKeepHost) {
 		hotkeysPaused = paused === true;
 		registerHotkeys();
 	});
-	ipcMain.handle("clipkeep:update-settings", (_event, patch: Partial<ClipKeepSettings>) => {
+	ipcMain.handle("clipkeep:update-settings", async (_event, patch: Partial<ClipKeepSettings>) => {
 		// The folder is only ever changed through the system folder picker below.
 		const { libraryDir: _dir, extensionSeen: _seen, ...safe } = patch ?? {};
-		return applySettings(safe);
+		const isAboutOldOnes =
+			"removeRecordingsAfterDays" in safe ||
+			"removeScreenshotsAfterDays" in safe ||
+			"removeForGood" in safe;
+		if (isAboutOldOnes && !(await mayRemoveOld(safe))) return settingsPayload();
+		const payload = await applySettings(safe);
+		if (isAboutOldOnes) {
+			notifyLibrary();
+			void removeOldCaptures(cleanupHost);
+		}
+		return payload;
 	});
 	ipcMain.handle("clipkeep:choose-library-dir", async () => {
 		const result = await dialog.showOpenDialog({
@@ -1396,4 +1461,5 @@ export function registerClipKeep(clipKeepHost: ClipKeepHost) {
 		show: openLibrary,
 	});
 	void recoverEarlierRecordings();
+	startCleanup(cleanupHost);
 }

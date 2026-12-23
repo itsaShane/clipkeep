@@ -7,6 +7,10 @@ export function captureBaseName(kind: "Recording" | "Screenshot", at: Date): str
 	return `${kind} ${date} at ${time}`;
 }
 
+/** Whether a name is one that ClipKeep gives by itself, also to a copy. */
+export const isCaptureName = (name: string) =>
+	/^(Recording|Screenshot) \d{4}-\d\d-\d\d at \d\d\.\d\d\.\d\d( edited| \(\d+\))*$/.test(name);
+
 const RESERVED = /^(con|prn|aux|nul|com\d|lpt\d)$/i;
 
 /** Returns a safe file name (no extension) or null when nothing usable is left. */

@@ -1,4 +1,4 @@
-import { Copy, FolderOpen, Pencil, Play, Settings, Trash2, Video } from "lucide-react";
+import { Copy, FolderOpen, Pencil, Pin, Play, Settings, Trash2, Video } from "lucide-react";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { toast } from "sonner";
 import { toFileUrl } from "./fileUrl";
@@ -24,13 +24,18 @@ function formatSize(bytes: number): string {
 const formatWhen = (ms: number) =>
 	new Date(ms).toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" });
 
+function goesWhen(ms: number): string {
+	const days = Math.ceil((ms - Date.now()) / (24 * 60 * 60 * 1000));
+	return days <= 0 ? "goes soon" : days === 1 ? "goes in a day" : `goes in ${days} days`;
+}
+
 async function report(work: Promise<ActionResult>, done?: string) {
 	const result = await work;
 	if (result.success && done) toast.success(done);
 	if (!result.success && result.error) toast.error(result.error);
 }
 
-function LibraryCard({ item }: { item: LibraryItem }) {
+function LibraryCard({ item, canPin }: { item: LibraryItem; canPin: boolean }) {
 	const [name, setName] = useState(item.name);
 	useEffect(() => setName(item.name), [item.name]);
 
@@ -97,6 +102,7 @@ function LibraryCard({ item }: { item: LibraryItem }) {
 				/>
 				<div className="text-xs text-white/60">
 					{formatWhen(item.modifiedMs)} · {formatSize(item.sizeBytes)}
+					{item.goesAtMs !== null && ` · ${goesWhen(item.goesAtMs)}`}
 				</div>
 				<div className="mt-1 flex items-center gap-1">
 					<button
@@ -106,6 +112,18 @@ function LibraryCard({ item }: { item: LibraryItem }) {
 					>
 						<Pencil size={13} /> {isRecording ? "Edit" : "Annotate"}
 					</button>
+					{canPin && item.kept !== null && (
+						<button
+							type="button"
+							title={item.kept ? "Pinned: this one always stays" : "Pin, so it always stays"}
+							aria-label="Pin"
+							aria-pressed={item.kept}
+							className={`${iconButton} ${item.kept ? "!text-[#34B27B]" : ""}`}
+							onClick={() => void report(window.clipkeep.keepItem(item.path, !item.kept))}
+						>
+							<Pin size={15} fill={item.kept ? "currentColor" : "none"} />
+						</button>
+					)}
 					<button
 						type="button"
 						title="Copy"
@@ -173,6 +191,9 @@ export default function Library() {
 		[items, view],
 	);
 
+	const removesOld =
+		(payload?.settings.removeRecordingsAfterDays ?? 0) > 0 ||
+		(payload?.settings.removeScreenshotsAfterDays ?? 0) > 0;
 	const isMac = payload?.platform === "darwin";
 	const hotkeys = payload?.settings.hotkeys;
 	const tabClass = (active: boolean) =>
@@ -241,7 +262,7 @@ export default function Library() {
 				) : (
 					<ul className="grid grid-cols-[repeat(auto-fill,minmax(250px,1fr))] gap-4">
 						{shown.map((item) => (
-							<LibraryCard key={item.path} item={item} />
+							<LibraryCard key={item.path} item={item} canPin={removesOld} />
 						))}
 					</ul>
 				)}

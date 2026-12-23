@@ -21,7 +21,7 @@ import {
 import { mosaicBlockSize } from "../annotate/render";
 import { regionToFrameRect } from "../cropStream";
 import { toFileUrl } from "../fileUrl";
-import { captureBaseName, sanitizeFileName } from "../names";
+import { captureBaseName, isCaptureName, sanitizeFileName } from "../names";
 import {
 	acceleratorFromKeyEvent,
 	DEFAULT_HOTKEYS,
@@ -187,6 +187,26 @@ describe("settings", () => {
 		const settings = normalizeSettings({ hotkeys: { recordArea: 5 }, countdownSeconds: 99 }, "/v");
 		expect(settings.hotkeys).toEqual(DEFAULT_HOTKEYS);
 		expect([0, 3]).toContain(settings.countdownSeconds);
+	});
+
+	it("never removes captures unless a known number of days is chosen", () => {
+		const days = (removeRecordingsAfterDays: unknown) =>
+			normalizeSettings({ removeRecordingsAfterDays }, "/v").removeRecordingsAfterDays;
+		expect(normalizeSettings({}, "/v")).toMatchObject({
+			removeRecordingsAfterDays: 0,
+			removeScreenshotsAfterDays: 0,
+			removeForGood: false,
+		});
+		expect([30, 365, 1, -30, "30", null, Number.NaN].map(days)).toEqual([30, 365, 0, 0, 0, 0, 0]);
+	});
+
+	it("knows the names that it gives by itself", () => {
+		const own = captureBaseName("Recording", new Date());
+		expect([own, `${own} (2)`, `${own} edited`, `${own} edited (3)`].every(isCaptureName)).toBe(
+			true,
+		);
+		const others = ["Holiday", `My ${own}`, `${own} for Sam`, "Screenshot", "Recording 2026"];
+		expect(others.some(isCaptureName)).toBe(false);
 	});
 
 	it("leaves the Print Screen key alone unless a known choice was made", () => {

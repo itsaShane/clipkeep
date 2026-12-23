@@ -5,11 +5,13 @@ import path from "node:path";
 import { pathToFileURL } from "node:url";
 import { app, ClipboardItem, clipboard, nativeImage, shell } from "electron";
 import { captureBaseName, sanitizeFileName } from "../../src/clipkeep/names";
+import type { ClipKeepSettings } from "../../src/clipkeep/settings";
 import type { ActionResult, LibraryItem } from "../../src/clipkeep/types";
+import { forgetCaptures, isKept, noteCapture, noteRename } from "./captures";
 import { discardRecordingFile, finishDiscarding } from "./discard";
 import { log } from "./log";
 import { isReadableVideo, remuxToMp4 } from "./remux";
-import { getLibraryDir } from "./settings";
+import { getLibraryDir, getSettings } from "./settings";
 
 const VIDEO_EXTENSIONS = new Set([".mp4", ".webm", ".mov"]);
 const IMAGE_EXTENSIONS = new Set([".png", ".jpg", ".jpeg"]);
@@ -165,6 +167,7 @@ export async function publishRecording(
 	} else {
 		finished = await moveInto(rawPath, libraryDir, base, path.extname(rawPath).toLowerCase());
 	}
+	noteCapture(finished);
 	await fs.rename(rawCursor, cursorSidecarPath(finished)).catch(() => undefined);
 	await removeQuietly(rawSession);
 	return finished;
@@ -244,7 +247,12 @@ async function readSession(videoPath: string): Promise<Record<string, unknown> |
 	}
 }
 
-export async function listLibrary(): Promise<LibraryItem[]> {
+const DAY_MS = 24 * 60 * 60 * 1000;
+
+/** `settings` decides which ones are old, and can be ones that someone is only thinking about. */
+export async function listLibrary(
+	settings: ClipKeepSettings = getSettings(),
+): Promise<LibraryItem[]> {
 	const dir = getLibraryDir();
 	const entries = await fs.readdir(dir, { withFileTypes: true }).catch(() => []);
 	const items = await Promise.all(
@@ -256,6 +264,10 @@ export async function listLibrary(): Promise<LibraryItem[]> {
 				if (!stats) return null;
 				const isImage = isImageFile(entry.name);
 				const session = isImage ? null : await readSession(filePath);
+				const kept = isKept(filePath);
+				const days = isImage
+					? settings.removeScreenshotsAfterDays
+					: settings.removeRecordingsAfterDays;
 				return {
 					path: filePath,
 					name: path.parse(entry.name).name,
@@ -263,6 +275,8 @@ export async function listLibrary(): Promise<LibraryItem[]> {
 					sizeBytes: stats.size,
 					modifiedMs: stats.mtimeMs,
 					hasWebcam: typeof session?.webcamVideoPath === "string",
+					kept,
+					goesAtMs: kept === false && days > 0 ? stats.mtimeMs + days * DAY_MS : null,
 				};
 			}),
 	);
@@ -280,7 +294,27 @@ export async function trashItem(filePath: string): Promise<ActionResult> {
 	const webcam = session?.webcamVideoPath;
 	if (typeof webcam === "string" && isWithin(webcam, workDir())) leftovers.push(webcam);
 	await Promise.all(leftovers.map(removeQuietly));
+	forgetCaptures([filePath]);
 	return { success: true };
+}
+
+/** Remove an old capture with everything that belongs to it. If the file itself can't go, all stays. */
+export async function removeCapture(filePath: string, forGood: boolean): Promise<void> {
+	if (!isLibraryFile(filePath) || isKept(filePath) !== false) throw new Error("This one stays");
+	const session = await readSession(filePath);
+	const remove = (target: string) =>
+		forGood ? fs.unlink(target) : shell.trashItem(path.normalize(target));
+	const rest = [cursorSidecarPath(filePath), sessionSidecarPath(filePath)];
+	const webcam = session?.webcamVideoPath;
+	if (typeof webcam === "string" && isWithin(webcam, workDir())) rest.push(webcam);
+	await remove(filePath);
+	forgetCaptures([filePath]);
+	for (const target of rest) {
+		if (!(await exists(target))) continue;
+		await remove(target).catch((error) =>
+			log("WARN", "library", "Something that belongs to a removed capture is left:", error),
+		);
+	}
 }
 
 /** How far apart a recording and what ClipKeep keeps about it are written, at most. */
@@ -362,6 +396,7 @@ export async function renameItem(filePath: string, newName: string): Promise<Act
 	}
 	const session = await readSession(filePath);
 	await fs.rename(filePath, target);
+	noteRename(filePath, target);
 	await fs.rename(cursorSidecarPath(filePath), cursorSidecarPath(target)).catch(() => undefined);
 	if (session) {
 		const oldSidecar = sessionSidecarPath(filePath);

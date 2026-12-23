@@ -23,6 +23,10 @@ export const PRINT_SCREEN_CHOICES = {
 export type PrintScreenChoice = keyof typeof PRINT_SCREEN_CHOICES;
 export const PRINT_SCREEN_ORDER = Object.keys(PRINT_SCREEN_CHOICES) as PrintScreenChoice[];
 
+/** After how many days captures can be removed by themselves. 0 is never. */
+export const REMOVE_AFTER_DAYS = [0, 7, 14, 30, 60, 90, 180, 365];
+const removeAfter = (value: unknown) => REMOVE_AFTER_DAYS.find((days) => days === value) ?? 0;
+
 export interface ClipKeepSettings {
 	libraryDir: string;
 	/** Electron accelerators; an empty string turns that hotkey off. */
@@ -33,6 +37,10 @@ export interface ClipKeepSettings {
 	afterScreenshot: "popup" | "editor";
 	copyToClipboard: boolean;
 	openAtLogin: boolean;
+	removeRecordingsAfterDays: number;
+	removeScreenshotsAfterDays: number;
+	/** Old captures are deleted for good instead of going to the bin. */
+	removeForGood: boolean;
 	/** Whether ClipKeep may ask GitHub for a newer version by itself. It installs only on a click. */
 	updates: "off" | "tell" | "download";
 	/** The version of the browser extension that last reached the app, or empty if none has. */
@@ -69,6 +77,9 @@ export function normalizeSettings(raw: unknown, defaultLibraryDir: string): Clip
 		afterScreenshot: value.afterScreenshot === "editor" ? "editor" : "popup",
 		copyToClipboard: value.copyToClipboard !== false,
 		openAtLogin: value.openAtLogin === true,
+		removeRecordingsAfterDays: removeAfter(value.removeRecordingsAfterDays),
+		removeScreenshotsAfterDays: removeAfter(value.removeScreenshotsAfterDays),
+		removeForGood: value.removeForGood === true,
 		updates: value.updates === "tell" || value.updates === "download" ? value.updates : "off",
 		extensionSeen: isVersion(value.extensionSeen) ? value.extensionSeen : "",
 	};

@@ -38,6 +38,7 @@ import type {
 } from "../../src/native/contracts";
 import { clearRecordingArea, stopRecording } from "../clipkeep";
 import { Approvals, isInside, isOnThisComputer } from "../clipkeep/access";
+import { keepCapture } from "../clipkeep/captures";
 import { discardRecordingFile } from "../clipkeep/discard";
 import {
 	cursorSidecarPath,
@@ -354,6 +355,12 @@ async function mayUseProjectVideo(
 }
 
 /** Reads a project and makes it the current one, once its videos may be used. */
+/** Without its recording a project is worthless, so that one stays when old captures are removed. */
+function keepProjectVideo(media: unknown) {
+	const used = normalizeVideoSourcePath(normalizeProjectMedia(media)?.screenVideoPath);
+	if (used) keepCapture(used, true);
+}
+
 async function openProject(
 	projectFilePath: string,
 	parentWindow: BrowserWindow | null,
@@ -377,6 +384,7 @@ async function openProject(
 		media[key] = wanted;
 	}
 
+	keepProjectVideo(media);
 	currentProjectPath = projectFilePath;
 	setCurrentRecordingSessionState(media ? { ...media, createdAt: Date.now() } : null);
 	// The editor gets exactly the videos that were checked.
@@ -2735,6 +2743,7 @@ export function registerIpcHandlers(
 		existingProjectPath?: string,
 	): Promise<ProjectFileResult> {
 		try {
+			const usedVideo = (projectData as { media?: unknown } | null)?.media;
 			const trustedExistingProjectPath = isTrustedProjectPath(existingProjectPath)
 				? existingProjectPath
 				: null;
@@ -2745,6 +2754,7 @@ export function registerIpcHandlers(
 					JSON.stringify(projectData, null, 2),
 					"utf-8",
 				);
+				keepProjectVideo(usedVideo);
 				currentProjectPath = trustedExistingProjectPath;
 				return {
 					success: true,
@@ -2784,6 +2794,7 @@ export function registerIpcHandlers(
 			}
 
 			await fs.writeFile(result.filePath, JSON.stringify(projectData, null, 2), "utf-8");
+			keepProjectVideo(usedVideo);
 			currentProjectPath = result.filePath;
 
 			return {
