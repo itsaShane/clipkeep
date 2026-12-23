@@ -35,6 +35,8 @@ export interface UserPreferences {
 	trayLayout: "horizontal" | "vertical";
 	/** Whether the recorder bar goes on showing the webcam while it records */
 	webcamWhileRecording: boolean;
+	/** The webcam that was last picked, to use again whenever it is there */
+	webcam: { deviceId: string; label: string } | null;
 }
 
 export const DEFAULT_PREFS: UserPreferences = {
@@ -46,6 +48,7 @@ export const DEFAULT_PREFS: UserPreferences = {
 	projectFolder: null,
 	trayLayout: "horizontal",
 	webcamWhileRecording: true,
+	webcam: null,
 };
 
 /** Parses stored preferences without throwing on malformed JSON. */
@@ -56,6 +59,11 @@ function safeJsonParse(text: string | null): Record<string, unknown> | null {
 	} catch {
 		return null;
 	}
+}
+
+function savedWebcam(raw: unknown): UserPreferences["webcam"] {
+	const { deviceId, label } = (raw ?? {}) as Record<string, unknown>;
+	return typeof deviceId === "string" && typeof label === "string" ? { deviceId, label } : null;
 }
 
 /** Load preferences from localStorage, falling back to defaults for missing or invalid fields. */
@@ -106,6 +114,7 @@ export function loadUserPreferences(): UserPreferences {
 			typeof raw.webcamWhileRecording === "boolean"
 				? raw.webcamWhileRecording
 				: DEFAULT_PREFS.webcamWhileRecording,
+		webcam: savedWebcam(raw.webcam),
 	};
 }
 

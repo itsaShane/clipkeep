@@ -106,6 +106,8 @@ export interface ClipKeepApi {
 	onStartRecording: (callback: (command: StartRecordingCommand) => void) => () => void;
 	/** The recorder bar is next to the area being recorded, or no longer. */
 	onBarBesideArea: (callback: (beside: boolean) => void) => () => void;
+	/** The recorder bar has come on screen, or left it. */
+	onBarShown: (callback: (shown: boolean) => void) => () => void;
 	onCancelCountdown: (callback: () => void) => () => void;
 	setRecorderState: (state: RecorderState) => void;
 	/** Tell the person about a recording that ended early or isn't in the library yet. */

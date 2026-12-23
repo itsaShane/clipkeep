@@ -225,6 +225,12 @@ export function createHudOverlayWindow(): BrowserWindow {
 	screen.on("display-metrics-changed", moveHud);
 	screen.on("display-removed", moveHud);
 	screen.on("display-added", moveHud);
+	// The camera is only on while there is a bar that shows it.
+	const tellShown = (shown: boolean) => () => win.webContents.send("clipkeep:bar-shown", shown);
+	win.on("show", tellShown(true));
+	win.on("restore", tellShown(true));
+	win.on("hide", tellShown(false));
+	win.on("minimize", tellShown(false));
 	win.on("closed", () => {
 		screen.off("display-metrics-changed", moveHud);
 		screen.off("display-removed", moveHud);

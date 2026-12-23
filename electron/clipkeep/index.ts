@@ -57,6 +57,7 @@ import {
 	recoverRecordings,
 	renameItem,
 	saveNew,
+	tidyWebcamVideos,
 	trashItem,
 	writeWhole,
 } from "./library";
@@ -1103,6 +1104,7 @@ function tellAboutTrouble(kind: RecordingTrouble) {
 async function recoverEarlierRecordings() {
 	publishing++;
 	const { recovered, unreadable } = await recoverRecordings().finally(() => publishing--);
+	void tidyWebcamVideos();
 	if (unreadable.length > 0) void tellAboutUnreadable(unreadable);
 	const newest = recovered.at(-1);
 	if (!newest) return;
@@ -1201,7 +1203,10 @@ export function registerClipKeep(clipKeepHost: ClipKeepHost) {
 	ipcMain.on("clipkeep:popup-close", () => closePopup());
 
 	ipcMain.handle("clipkeep:open-library", () => openLibrary());
-	ipcMain.handle("clipkeep:list-library", () => listLibrary());
+	ipcMain.handle("clipkeep:list-library", () => {
+		void tidyWebcamVideos();
+		return listLibrary();
+	});
 	ipcMain.handle("clipkeep:open-library-dir", async () => {
 		await fs.mkdir(getLibraryDir(), { recursive: true });
 		await shell.openPath(getLibraryDir());

@@ -1,4 +1,5 @@
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
+import { loadUserPreferences, saveUserPreferences } from "../lib/userPreferences";
 
 export interface CameraDevice {
 	deviceId: string;
@@ -6,19 +7,43 @@ export interface CameraDevice {
 	groupId: string;
 }
 
-export function useCameraDevices(enabled: boolean = false) {
+/** The webcam to use: the one that was last picked if it is there, or else the one in use. */
+export function chooseCamera(
+	devices: CameraDevice[],
+	picked: { deviceId: string; label: string } | null,
+	currentId: string,
+): string {
+	const choice =
+		devices.find((device) => device.deviceId === picked?.deviceId) ??
+		// In another USB port, the same webcam can get another ID.
+		devices.find((device) => device.label === picked?.label) ??
+		devices.find((device) => device.deviceId === currentId) ??
+		devices[0];
+	return choice?.deviceId ?? "";
+}
+
+/**
+ * `inUse` keeps the webcam that is being recorded, whichever ones are plugged in meanwhile. One that
+ * is unplugged stays chosen until another is picked: a camera must not go on by itself.
+ */
+export function useCameraDevices(enabled: boolean = false, inUse: boolean = false) {
 	const [devices, setDevices] = useState<CameraDevice[]>([]);
 	const [selectedDeviceId, setSelectedDeviceId] = useState<string>("");
 	const [isLoading, setIsLoading] = useState(false);
 	const [error, setError] = useState<string | null>(null);
 	const selectedDeviceIdRef = useRef(selectedDeviceId);
 	selectedDeviceIdRef.current = selectedDeviceId;
+	const [looks, setLooks] = useState(0);
+	const lookAgain = useCallback(() => setLooks((count) => count + 1), []);
+	const inUseRef = useRef(inUse);
+	inUseRef.current = inUse;
 
+	// biome-ignore lint/correctness/useExhaustiveDependencies: looking again starts all of it again
 	useEffect(() => {
 		if (!enabled) return;
 		let mounted = true;
 
-		const loadDevices = async () => {
+		const loadDevices = async (event?: Event) => {
 			try {
 				setIsLoading(true);
 				setError(null);
@@ -37,10 +62,12 @@ export function useCameraDevices(enabled: boolean = false) {
 				if (mounted) {
 					setDevices(videoInputs);
 					const currentId = selectedDeviceIdRef.current;
-					const stillAvailable = videoInputs.some((d) => d.deviceId === currentId);
-					if (!currentId || !stillAvailable) {
-						setSelectedDeviceId(videoInputs[0]?.deviceId ?? "");
-					}
+					const { webcam } = loadUserPreferences();
+					const next = chooseCamera(videoInputs, webcam, currentId);
+					const isPicked = videoInputs.some(
+						(d) => d.deviceId === next && d.label === webcam?.label,
+					);
+					if (!event || !currentId || (isPicked && !inUseRef.current)) setSelectedDeviceId(next);
 					setIsLoading(false);
 				}
 			} catch (err) {
@@ -51,14 +78,23 @@ export function useCameraDevices(enabled: boolean = false) {
 			}
 		};
 
-		loadDevices();
+		void loadDevices();
 
 		navigator.mediaDevices.addEventListener("devicechange", loadDevices);
 		return () => {
 			mounted = false;
 			navigator.mediaDevices.removeEventListener("devicechange", loadDevices);
 		};
-	}, [enabled]);
+	}, [enabled, looks]);
 
-	return { devices, selectedDeviceId, setSelectedDeviceId, isLoading, error };
+	const pickDevice = useCallback(
+		(deviceId: string) => {
+			setSelectedDeviceId(deviceId);
+			const label = devices.find((device) => device.deviceId === deviceId)?.label;
+			if (label) saveUserPreferences({ webcam: { deviceId, label } });
+		},
+		[devices],
+	);
+
+	return { devices, selectedDeviceId, pickDevice, lookAgain, isLoading, error };
 }

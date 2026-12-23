@@ -135,6 +135,8 @@ export function LaunchWindow() {
 		webcamEnabled,
 		setWebcamEnabled,
 		webcamPicture,
+		webcamTrouble,
+		retryWebcam,
 		webcamDeviceId,
 		setWebcamDeviceId,
 		setWebcamDeviceName,
@@ -156,7 +158,8 @@ export function LaunchWindow() {
 		setWebcamWhileRecording(show);
 		saveUserPreferences({ webcamWhileRecording: show });
 	};
-	const showWebcamPicture = webcamEnabled && (showWebcamControls || webcamWhileRecording);
+	const showWebcamPicture =
+		webcamEnabled && (showWebcamControls || webcamWhileRecording || webcamTrouble !== null);
 
 	const [isMicHovered, setIsMicHovered] = useState(false);
 	const [isMicFocused, setIsMicFocused] = useState(false);
@@ -195,10 +198,11 @@ export function LaunchWindow() {
 	const {
 		devices: cameraDevices,
 		selectedDeviceId: selectedCameraId,
-		setSelectedDeviceId: setSelectedCameraId,
+		pickDevice: pickCamera,
+		lookAgain: lookForCameras,
 		isLoading: isCameraDevicesLoading,
 		error: cameraDevicesError,
-	} = useCameraDevices(webcamEnabled);
+	} = useCameraDevices(webcamEnabled, recording);
 
 	const selectedMicLabel =
 		micDevices.find((d) => d.deviceId === (microphoneDeviceId || selectedMicId))?.label ||
@@ -611,6 +615,11 @@ export function LaunchWindow() {
 					{showWebcamPicture && (
 						<WebcamPicture
 							stream={webcamPicture}
+							trouble={webcamTrouble}
+							onRetry={() => {
+								lookForCameras();
+								retryWebcam();
+							}}
 							recording={!showWebcamControls}
 							shownWhileRecording={webcamWhileRecording}
 							onShowWhileRecording={showWebcamWhileRecording}
@@ -682,8 +691,9 @@ export function LaunchWindow() {
 							>
 								<div className="relative flex-1 min-w-0">
 									{!webcamExpanded && (
-										<div className="text-white/60 text-[10px] font-medium truncate">
-											{selectedCameraLabel}
+										<div className="flex items-center gap-1 text-white/60 text-[10px] font-medium">
+											<span className="min-w-0 flex-1 truncate">{selectedCameraLabel}</span>
+											{cameraDevices.length > 1 && <ChevronDown size={12} className="shrink-0" />}
 										</div>
 									)}
 									{webcamExpanded &&
@@ -703,16 +713,12 @@ export function LaunchWindow() {
 											<>
 												<select
 													value={webcamDeviceId || selectedCameraId}
-													onChange={(e) => {
-														const device = cameraDevices.find(
-															(item) => item.deviceId === e.target.value,
-														);
-														setSelectedCameraId(e.target.value);
-														setWebcamDeviceId(e.target.value);
-														setWebcamDeviceName(device?.label);
-													}}
+													onChange={(e) => pickCamera(e.target.value)}
 													className="w-full appearance-none bg-white/5 text-white text-[11px] rounded-lg pl-2 pr-6 py-1 border border-white/10 outline-none hover:bg-white/10 transition-colors cursor-pointer"
 												>
+													{!selectedCameraDevice && (
+														<option value={webcamDeviceId || selectedCameraId} />
+													)}
 													{cameraDevices.map((device) => (
 														<option
 															key={device.deviceId}
@@ -732,16 +738,12 @@ export function LaunchWindow() {
 									{(!webcamExpanded || cameraDevices.length === 0) && (
 										<select
 											value={webcamDeviceId || selectedCameraId}
-											onChange={(e) => {
-												const device = cameraDevices.find(
-													(item) => item.deviceId === e.target.value,
-												);
-												setSelectedCameraId(e.target.value);
-												setWebcamDeviceId(e.target.value);
-												setWebcamDeviceName(device?.label);
-											}}
+											onChange={(e) => pickCamera(e.target.value)}
 											className="sr-only"
 										>
+											{!selectedCameraDevice && (
+												<option value={webcamDeviceId || selectedCameraId} />
+											)}
 											{cameraDevices.map((device) => (
 												<option key={device.deviceId} value={device.deviceId}>
 													{device.label}

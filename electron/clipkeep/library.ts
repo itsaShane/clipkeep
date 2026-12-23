@@ -283,6 +283,72 @@ export async function trashItem(filePath: string): Promise<ActionResult> {
 	return { success: true };
 }
 
+/** How far apart a recording and what ClipKeep keeps about it are written, at most. */
+const SAME_TIME_MS = 2 * 60 * 1000;
+/** Long enough for a rename or a save that is under way to finish. */
+const SETTLED_MS = 2000;
+
+/** What is kept in the work folder about recordings that someone deleted outside ClipKeep. */
+async function findOrphans(): Promise<string[][]> {
+	const dir = getLibraryDir();
+	// A drive that isn't there says nothing about its recordings.
+	const inLibrary = await fs.readdir(dir).catch(() => null);
+	if (!inLibrary) return [];
+	const videos = inLibrary.filter((name) => VIDEO_EXTENSIONS.has(path.extname(name).toLowerCase()));
+	const names: string[] = await fs.readdir(workDir()).catch(() => []);
+	const orphans: string[][] = [];
+	for (const name of names) {
+		const base = /^(.+)\.session\.json$/.exec(name)?.[1];
+		if (!base || videos.some((video) => path.parse(video).name === base)) continue;
+		const sidecar = path.join(workDir(), name);
+		const session = await fs
+			.readFile(sidecar, "utf-8")
+			.then(JSON.parse)
+			.catch(() => null);
+		const { screenVideoPath: video, webcamVideoPath: webcam } = session ?? {};
+		if (typeof video !== "string" || typeof webcam !== "string") continue;
+		if (!isWithin(webcam, workDir()) || !(await exists(webcam))) continue;
+		// Raw recordings are looked after by recoverRecordings.
+		if (isWithin(video, workDir()) || !(await exists(path.dirname(video)))) continue;
+		if (await exists(video)) continue;
+		// One that was only given another name in its folder still belongs to its webcam video.
+		const { mtimeMs } = await fs.stat(sidecar);
+		const isRenamed = await Promise.all(
+			videos.map(async (other) => {
+				if (names.includes(`${path.parse(other).name}.session.json`)) return false;
+				const stats = await fs.stat(path.join(dir, other)).catch(() => null);
+				return stats !== null && Math.abs(stats.mtimeMs - mtimeMs) < SAME_TIME_MS;
+			}),
+		);
+		if (isRenamed.includes(true)) continue;
+		const cursor = path.join(workDir(), `${path.basename(video)}.cursor.json`);
+		orphans.push([webcam, sidecar, ...((await exists(cursor)) ? [cursor] : [])]);
+	}
+	return orphans;
+}
+
+let tidying: Promise<void> | null = null;
+
+/**
+ * A recording that is deleted in the file manager leaves its webcam video in a folder nobody looks
+ * at. Put that in the bin too, from where it can still be brought back.
+ */
+export function tidyWebcamVideos(): Promise<void> {
+	tidying ??= (async () => {
+		if ((await findOrphans()).length === 0) return;
+		await new Promise((resolve) => setTimeout(resolve, SETTLED_MS));
+		for (const files of await findOrphans()) {
+			for (const file of files) await shell.trashItem(path.normalize(file));
+			log("INFO", "library", "Moved the webcam video of a deleted recording to the bin");
+		}
+	})()
+		.catch((error) => log("WARN", "library", "Couldn't tidy up webcam videos:", error))
+		.finally(() => {
+			tidying = null;
+		});
+	return tidying;
+}
+
 export async function renameItem(filePath: string, newName: string): Promise<ActionResult> {
 	if (!isLibraryFile(filePath)) return { success: false, error: "Not a ClipKeep file" };
 	const base = sanitizeFileName(String(newName));

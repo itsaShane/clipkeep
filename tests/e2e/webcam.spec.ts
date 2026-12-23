@@ -209,3 +209,153 @@ test("a window with an odd size is recorded, and not in black", async () => {
 	expect([width, height]).toEqual([600, 400]);
 	expect(pixel[0]).toBeGreaterThan(200);
 });
+
+test("the camera goes off with the bar, but not in the middle of a recording", async () => {
+	test.setTimeout(90_000);
+	const showBar = (shown: boolean) =>
+		app.evaluate(({ BrowserWindow }, show) => {
+			const bar = BrowserWindow.getAllWindows().find((win) =>
+				win.webContents.getURL().includes("windowType=hud-overlay"),
+			);
+			if (show) bar?.showInactive();
+			else bar?.hide();
+		}, shown);
+	const state = () =>
+		hud.evaluate(() => (window as unknown as { track: MediaStreamTrack }).track.readyState);
+	const video = hud.getByTestId("webcam-picture").locator("video");
+	const follow = async () => {
+		await expect
+			.poll(() => video.evaluate((v: HTMLVideoElement) => v.videoWidth > 0 && !v.paused))
+			.toBe(true);
+		await video.evaluate((v: HTMLVideoElement) => {
+			const [track] = (v.srcObject as MediaStream).getTracks();
+			(window as unknown as { track: MediaStreamTrack }).track = track;
+		});
+	};
+	await hud.getByTestId("launch-webcam-button").click();
+	await follow();
+	await showBar(false);
+	expect(await state()).toBe("live");
+	await expect.poll(state, { timeout: 10_000 }).toBe("ended");
+	await showBar(true);
+	await follow();
+
+	await record();
+	await stopButton().waitFor();
+	await showBar(false);
+	await hud.waitForTimeout(7000);
+	expect(await state()).toBe("live");
+	await hud.evaluate(() =>
+		document.querySelector<HTMLElement>('[data-testid="launch-record-button"]')?.click(),
+	);
+	const file = await saved();
+	const sidecar = path.join(userData, "recordings", `${path.parse(file).name}.session.json`);
+	await expect.poll(() => fs.existsSync(sidecar)).toBe(true);
+	const { webcamVideoPath } = JSON.parse(fs.readFileSync(sidecar, "utf-8"));
+	expect(frames(webcamVideoPath)).toBeGreaterThan(60);
+	await expect.poll(state, { timeout: 15_000 }).toBe("ended");
+
+	// Renamed in the file manager, the recording still has its webcam video. Deleted, it hasn't.
+	const list = () =>
+		hud.evaluate(() => window.clipkeep.listLibrary().then((items) => items.length));
+	const renamed = path.join(path.dirname(file), "Another name.mp4");
+	fs.renameSync(file, renamed);
+	expect(await list()).toBe(1);
+	await hud.waitForTimeout(3000);
+	expect(fs.existsSync(webcamVideoPath)).toBe(true);
+	fs.rmSync(renamed);
+	expect(await list()).toBe(0);
+	await expect.poll(() => fs.existsSync(webcamVideoPath), { timeout: 10_000 }).toBe(false);
+	expect(fs.existsSync(sidecar)).toBe(false);
+	expect(fs.existsSync(path.join(home, ".local", "share", "Trash"))).toBe(true);
+});
+
+test("a second webcam can be picked, also when the first is in use, and is used again", async () => {
+	test.setTimeout(90_000);
+	await endApp(app, home);
+	home = makeHome();
+	const twoWebcams = "--use-fake-device-for-media-stream=device-count=2";
+	({ app, hud, userData } = await launchApp(home, twoWebcams));
+	/** Another app has the first webcam. Also notes which ones are switched on. */
+	const occupyFirst = () =>
+		hud.evaluate(() => {
+			const asked: string[] = [];
+			(window as unknown as { asked: string[] }).asked = asked;
+			const { mediaDevices } = navigator;
+			const real = mediaDevices.getUserMedia.bind(mediaDevices);
+			mediaDevices.getUserMedia = async (wanted) => {
+				const cameras = (await mediaDevices.enumerateDevices()).filter(
+					({ kind }) => kind === "videoinput",
+				);
+				const video = wanted?.video as { deviceId?: { exact: string } } | undefined;
+				if (!video || "mandatory" in video) return real(wanted);
+				const index = cameras.findIndex(({ deviceId }) => deviceId === video.deviceId?.exact);
+				asked.push(String(index));
+				if (index === 0) throw new DOMException("Device in use", "NotReadableError");
+				return real(wanted);
+			};
+		});
+	const asked = () => hud.evaluate(() => (window as unknown as { asked: string[] }).asked);
+	const picture = hud.getByTestId("webcam-picture");
+	const size = () =>
+		picture.locator("video").evaluate((v: HTMLVideoElement) => [v.videoWidth, v.videoHeight]);
+
+	await occupyFirst();
+	await hud.getByTestId("launch-webcam-button").click();
+	await expect(picture).toContainText("in use by another app");
+	if (process.env.SHOTS) await hud.screenshot({ path: `${process.env.SHOTS}/webcam-busy.png` });
+	await picture.getByRole("button", { name: "Try again" }).click();
+	await expect.poll(asked).toEqual(["0", "0"]);
+	await expect(picture).toContainText("in use by another app");
+
+	// A recording goes on without it, and says so.
+	await record();
+	await stopButton().waitFor();
+	await expect(picture).toContainText("It isn't being recorded");
+	if (process.env.SHOTS)
+		await hud.screenshot({ path: `${process.env.SHOTS}/webcam-busy-recording.png` });
+	await hud.waitForTimeout(1000);
+	await stopButton().click();
+	expect(frames(await saved())).toBeGreaterThan(5);
+
+	const list = hud.locator("select").last();
+	await expect(list.locator("option")).toHaveCount(2);
+	const second = await list.locator("option").nth(1).getAttribute("value");
+	await list.selectOption(second);
+	await expect.poll(size).toEqual([1280, 720]);
+	await expect(picture).not.toContainText("in use");
+
+	// After a restart it is the only one that is switched on.
+	await hud.reload();
+	await occupyFirst();
+	await hud.getByTestId("launch-webcam-button").click();
+	await expect.poll(size).toEqual([1280, 720]);
+	expect(await asked()).toEqual(["1"]);
+
+	// Unplugged in the middle of a recording, what it had is kept.
+	await record();
+	await stopButton().waitFor();
+	await hud.waitForTimeout(1500);
+	await picture.locator("video").evaluate((v: HTMLVideoElement) => {
+		for (const track of (v.srcObject as MediaStream).getTracks()) {
+			track.stop();
+			track.dispatchEvent(new Event("ended"));
+		}
+	});
+	await expect(picture).toContainText("This webcam was unplugged");
+	await hud.waitForTimeout(1000);
+	await stopButton().click();
+	await saved(2);
+	const sessions = () =>
+		filesIn(path.join(userData, "recordings"), ".session.json").map((name) =>
+			JSON.parse(fs.readFileSync(path.join(userData, "recordings", name), "utf-8")),
+		);
+	await expect.poll(() => sessions().filter((s) => s.webcamVideoPath).length).toBe(1);
+	const kept = sessions().find((s) => s.webcamVideoPath);
+	expect(frames(kept.webcamVideoPath)).toBeGreaterThan(15);
+	// Back in, it is on again without a click.
+	await expect(picture).toContainText("This webcam was unplugged");
+	await hud.evaluate(() => navigator.mediaDevices.dispatchEvent(new Event("devicechange")));
+	await expect.poll(size).toEqual([1280, 720]);
+	await expect(picture).not.toContainText("unplugged");
+});

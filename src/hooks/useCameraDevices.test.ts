@@ -1,6 +1,6 @@
 import { act, renderHook, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { useCameraDevices } from "./useCameraDevices";
+import { chooseCamera, useCameraDevices } from "./useCameraDevices";
 
 // Mock navigator.mediaDevices
 const mockDevices = [
@@ -84,7 +84,7 @@ describe("useCameraDevices", () => {
 		expect(result.current.isLoading).toBe(false);
 	});
 
-	it("should fall back to first available device when selected device is unplugged", async () => {
+	it("keeps an unplugged webcam chosen until asked to look again", async () => {
 		const { result } = renderHook(() => useCameraDevices(true));
 
 		await waitFor(() => {
@@ -100,14 +100,35 @@ describe("useCameraDevices", () => {
 		// Trigger devicechange event via the registered handler
 		const devicechangeHandler = (
 			navigator.mediaDevices.addEventListener as ReturnType<typeof vi.fn>
-		).mock.calls[0]?.[1] as (() => void) | undefined;
+		).mock.calls[0]?.[1] as ((event: Event) => void) | undefined;
 
 		await act(async () => {
-			devicechangeHandler?.();
+			devicechangeHandler?.(new Event("devicechange"));
 		});
+		await waitFor(() => expect(result.current.devices).toHaveLength(1));
+		expect(result.current.selectedDeviceId).toBe("cam1");
 
-		await waitFor(() => {
-			expect(result.current.selectedDeviceId).toBe("cam2");
-		});
+		mockEnumerateDevices.mockResolvedValueOnce(cam2Only);
+		act(() => result.current.lookAgain());
+		await waitFor(() => expect(result.current.selectedDeviceId).toBe("cam2"));
+	});
+});
+
+describe("the webcam to use", () => {
+	const camera = (deviceId: string, label: string) => ({ deviceId, label, groupId: "" });
+	const builtIn = camera("a", "Built-in");
+	const usb = camera("b", "USB");
+
+	it("is the one that was picked, also after it moved to another port", () => {
+		expect(chooseCamera([builtIn, usb], { deviceId: "b", label: "USB" }, "a")).toBe("b");
+		expect(chooseCamera([builtIn, camera("c", "USB")], { deviceId: "b", label: "USB" }, "a")).toBe(
+			"c",
+		);
+	});
+
+	it("is the one in use, or the first, when the picked one isn't there", () => {
+		expect(chooseCamera([builtIn, usb], null, "b")).toBe("b");
+		expect(chooseCamera([builtIn], { deviceId: "b", label: "USB" }, "b")).toBe("a");
+		expect(chooseCamera([], null, "")).toBe("");
 	});
 });

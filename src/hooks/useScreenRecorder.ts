@@ -17,12 +17,24 @@ import { cropVideoTrack } from "../clipkeep/cropStream";
 import type { StartRecordingCommand } from "../clipkeep/types";
 import { createRecorderHandle, type RecorderHandle } from "./recorderHandle";
 
+/** Why the webcam can't be used. It is busy when another app has it. */
+export type WebcamTrouble = "busy" | "missing" | "unplugged" | "blocked" | "failed";
+const WEBCAM_TROUBLE: Record<string, WebcamTrouble> = {
+	NotReadableError: "busy",
+	AbortError: "busy",
+	NotFoundError: "missing",
+	OverconstrainedError: "missing",
+	NotAllowedError: "blocked",
+};
+
 const TARGET_FRAME_RATE = 60;
 const MIN_FRAME_RATE = 30;
 const TARGET_WIDTH = 3840;
 const TARGET_HEIGHT = 2160;
 const FOUR_K_PIXELS = TARGET_WIDTH * TARGET_HEIGHT;
 const QHD_WIDTH = 2560;
+/** Hidden for longer than this, the bar no longer keeps the camera on. A screenshot is shorter. */
+const CAMERA_REST_MS = 5000;
 const QHD_HEIGHT = 1440;
 const QHD_PIXELS = QHD_WIDTH * QHD_HEIGHT;
 
@@ -93,6 +105,10 @@ const AUDIO_BITRATE_SYSTEM = 192_000;
 
 const MIC_GAIN_BOOST = 1.4;
 const WEBCAM_TARGET_FRAME_RATE = 30;
+const WEBCAM_TARGET_WIDTH = 1280;
+const WEBCAM_TARGET_HEIGHT = 720;
+/** Plenty for that size. A long recording shouldn't fill the disk with the webcam. */
+const WEBCAM_BITRATE = 8_000_000;
 
 type UseScreenRecorderReturn = {
 	recording: boolean;
@@ -117,6 +133,8 @@ type UseScreenRecorderReturn = {
 	setSystemAudioEnabled: (enabled: boolean) => void;
 	webcamEnabled: boolean;
 	webcamPicture: MediaStream | null;
+	webcamTrouble: WebcamTrouble | null;
+	retryWebcam: () => void;
 	setWebcamEnabled: (enabled: boolean) => Promise<boolean>;
 	cursorCaptureMode: CursorCaptureMode;
 	setCursorCaptureMode: (mode: CursorCaptureMode) => void;
@@ -308,8 +326,55 @@ export function useScreenRecorder(): UseScreenRecorderReturn {
 		[t],
 	);
 
+	const [cameraRests, setCameraRests] = useState(false);
 	useEffect(() => {
-		if (!webcamEnabled) return;
+		let timer: ReturnType<typeof setInterval> | undefined;
+		const isInUse = () =>
+			startingRun.current !== null ||
+			savesUnderWay.current > 0 ||
+			restarting.current ||
+			webcamRecorder.current !== null ||
+			nativeWindowsRecording.current !== null ||
+			nativeMacRecording.current !== null;
+		const stopListening = window.clipkeep?.onBarShown((shown) => {
+			clearInterval(timer);
+			if (shown) {
+				setCameraRests(false);
+				return;
+			}
+			timer = setInterval(() => {
+				if (isInUse()) return;
+				clearInterval(timer);
+				setCameraRests(true);
+			}, CAMERA_REST_MS);
+		});
+		return () => {
+			clearInterval(timer);
+			stopListening?.();
+		};
+	}, []);
+
+	const [webcamTrouble, setWebcamTrouble] = useState<WebcamTrouble | null>(null);
+	/** The webcam is on but can't be used. The recording goes on without it, and the bar says so. */
+	const isWithoutWebcam = useRef(false);
+	const [webcamTries, setWebcamTries] = useState(0);
+	const retryWebcam = useCallback(() => setWebcamTries((tries) => tries + 1), []);
+
+	useEffect(() => {
+		if (!webcamTrouble || recording) return;
+		const retryIfBack = async () => {
+			const devices = await navigator.mediaDevices.enumerateDevices();
+			if (devices.some(({ deviceId }) => deviceId === webcamDeviceId)) retryWebcam();
+		};
+		navigator.mediaDevices.addEventListener("devicechange", retryIfBack);
+		return () => navigator.mediaDevices.removeEventListener("devicechange", retryIfBack);
+	}, [webcamTrouble, recording, webcamDeviceId, retryWebcam]);
+
+	// biome-ignore lint/correctness/useExhaustiveDependencies: another try starts all of it again
+	useEffect(() => {
+		isWithoutWebcam.current = false;
+		setWebcamTrouble(null);
+		if (!webcamEnabled || cameraRests) return;
 
 		let cancelled = false;
 		let acquiredStream: MediaStream | null = null;
@@ -318,16 +383,22 @@ export function useScreenRecorder(): UseScreenRecorderReturn {
 
 		const acquire = async () => {
 			try {
+				const cameras = (await navigator.mediaDevices.enumerateDevices()).filter(
+					({ kind, deviceId }) => kind === "videoinput" && deviceId,
+				);
+				const isThere = cameras.some(({ deviceId }) => deviceId === webcamDeviceId);
+				// The bar is about to pick one. Another camera must not go on until then.
+				if (cancelled || (cameras.length > 0 && !isThere)) return;
+
 				const stream = await navigator.mediaDevices.getUserMedia({
 					audio: false,
-					video: webcamDeviceId
-						? {
-								deviceId: { exact: webcamDeviceId },
-								frameRate: { ideal: WEBCAM_TARGET_FRAME_RATE, max: WEBCAM_TARGET_FRAME_RATE },
-							}
-						: {
-								frameRate: { ideal: WEBCAM_TARGET_FRAME_RATE, max: WEBCAM_TARGET_FRAME_RATE },
-							},
+					video: {
+						...(isThere ? { deviceId: { exact: webcamDeviceId } } : {}),
+						// Without a size, any webcam would give 640x480.
+						width: { ideal: WEBCAM_TARGET_WIDTH },
+						height: { ideal: WEBCAM_TARGET_HEIGHT },
+						frameRate: { ideal: WEBCAM_TARGET_FRAME_RATE, max: WEBCAM_TARGET_FRAME_RATE },
+					},
 				});
 
 				if (cancelled || thisAcquireId !== webcamAcquireId.current) {
@@ -343,28 +414,25 @@ export function useScreenRecorder(): UseScreenRecorderReturn {
 					track.onended = () => {
 						webcamStream.current = null;
 						setWebcamPicture(null);
-						if (!restarting.current) {
-							setWebcamEnabledState(false);
-							toast.error(t("recording.cameraDisconnected"));
-						}
+						isWithoutWebcam.current = true;
+						setWebcamTrouble("unplugged");
 					};
 				});
+				const [picture] = stream.getVideoTracks();
+				const { width, height, frameRate } = picture?.getSettings() ?? {};
+				console.info(
+					`The webcam "${picture?.label}", one of ${cameras.length}, gives ${width}x${height} @ ${Math.round(frameRate ?? 0)}fps`,
+				);
 				webcamStream.current = stream;
 				setWebcamPicture(stream);
 				webcamReady.current = true;
 			} catch (cameraError) {
 				if (!cancelled) {
 					console.warn("Failed to get webcam access:", cameraError);
-					setWebcamEnabledState(false);
-					const isDeviceError =
-						cameraError instanceof DOMException &&
-						[
-							"NotFoundError",
-							"DevicesNotFoundError",
-							"OverconstrainedError",
-							"NotReadableError",
-						].includes(cameraError.name);
-					toast.error(t(isDeviceError ? "recording.cameraNotFound" : "recording.cameraBlocked"));
+					// The webcam stays on, so that another one can be picked.
+					const name = cameraError instanceof DOMException ? cameraError.name : "";
+					isWithoutWebcam.current = true;
+					setWebcamTrouble(WEBCAM_TROUBLE[name] ?? "failed");
 					webcamReady.current = true;
 				}
 			}
@@ -384,7 +452,7 @@ export function useScreenRecorder(): UseScreenRecorderReturn {
 				setWebcamPicture(null);
 			}
 		};
-	}, [webcamEnabled, webcamDeviceId, t]);
+	}, [webcamEnabled, cameraRests, webcamDeviceId, webcamTries]);
 
 	const finalizeRecording = useCallback(
 		(
@@ -914,10 +982,11 @@ export function useScreenRecorder(): UseScreenRecorderReturn {
 				webcamEnabled && webcamStream.current
 					? createRecorderHandle(webcamStream.current, {
 							mimeType: selectMimeType(),
-							videoBitsPerSecond: BITRATE_BASE,
+							videoBitsPerSecond: WEBCAM_BITRATE,
 						})
 					: null;
-			if (webcamEnabled && !browserWebcamRecorder) {
+			const isLeftToHelper = webcamEnabled && !browserWebcamRecorder && !isWithoutWebcam.current;
+			if (isLeftToHelper) {
 				stopWebcamPreviewStream();
 			}
 			const request: NativeWindowsRecordingRequest = {
@@ -945,7 +1014,7 @@ export function useScreenRecorder(): UseScreenRecorderReturn {
 					},
 				},
 				webcam: {
-					enabled: webcamEnabled && !browserWebcamRecorder,
+					enabled: isLeftToHelper,
 					deviceId: webcamDeviceId,
 					deviceName: webcamDeviceName,
 					width: 0,
@@ -1047,9 +1116,9 @@ export function useScreenRecorder(): UseScreenRecorderReturn {
 				if (webcamStream.current) {
 					nativeWebcamRecorder = createRecorderHandle(webcamStream.current, {
 						mimeType: selectMimeType(),
-						videoBitsPerSecond: BITRATE_BASE,
+						videoBitsPerSecond: WEBCAM_BITRATE,
 					});
-				} else {
+				} else if (!isWithoutWebcam.current) {
 					webcamAcquireId.current++;
 					setWebcamEnabledState(false);
 				}
@@ -1088,7 +1157,7 @@ export function useScreenRecorder(): UseScreenRecorderReturn {
 					},
 				},
 				webcam: {
-					enabled: webcamEnabled,
+					enabled: webcamEnabled && !isWithoutWebcam.current,
 					deviceId: webcamDeviceId,
 					deviceName: webcamDeviceName,
 					width: 0,
@@ -1381,7 +1450,7 @@ export function useScreenRecorder(): UseScreenRecorderReturn {
 						}, 5000);
 					});
 				}
-				if (!webcamStream.current) {
+				if (!webcamStream.current && !isWithoutWebcam.current) {
 					webcamAcquireId.current++;
 					setWebcamEnabledState(false);
 				}
@@ -1497,7 +1566,7 @@ export function useScreenRecorder(): UseScreenRecorderReturn {
 					webcamStream.current,
 					{
 						mimeType: webcamMimeType,
-						videoBitsPerSecond: Math.min(videoBitsPerSecond, BITRATE_BASE),
+						videoBitsPerSecond: WEBCAM_BITRATE,
 					},
 					`${RECORDING_FILE_PREFIX}${activeRecordingId}${WEBCAM_FILE_SUFFIX}${VIDEO_FILE_EXTENSION}`,
 				);
@@ -1876,6 +1945,8 @@ export function useScreenRecorder(): UseScreenRecorderReturn {
 		webcamEnabled,
 		setWebcamEnabled,
 		webcamPicture,
+		webcamTrouble,
+		retryWebcam,
 		cursorCaptureMode,
 		setCursorCaptureMode,
 		clearCaptureArea,
