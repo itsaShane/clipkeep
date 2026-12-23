@@ -46,6 +46,7 @@ import { Button } from "../ui/button";
 import { Tooltip } from "../ui/tooltip";
 import styles from "./LaunchWindow.module.css";
 import { openSourceSelectorWithPermissionRetry } from "./openSourceSelectorFlow";
+import { WebcamPicture } from "./WebcamPicture";
 
 const ICON_SIZE = 20;
 
@@ -133,6 +134,7 @@ export function LaunchWindow() {
 		setSystemAudioEnabled,
 		webcamEnabled,
 		setWebcamEnabled,
+		webcamPicture,
 		webcamDeviceId,
 		setWebcamDeviceId,
 		setWebcamDeviceName,
@@ -147,6 +149,14 @@ export function LaunchWindow() {
 
 	const showMicControls = microphoneEnabled && !recording && !besideArea;
 	const showWebcamControls = webcamEnabled && !recording && !besideArea;
+	const [webcamWhileRecording, setWebcamWhileRecording] = useState(
+		() => loadUserPreferences().webcamWhileRecording,
+	);
+	const showWebcamWhileRecording = (show: boolean) => {
+		setWebcamWhileRecording(show);
+		saveUserPreferences({ webcamWhileRecording: show });
+	};
+	const showWebcamPicture = webcamEnabled && (showWebcamControls || webcamWhileRecording);
 
 	const [isMicHovered, setIsMicHovered] = useState(false);
 	const [isMicFocused, setIsMicFocused] = useState(false);
@@ -585,11 +595,11 @@ export function LaunchWindow() {
 			)}
 
 			{/* Device selectors, fixed above HUD bar, viewport-relative, never clipped */}
-			{(showMicControls || showWebcamControls) && (
+			{(showMicControls || showWebcamPicture) && (
 				<div
 					ref={setDeviceSelectorEl}
 					data-hud-interactive="true"
-					className={`fixed left-1/2 -translate-x-1/2 flex items-center gap-2 animate-mic-panel-in ${barLayout === "vertical" ? "" : "bottom-[68px]"} ${styles.electronNoDrag}`}
+					className={`fixed left-1/2 -translate-x-1/2 flex w-max flex-col items-center gap-2 animate-mic-panel-in ${barLayout === "vertical" ? "" : "bottom-[68px]"} ${styles.electronNoDrag}`}
 					style={
 						barLayout === "vertical"
 							? // Sit above the tall vertical tray, anchored to the measured bar
@@ -598,132 +608,151 @@ export function LaunchWindow() {
 							: undefined
 					}
 				>
-					{/* Mic selector */}
-					{showMicControls && (
-						<div
-							className={`flex h-9 items-center gap-2 overflow-hidden rounded-xl border border-white/[0.08] bg-[#0b0c10]/90 px-3 py-1.5 shadow-[0_18px_42px_rgba(0,0,0,0.4)] backdrop-blur-2xl transition-all duration-300 ${!micExpanded ? "opacity-60 grayscale-[0.5]" : "opacity-100"}`}
-							onMouseEnter={() => setIsMicHovered(true)}
-							onMouseLeave={() => setIsMicHovered(false)}
-							onFocus={() => setIsMicFocused(true)}
-							onBlur={() => setIsMicFocused(false)}
-							style={{ width: micExpanded ? "240px" : "140px", transition: "width 300ms ease" }}
-						>
-							<div className="relative flex-1 min-w-0">
-								{!micExpanded && (
-									<div className="text-white/60 text-[10px] font-medium truncate">
-										{selectedMicLabel}
-									</div>
-								)}
-								<select
-									value={microphoneDeviceId || selectedMicId}
-									onChange={(e) => {
-										const selectedDevice = micDevices.find((d) => d.deviceId === e.target.value);
-										setSelectedMicId(e.target.value);
-										setMicrophoneDeviceId(e.target.value);
-										setMicrophoneDeviceName(selectedDevice?.label);
-									}}
-									className={`w-full appearance-none bg-white/5 text-white text-[11px] rounded-lg pl-2 pr-6 py-1 border border-white/10 outline-none hover:bg-white/10 transition-colors cursor-pointer ${!micExpanded ? "sr-only" : ""}`}
-								>
-									{micDevices.map((device) => (
-										<option key={device.deviceId} value={device.deviceId} className="bg-[#1c1c24]">
-											{device.label}
-										</option>
-									))}
-								</select>
-								{micExpanded && (
-									<ChevronDown
-										size={12}
-										className="absolute right-1.5 top-1/2 -translate-y-1/2 text-white/40 pointer-events-none"
-									/>
-								)}
-							</div>
-							<AudioLevelMeter
-								level={level}
-								className={`${micExpanded ? "w-16" : "w-8"} h-2 transition-all duration-300`}
-							/>
-						</div>
+					{showWebcamPicture && (
+						<WebcamPicture
+							stream={webcamPicture}
+							recording={!showWebcamControls}
+							shownWhileRecording={webcamWhileRecording}
+							onShowWhileRecording={showWebcamWhileRecording}
+						/>
 					)}
-
-					{/* Webcam selector */}
-					{showWebcamControls && (
-						<div
-							className={`flex h-9 items-center gap-2 overflow-hidden rounded-xl border border-white/[0.08] bg-[#0b0c10]/90 px-3 py-1.5 shadow-[0_18px_42px_rgba(0,0,0,0.4)] backdrop-blur-2xl transition-all duration-300 ${!webcamExpanded ? "opacity-60 grayscale-[0.5]" : "opacity-100"}`}
-							onMouseEnter={() => setIsWebcamHovered(true)}
-							onMouseLeave={() => setIsWebcamHovered(false)}
-							onFocus={() => setIsWebcamFocused(true)}
-							onBlur={() => setIsWebcamFocused(false)}
-							style={{ width: webcamExpanded ? "240px" : "140px", transition: "width 300ms ease" }}
-						>
-							<div className="relative flex-1 min-w-0">
-								{!webcamExpanded && (
-									<div className="text-white/60 text-[10px] font-medium truncate">
-										{selectedCameraLabel}
-									</div>
-								)}
-								{webcamExpanded &&
-									(isCameraDevicesLoading ? (
-										<span className="text-white/40 text-[10px] italic">
-											{t("webcam.searching")}
-										</span>
-									) : cameraDevicesError ? (
-										<span className="text-white/40 text-[10px] italic">
-											{t("webcam.unavailable")}
-										</span>
-									) : cameraDevices.length === 0 ? (
-										<span className="text-white/40 text-[10px] italic">
-											{t("webcam.noneFound")}
-										</span>
-									) : (
-										<>
-											<select
-												value={webcamDeviceId || selectedCameraId}
-												onChange={(e) => {
-													const device = cameraDevices.find(
-														(item) => item.deviceId === e.target.value,
-													);
-													setSelectedCameraId(e.target.value);
-													setWebcamDeviceId(e.target.value);
-													setWebcamDeviceName(device?.label);
-												}}
-												className="w-full appearance-none bg-white/5 text-white text-[11px] rounded-lg pl-2 pr-6 py-1 border border-white/10 outline-none hover:bg-white/10 transition-colors cursor-pointer"
-											>
-												{cameraDevices.map((device) => (
-													<option
-														key={device.deviceId}
-														value={device.deviceId}
-														className="bg-[#1c1c24]"
-													>
-														{device.label}
-													</option>
-												))}
-											</select>
-											<ChevronDown
-												size={12}
-												className="absolute right-1.5 top-1/2 -translate-y-1/2 text-white/40 pointer-events-none"
-											/>
-										</>
-									))}
-								{(!webcamExpanded || cameraDevices.length === 0) && (
+					<div className="flex items-center gap-2 empty:hidden">
+						{/* Mic selector */}
+						{showMicControls && (
+							<div
+								className={`flex h-9 items-center gap-2 overflow-hidden rounded-xl border border-white/[0.08] bg-[#0b0c10]/90 px-3 py-1.5 shadow-[0_18px_42px_rgba(0,0,0,0.4)] backdrop-blur-2xl transition-all duration-300 ${!micExpanded ? "opacity-60 grayscale-[0.5]" : "opacity-100"}`}
+								onMouseEnter={() => setIsMicHovered(true)}
+								onMouseLeave={() => setIsMicHovered(false)}
+								onFocus={() => setIsMicFocused(true)}
+								onBlur={() => setIsMicFocused(false)}
+								style={{ width: micExpanded ? "240px" : "140px", transition: "width 300ms ease" }}
+							>
+								<div className="relative flex-1 min-w-0">
+									{!micExpanded && (
+										<div className="text-white/60 text-[10px] font-medium truncate">
+											{selectedMicLabel}
+										</div>
+									)}
 									<select
-										value={webcamDeviceId || selectedCameraId}
+										value={microphoneDeviceId || selectedMicId}
 										onChange={(e) => {
-											const device = cameraDevices.find((item) => item.deviceId === e.target.value);
-											setSelectedCameraId(e.target.value);
-											setWebcamDeviceId(e.target.value);
-											setWebcamDeviceName(device?.label);
+											const selectedDevice = micDevices.find((d) => d.deviceId === e.target.value);
+											setSelectedMicId(e.target.value);
+											setMicrophoneDeviceId(e.target.value);
+											setMicrophoneDeviceName(selectedDevice?.label);
 										}}
-										className="sr-only"
+										className={`w-full appearance-none bg-white/5 text-white text-[11px] rounded-lg pl-2 pr-6 py-1 border border-white/10 outline-none hover:bg-white/10 transition-colors cursor-pointer ${!micExpanded ? "sr-only" : ""}`}
 									>
-										{cameraDevices.map((device) => (
-											<option key={device.deviceId} value={device.deviceId}>
+										{micDevices.map((device) => (
+											<option
+												key={device.deviceId}
+												value={device.deviceId}
+												className="bg-[#1c1c24]"
+											>
 												{device.label}
 											</option>
 										))}
 									</select>
-								)}
+									{micExpanded && (
+										<ChevronDown
+											size={12}
+											className="absolute right-1.5 top-1/2 -translate-y-1/2 text-white/40 pointer-events-none"
+										/>
+									)}
+								</div>
+								<AudioLevelMeter
+									level={level}
+									className={`${micExpanded ? "w-16" : "w-8"} h-2 transition-all duration-300`}
+								/>
 							</div>
-						</div>
-					)}
+						)}
+
+						{/* Webcam selector */}
+						{showWebcamControls && (
+							<div
+								className={`flex h-9 items-center gap-2 overflow-hidden rounded-xl border border-white/[0.08] bg-[#0b0c10]/90 px-3 py-1.5 shadow-[0_18px_42px_rgba(0,0,0,0.4)] backdrop-blur-2xl transition-all duration-300 ${!webcamExpanded ? "opacity-60 grayscale-[0.5]" : "opacity-100"}`}
+								onMouseEnter={() => setIsWebcamHovered(true)}
+								onMouseLeave={() => setIsWebcamHovered(false)}
+								onFocus={() => setIsWebcamFocused(true)}
+								onBlur={() => setIsWebcamFocused(false)}
+								style={{
+									width: webcamExpanded ? "240px" : "140px",
+									transition: "width 300ms ease",
+								}}
+							>
+								<div className="relative flex-1 min-w-0">
+									{!webcamExpanded && (
+										<div className="text-white/60 text-[10px] font-medium truncate">
+											{selectedCameraLabel}
+										</div>
+									)}
+									{webcamExpanded &&
+										(isCameraDevicesLoading ? (
+											<span className="text-white/40 text-[10px] italic">
+												{t("webcam.searching")}
+											</span>
+										) : cameraDevicesError ? (
+											<span className="text-white/40 text-[10px] italic">
+												{t("webcam.unavailable")}
+											</span>
+										) : cameraDevices.length === 0 ? (
+											<span className="text-white/40 text-[10px] italic">
+												{t("webcam.noneFound")}
+											</span>
+										) : (
+											<>
+												<select
+													value={webcamDeviceId || selectedCameraId}
+													onChange={(e) => {
+														const device = cameraDevices.find(
+															(item) => item.deviceId === e.target.value,
+														);
+														setSelectedCameraId(e.target.value);
+														setWebcamDeviceId(e.target.value);
+														setWebcamDeviceName(device?.label);
+													}}
+													className="w-full appearance-none bg-white/5 text-white text-[11px] rounded-lg pl-2 pr-6 py-1 border border-white/10 outline-none hover:bg-white/10 transition-colors cursor-pointer"
+												>
+													{cameraDevices.map((device) => (
+														<option
+															key={device.deviceId}
+															value={device.deviceId}
+															className="bg-[#1c1c24]"
+														>
+															{device.label}
+														</option>
+													))}
+												</select>
+												<ChevronDown
+													size={12}
+													className="absolute right-1.5 top-1/2 -translate-y-1/2 text-white/40 pointer-events-none"
+												/>
+											</>
+										))}
+									{(!webcamExpanded || cameraDevices.length === 0) && (
+										<select
+											value={webcamDeviceId || selectedCameraId}
+											onChange={(e) => {
+												const device = cameraDevices.find(
+													(item) => item.deviceId === e.target.value,
+												);
+												setSelectedCameraId(e.target.value);
+												setWebcamDeviceId(e.target.value);
+												setWebcamDeviceName(device?.label);
+											}}
+											className="sr-only"
+										>
+											{cameraDevices.map((device) => (
+												<option key={device.deviceId} value={device.deviceId}>
+													{device.label}
+												</option>
+											))}
+										</select>
+									)}
+								</div>
+							</div>
+						)}
+					</div>
 				</div>
 			)}
 
@@ -734,7 +763,7 @@ export function LaunchWindow() {
 				data-tray-layout={barLayout}
 				className={`fixed bottom-5 left-1/2 -translate-x-1/2 flex rounded-2xl border border-white/[0.10] bg-[#07080a]/90 shadow-[0_20px_60px_rgba(0,0,0,0.42),inset_0_1px_0_rgba(255,255,255,0.06)] backdrop-blur-2xl backdrop-saturate-[140%] ${
 					barLayout === "vertical"
-						? "max-h-[calc(100vh-2.5rem)] flex-col items-center gap-1 overflow-y-auto px-1 py-1.5"
+						? "max-h-[calc(100vh-2.5rem)] flex-col items-center gap-1 overflow-y-auto px-1 py-1.5 [&>*]:shrink-0"
 						: "items-center gap-1.5 px-2 py-1.5"
 				}`}
 				onPointerEnter={() => setHudMouseEventsEnabled(true)}
@@ -922,6 +951,18 @@ export function LaunchWindow() {
 										paused ? "resume" : "pause",
 										paused ? "text-amber-400" : "text-white/60",
 									)}
+								</button>
+							</Tooltip>
+						)}
+						{webcamEnabled && !webcamWhileRecording && (
+							<Tooltip content="Show the webcam picture">
+								<button
+									data-testid="launch-show-webcam-button"
+									aria-label="Show the webcam picture"
+									className={hudAuxIconBtnClasses}
+									onClick={() => showWebcamWhileRecording(true)}
+								>
+									{getIcon("webcamOn", "text-white/60")}
 								</button>
 							</Tooltip>
 						)}

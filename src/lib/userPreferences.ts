@@ -33,6 +33,8 @@ export interface UserPreferences {
 	projectFolder: string | null;
 	/** Recording HUD control layout */
 	trayLayout: "horizontal" | "vertical";
+	/** Whether the recorder bar goes on showing the webcam while it records */
+	webcamWhileRecording: boolean;
 }
 
 export const DEFAULT_PREFS: UserPreferences = {
@@ -43,6 +45,7 @@ export const DEFAULT_PREFS: UserPreferences = {
 	exportFolder: null,
 	projectFolder: null,
 	trayLayout: "horizontal",
+	webcamWhileRecording: true,
 };
 
 /** Parses stored preferences without throwing on malformed JSON. */
@@ -99,6 +102,10 @@ export function loadUserPreferences(): UserPreferences {
 			raw.trayLayout === "horizontal" || raw.trayLayout === "vertical"
 				? raw.trayLayout
 				: DEFAULT_PREFS.trayLayout,
+		webcamWhileRecording:
+			typeof raw.webcamWhileRecording === "boolean"
+				? raw.webcamWhileRecording
+				: DEFAULT_PREFS.webcamWhileRecording,
 	};
 }
 

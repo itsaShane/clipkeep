@@ -1077,6 +1077,20 @@ const TROUBLE: Record<RecordingTrouble, { message: string; detail: string }> = {
 		message: "The webcam video couldn't be saved",
 		detail: "The recording of your screen is saved as usual, without the webcam.",
 	},
+	empty: {
+		message: "Nothing was recorded",
+		detail:
+			"Your computer gave ClipKeep no picture to record, so there is nothing to save. Please try again. If it keeps happening, the problem log in Settings says more.",
+	},
+	notStarted: {
+		message: "The recording couldn't start",
+		detail:
+			"Please try again, or record an area or the whole screen instead. The problem log in Settings says what went wrong.",
+	},
+	minimised: {
+		message: "That window is minimised",
+		detail: "ClipKeep couldn't open it. Open the window yourself, then click Record again.",
+	},
 };
 
 function tellAboutTrouble(kind: RecordingTrouble) {

@@ -43,8 +43,8 @@ export async function endApp(app: ElectronApplication | undefined, home: string)
 }
 
 /** Start the real app with its own empty home folder, and wait for the recorder bar. */
-export async function launchApp(home: string) {
-	const app = await electron.launch({ args: APP_ARGS, env: envFor(home) });
+export async function launchApp(home: string, ...args: string[]) {
+	const app = await electron.launch({ args: [...APP_ARGS, ...args], env: envFor(home) });
 	const hud = await windowOf(app, "hud-overlay");
 	const userData = await app.evaluate(({ app: a }) => a.getPath("userData"));
 	await expect.poll(() => fs.existsSync(path.join(userData, "bridge.json"))).toBe(true);

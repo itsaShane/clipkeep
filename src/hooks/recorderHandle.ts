@@ -1,4 +1,7 @@
 const RECORDER_TIMESLICE_MS = 1000;
+/** A graphics card that was asleep can take seconds before its encoder gives anything. */
+const FIRST_DATA_MS = 6000;
+const ASK_EVERY_MS = 50;
 
 export type RecorderHandle = {
 	recorder: MediaRecorder;
@@ -13,6 +16,12 @@ export type RecorderHandle = {
 	 * so a stream that fails to open reports as not-streamed and uses its memory fallback.
 	 */
 	isStreaming: () => boolean;
+	/** Whether there is something to keep. Stopping before that leaves an empty recording. */
+	hasData: () => boolean;
+	/** Resolves once there is something to keep, or after a while without. */
+	waitForData: () => Promise<void>;
+	/** Whether nothing was recorded at all. Known once the recording has drained. */
+	isEmpty: () => boolean;
 	/** Whether the disk stopped taking the recording, so that it ends early. */
 	writeFailed: () => boolean;
 	/**
@@ -48,6 +57,9 @@ export function createRecorderHandle(
 	let mode: "pending" | "streaming" | "buffering" = fileName ? "pending" : "buffering";
 	let streamOpened = false;
 	let appendError: Error | null = null;
+	let recordedBytes = 0;
+	let writtenBytes = 0;
+	let waiting: Promise<void> | null = null;
 
 	// Serialize writes so chunks land in arrival order and stop can await every in-flight
 	// write before the stream closes (a late chunk after close truncates the recording).
@@ -69,7 +81,7 @@ export function createRecorderHandle(
 				const result = await api.appendRecordingChunk(fileName, buffer);
 				if (!result.success) {
 					failWrite(new Error(result.error ?? "Failed to write recording chunk to disk"));
-				}
+				} else writtenBytes += buffer.byteLength;
 			} catch (error) {
 				failWrite(error instanceof Error ? error : new Error(String(error)));
 			}
@@ -110,6 +122,7 @@ export function createRecorderHandle(
 			if (!event.data || event.data.size === 0) {
 				return;
 			}
+			recordedBytes += event.data.size;
 			if (mode === "streaming") {
 				enqueueWrite(event.data);
 			} else {
@@ -148,11 +161,25 @@ export function createRecorderHandle(
 		}
 	}
 
+	async function askForData() {
+		const giveUpAt = Date.now() + FIRST_DATA_MS;
+		while (recordedBytes === 0 && recorder.state !== "inactive" && Date.now() < giveUpAt) {
+			recorder.requestData();
+			await new Promise((resolve) => setTimeout(resolve, ASK_EVERY_MS));
+		}
+	}
+
 	recorder.start(RECORDER_TIMESLICE_MS);
 	return {
 		recorder,
 		recordedBlobPromise,
 		isStreaming: () => mode === "streaming",
+		hasData: () => recordedBytes > 0,
+		waitForData: () => {
+			waiting ??= askForData();
+			return waiting;
+		},
+		isEmpty: () => (mode === "streaming" ? writtenBytes : recordedBytes) === 0,
 		writeFailed: () => appendError !== null,
 		discard: () => closeStream(false),
 		keep: () => closeStream(true),

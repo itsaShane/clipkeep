@@ -44,6 +44,8 @@ export type NativeWindowsRecordingStartResult = {
 	path?: string;
 	helperPath?: string;
 	error?: string;
+	/** The window to record is minimised, and couldn't be opened. */
+	isMinimised?: boolean;
 };
 
 export function parseWindowHandleFromSourceId(sourceId?: string | null) {

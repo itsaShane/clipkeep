@@ -26,7 +26,7 @@ import type { AspectRatio } from "@/utils/aspectRatioUtils";
 // would feel surprising.
 export interface EditorState {
 	zoomRegions: ZoomRegion[];
-	/** Magic-wand auto-zoom toggle. When on, fresh recordings get suggested zooms. */
+	/** Magic-wand auto-zoom toggle. When on, fresh recordings get suggested zooms. Off until asked for. */
 	autoZoomEnabled: boolean;
 	/** Global Auto-Focus toggle: when on, all zooms follow the cursor and the
 	 * per-zoom Focus Mode selector is locked. */
@@ -53,7 +53,7 @@ export interface EditorState {
 
 export const INITIAL_EDITOR_STATE: EditorState = {
 	zoomRegions: [],
-	autoZoomEnabled: true,
+	autoZoomEnabled: false,
 	autoFocusAll: false,
 	trimRegions: [],
 	speedRegions: [],

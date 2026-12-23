@@ -129,9 +129,6 @@ contextBridge.exposeInMainWorld("electronAPI", {
 	getCursorTelemetry: (videoPath?: string) => {
 		return ipcRenderer.invoke("get-cursor-telemetry", videoPath);
 	},
-	discardCursorTelemetry: (recordingId: number) => {
-		return ipcRenderer.invoke("discard-cursor-telemetry", recordingId);
-	},
 	onStopRecordingFromTray: (callback: () => void) => {
 		const listener = () => callback();
 		ipcRenderer.on("stop-recording-from-tray", listener);

@@ -17,6 +17,10 @@ class FakeMediaRecorder {
 		this.state = "recording";
 	}
 
+	requestData(): void {
+		// Nothing yet, unless a test says otherwise.
+	}
+
 	stop(): void {
 		this.state = "inactive";
 		this.onstop?.();
@@ -271,5 +275,35 @@ describe("createRecorderHandle", () => {
 
 		await handle.discard();
 		expect(closeRecordingStream).not.toHaveBeenCalled();
+	});
+
+	it("waits for the first data before a recording is stopped", async () => {
+		const handle = createRecorderHandle({} as MediaStream, { mimeType: "video/webm" });
+		const fake = driver(handle);
+		let asked = 0;
+		fake.requestData = () => {
+			asked++;
+			fake.emit(new Blob(asked < 3 ? [] : ["abc"]));
+		};
+		expect(handle.hasData()).toBe(false);
+		await handle.waitForData();
+		expect(asked).toBe(3);
+		expect(handle.hasData()).toBe(true);
+		expect(handle.isEmpty()).toBe(false);
+	});
+
+	it("knows that nothing was recorded, also when it went to disk", async () => {
+		stubElectronAPI({
+			openRecordingStream: vi.fn(async () => ({ success: true })),
+			appendRecordingChunk: vi.fn(async () => ({ success: false, error: "disk full" })),
+		});
+		const handle = createRecorderHandle({} as MediaStream, { mimeType: "video/mp4" }, "rec.mp4");
+		const fake = driver(handle);
+		await tick();
+		expect(handle.isStreaming()).toBe(true);
+		fake.emit(new Blob(["abc"]));
+		fake.stop();
+		await handle.recordedBlobPromise;
+		expect(handle.isEmpty()).toBe(true);
 	});
 });

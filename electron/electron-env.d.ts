@@ -170,7 +170,6 @@ interface Window {
 			message?: string;
 			error?: string;
 		}>;
-		discardCursorTelemetry: (recordingId: number) => Promise<void>;
 		getCursorTelemetry: (videoPath?: string) => Promise<{
 			success: boolean;
 			samples: CursorTelemetryPoint[];

@@ -7,18 +7,21 @@ import {
 	type NativeImage,
 	nativeImage,
 	type Rectangle,
+	type Size,
 	screen,
 } from "electron";
 import { log } from "./log";
 
 /**
- * Three things Electron can't do well on Windows, asked of Windows itself through Koffi:
+ * Four things Electron can't do well on Windows, asked of Windows itself through Koffi:
  *
  * - Take a picture of a screen. `desktopCapturer` starts the graphics card's screen duplication
  *   anew for each picture, which can take more than a second.
  * - Tell whether a window really is on top. `isAlwaysOnTop` only says what was asked for.
  * - Tell whether ClipKeep still has the Print Screen key. Windows can take it away without a word,
  *   and `globalShortcut.isRegistered` only looks at Electron's own list.
+ * - Open another app's window that is minimised. There is nothing of it to record until then.
+ * - Tell how large a window is before recording it. The Windows recorder can't take every size.
  *
  * Without it, or after it went wrong, ClipKeep does what it can in Electron's own way.
  */
@@ -28,6 +31,11 @@ interface WindowsApi {
 	picture: (area: Rectangle) => Buffer;
 	keyIsFree: (key: number) => boolean;
 	isTopmost: (window: bigint) => boolean;
+	isMinimised: (window: bigint) => boolean;
+	/** What there is to see of a window, in real pixels, or null if there is no telling. */
+	sizeOf: (window: bigint) => Size | null;
+	/** Asks the window to open again, as large as it was. */
+	restore: (window: bigint) => void;
 }
 
 type NativeFunction = (...args: unknown[]) => number | bigint;
@@ -43,10 +51,16 @@ const SRCCOPY = 0x00cc0020;
 const MONITOR_DEFAULTTONEAREST = 2;
 const GWL_EXSTYLE = -20;
 const WS_EX_TOPMOST = 0x8;
+const SW_RESTORE = 9;
+const DWMWA_EXTENDED_FRAME_BOUNDS = 9;
+/** How long another app gets to open its window, and Windows to draw it opening. */
+const OPENING_MS = 2000;
+const OPENED_MS = 400;
 /** Any number an app may use for its own hotkeys, up to 0xBFFF, that Chromium won't get to. */
 const HOTKEY_ID = 0xb0c1;
 
 let api: WindowsApi | null = null;
+const wait = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 
 /** The start of a BITMAPINFO for 32 bits a pixel, with the top row first. */
 export function bitmapInfo(width: number, height: number): Buffer {
@@ -79,12 +93,21 @@ function load(): WindowsApi {
 	const koffi = loaded.exports as Koffi;
 	const user32 = koffi.load("user32.dll");
 	const gdi32 = koffi.load("gdi32.dll");
+	const dwmapi = koffi.load("dwmapi.dll");
 	const handle = "intptr_t";
 	const getDC = user32.func("GetDC", handle, [handle]);
 	const releaseDC = user32.func("ReleaseDC", "int", [handle, handle]);
 	const registerHotKey = user32.func("RegisterHotKey", "int", [handle, "int", "uint", "uint"]);
 	const unregisterHotKey = user32.func("UnregisterHotKey", "int", [handle, "int"]);
 	const getWindowLong = user32.func("GetWindowLongPtrW", handle, [handle, "int"]);
+	const isIconic = user32.func("IsIconic", "int", [handle]);
+	const getWindowAttribute = dwmapi.func("DwmGetWindowAttribute", "int", [
+		handle,
+		"uint",
+		"void *",
+		"uint",
+	]);
+	const showWindowAsync = user32.func("ShowWindowAsync", "int", [handle, "int"]);
 	const monitorFromRect = user32.func("MonitorFromRect", handle, ["void *", "uint"]);
 	const getMonitorInfo = user32.func("GetMonitorInfoW", "int", [handle, "void *"]);
 	const createDC = gdi32.func("CreateCompatibleDC", handle, [handle]);
@@ -152,6 +175,15 @@ function load(): WindowsApi {
 			return true;
 		},
 		isTopmost: (window) => (Number(getWindowLong(window, GWL_EXSTYLE)) & WS_EX_TOPMOST) !== 0,
+		isMinimised: (window) => Boolean(isIconic(window)),
+		sizeOf(window) {
+			const rect = Buffer.alloc(16);
+			// GetWindowRect would count the border that can't be seen, which isn't recorded either.
+			if (getWindowAttribute(window, DWMWA_EXTENDED_FRAME_BOUNDS, rect, rect.length)) return null;
+			const [left, top, right, bottom] = [0, 4, 8, 12].map((at) => rect.readInt32LE(at));
+			return { width: right - left, height: bottom - top };
+		},
+		restore: (window) => void showWindowAsync(window, SW_RESTORE),
 	};
 }
 
@@ -179,6 +211,9 @@ export function startWindowsApi() {
 		});
 		loaded.keyIsFree(VK_SNAPSHOT);
 		loaded.isTopmost(0n);
+		loaded.isMinimised(0n);
+		loaded.sizeOf(0n);
+		loaded.restore(0n);
 		api = loaded;
 		fs.rmSync(note);
 		log("INFO", "windows", `Ready to call Windows directly after ${Date.now() - startedAt} ms`);
@@ -211,6 +246,43 @@ export function printScreenIsFree(): boolean | null {
 	} catch {
 		return null;
 	}
+}
+
+/**
+ * Whether the Windows recorder can take a window of this size. Of an odd one it would record
+ * nothing but black, without an error. The encoder refuses very small and very large ones.
+ */
+export function suitsWindowsRecorder({ width, height }: Size): boolean {
+	return [width, height].every((side) => side % 2 === 0 && side >= 48 && side <= 4096);
+}
+
+/** Opens a window that is about to be recorded, and tells whether the Windows recorder can do it. */
+export async function openForRecording(
+	handle: string | undefined,
+): Promise<"ready" | "minimised" | "unsuitable"> {
+	if (!api || !handle) return "ready";
+	try {
+		const window = BigInt(handle);
+		const wasMinimised = api.isMinimised(window);
+		if (wasMinimised) {
+			api.restore(window);
+			const giveUpAt = Date.now() + OPENING_MS;
+			while (api.isMinimised(window) && Date.now() < giveUpAt) await wait(50);
+			if (api.isMinimised(window)) {
+				log("WARN", "windows", "The window to record is minimised and doesn't open");
+				return "minimised";
+			}
+			await wait(OPENED_MS);
+		}
+		const size = api.sizeOf(window);
+		const before = wasMinimised ? ", opened first because it was minimised" : "";
+		const text = size ? `${size.width}x${size.height}` : "of an unknown size";
+		log("INFO", "windows", `The window to record is ${text}${before}`);
+		if (size && !suitsWindowsRecorder(size)) return "unsuitable";
+	} catch (error) {
+		log("WARN", "windows", "Can't look at the window to record:", error);
+	}
+	return "ready";
 }
 
 /**

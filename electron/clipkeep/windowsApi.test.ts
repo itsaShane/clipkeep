@@ -4,7 +4,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 vi.mock("electron", () => ({ app: {}, nativeImage: {}, screen: {} }));
 vi.mock("./log", () => ({ log: () => undefined }));
 
-import { bitmapInfo, makeOpaque, stayOnTop } from "./windowsApi";
+import { bitmapInfo, makeOpaque, stayOnTop, suitsWindowsRecorder } from "./windowsApi";
 
 describe("a picture from Windows", () => {
 	it("is asked for with 32 bits a pixel and the top row first", () => {
@@ -24,6 +24,24 @@ describe("a picture from Windows", () => {
 
 	it("doesn't count when it is all black", () => {
 		expect(makeOpaque(Buffer.alloc(16))).toBe(false);
+	});
+});
+
+describe("the size of a window to record", () => {
+	it("is one that the Windows recorder can take", () => {
+		const suits = (width: number, height: number) => suitsWindowsRecorder({ width, height });
+		expect(suits(1920, 1030)).toBe(true);
+		expect(suits(4096, 2160)).toBe(true);
+		for (const [width, height] of [
+			[601, 400],
+			[600, 401],
+			[1919, 1030],
+			[182, 26],
+			[0, 0],
+			[4100, 2160],
+		]) {
+			expect(suits(width, height), `${width}x${height}`).toBe(false);
+		}
 	});
 });
 

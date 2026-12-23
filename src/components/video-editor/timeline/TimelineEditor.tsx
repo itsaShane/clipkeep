@@ -887,7 +887,7 @@ export default function TimelineEditor({
 	onSeek,
 	zoomRegions,
 	onZoomAdded,
-	autoZoomEnabled = true,
+	autoZoomEnabled = false,
 	onToggleAutoZoom,
 	autoFocusAll = false,
 	onToggleAutoFocusAll,

@@ -41,7 +41,14 @@ export interface RecorderState {
 	saving: boolean;
 }
 
-export type RecordingTrouble = "endedEarly" | "notSaved" | "noWebcam" | "recorderGone";
+export type RecordingTrouble =
+	| "endedEarly"
+	| "notSaved"
+	| "noWebcam"
+	| "recorderGone"
+	| "empty"
+	| "notStarted"
+	| "minimised";
 
 export type ExportStep = "started" | "finished" | "canceled" | "failed";
 

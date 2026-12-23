@@ -521,6 +521,17 @@ export function SettingsPanel({
 	const [cropAspectLocked, setCropAspectLocked] = useState(false);
 	const [cropAspectRatio, setCropAspectRatio] = useState("");
 	const isPortraitCanvas = isPortraitAspectRatio(aspectRatio);
+	const isWebcamShown = webcamLayoutPreset !== "no-webcam";
+	/** What the webcam goes back to when it is shown again. */
+	const shownLayoutRef = useRef<WebcamLayoutPreset>(DEFAULT_WEBCAM_SETTINGS.layoutPreset);
+	if (isWebcamShown) shownLayoutRef.current = webcamLayoutPreset;
+	const showWebcam = (show: boolean) => {
+		const layout = shownLayoutRef.current;
+		const fits =
+			layout === "picture-in-picture" || (layout === "vertical-stack") === isPortraitCanvas;
+		const shown = fits ? layout : DEFAULT_WEBCAM_SETTINGS.layoutPreset;
+		onWebcamLayoutPresetChange?.(show ? shown : "no-webcam");
+	};
 
 	const videoWidth = videoElement?.videoWidth || DEFAULT_SOURCE_DIMENSIONS.width;
 	const videoHeight = videoElement?.videoHeight || DEFAULT_SOURCE_DIMENSIONS.height;
@@ -1225,40 +1236,53 @@ export function SettingsPanel({
 										</div>
 									</AccordionTrigger>
 									<AccordionContent className="pb-3">
-										<div className="p-2 rounded-lg editor-control-surface">
-											<div className="text-[10px] font-medium text-slate-300 mb-1.5">
-												{t("layout.preset")}
-											</div>
-											<Select
-												value={webcamLayoutPreset}
-												onValueChange={(value: WebcamLayoutPreset) =>
-													onWebcamLayoutPresetChange?.(value)
-												}
-											>
-												<SelectTrigger className="h-8 bg-black/20 border-white/10 text-xs">
-													<SelectValue placeholder={t("layout.selectPreset")} />
-												</SelectTrigger>
-												<SelectContent>
-													{WEBCAM_LAYOUT_PRESETS.filter((preset) => {
-														if (preset.value === "picture-in-picture") return true;
-														if (preset.value === "no-webcam") return true;
-														if (preset.value === "vertical-stack") return isPortraitCanvas;
-														return !isPortraitCanvas;
-													}).map((preset) => (
-														<SelectItem key={preset.value} value={preset.value} className="text-xs">
-															{preset.value === "picture-in-picture"
-																? t("layout.pictureInPicture")
-																: preset.value === "vertical-stack"
-																	? t("layout.verticalStack")
-																	: preset.value === "no-webcam"
-																		? t("layout.noWebcam")
-																		: t("layout.dualFrame")}
-														</SelectItem>
-													))}
-												</SelectContent>
-											</Select>
+										<div className="mb-2 flex items-center justify-between p-2 rounded-lg editor-control-surface">
+											<div className="text-[10px] font-medium text-slate-300">Show webcam</div>
+											<Switch
+												checked={isWebcamShown}
+												onCheckedChange={showWebcam}
+												className="data-[state=checked]:bg-[#34B27B] scale-90"
+												aria-label="Show webcam"
+											/>
 										</div>
-										{webcamLayoutPreset !== "no-webcam" && (
+										{isWebcamShown && (
+											<div className="p-2 rounded-lg editor-control-surface">
+												<div className="text-[10px] font-medium text-slate-300 mb-1.5">
+													{t("layout.preset")}
+												</div>
+												<Select
+													value={webcamLayoutPreset}
+													onValueChange={(value: WebcamLayoutPreset) =>
+														onWebcamLayoutPresetChange?.(value)
+													}
+												>
+													<SelectTrigger className="h-8 bg-black/20 border-white/10 text-xs">
+														<SelectValue placeholder={t("layout.selectPreset")} />
+													</SelectTrigger>
+													<SelectContent>
+														{WEBCAM_LAYOUT_PRESETS.filter((preset) => {
+															if (preset.value === "picture-in-picture") return true;
+															if (preset.value === "no-webcam") return false;
+															if (preset.value === "vertical-stack") return isPortraitCanvas;
+															return !isPortraitCanvas;
+														}).map((preset) => (
+															<SelectItem
+																key={preset.value}
+																value={preset.value}
+																className="text-xs"
+															>
+																{preset.value === "picture-in-picture"
+																	? t("layout.pictureInPicture")
+																	: preset.value === "vertical-stack"
+																		? t("layout.verticalStack")
+																		: t("layout.dualFrame")}
+															</SelectItem>
+														))}
+													</SelectContent>
+												</Select>
+											</div>
+										)}
+										{isWebcamShown && (
 											<div className="mt-2 flex items-center justify-between p-2 rounded-lg editor-control-surface">
 												<div className="text-[10px] font-medium text-slate-300">
 													{t("layout.mirrorWebcam")}

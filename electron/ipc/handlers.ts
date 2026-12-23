@@ -48,6 +48,7 @@ import {
 import { readLog } from "../clipkeep/log";
 import { isReadableVideo } from "../clipkeep/remux";
 import { getLibraryDir } from "../clipkeep/settings";
+import { openForRecording } from "../clipkeep/windowsApi";
 import { mainT } from "../i18n";
 import { RECORDINGS_DIR } from "../main";
 import { createCursorRecordingSession } from "../native-bridge/cursor/recording/factory";
@@ -1661,6 +1662,7 @@ export function registerIpcHandlers(
 	ipcMain.handle(
 		"start-native-windows-recording",
 		async (event, request: NativeWindowsRecordingRequest) => {
+			let scraps: string[] = [];
 			try {
 				if (!isWindowsGraphicsCaptureOsSupported()) {
 					return {
@@ -1693,6 +1695,17 @@ export function registerIpcHandlers(
 					RECORDINGS_DIR,
 					`${RECORDING_FILE_PREFIX}${recordingId}-webcam.mp4`,
 				);
+				if (request.source.type === "window") {
+					const state = await openForRecording(request.source.windowHandle);
+					if (state === "minimised") return { success: false, isMinimised: true };
+					if (state === "unsuitable") {
+						return {
+							success: false,
+							error: "The Windows recorder can't take a window of this size.",
+						};
+					}
+				}
+				scraps = [outputPath, webcamOutputPath];
 				const sourceDisplay =
 					request.source.type === "display" && typeof request.source.displayId === "number"
 						? (screen.getAllDisplays().find((display) => display.id === request.source.displayId) ??
@@ -1841,6 +1854,7 @@ export function registerIpcHandlers(
 				nativeWindowsPauseRanges = [];
 				nativeWindowsIsPaused = false;
 				await stopCursorRecording();
+				for (const scrap of scraps) await discardRecordingFile(scrap);
 				return { success: false, error: String(error) };
 			}
 		},

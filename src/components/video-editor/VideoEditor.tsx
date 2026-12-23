@@ -2765,7 +2765,11 @@ export default function VideoEditor() {
 										onWebcamLayoutPresetChange={(preset) =>
 											pushState({
 												webcamLayoutPreset: preset,
-												webcamPosition: preset === "picture-in-picture" ? webcamPosition : null,
+												// Leaving the webcam out for a while doesn't lose its place.
+												webcamPosition:
+													preset === "picture-in-picture" || preset === "no-webcam"
+														? webcamPosition
+														: null,
 											})
 										}
 										webcamMaskShape={webcamMaskShape}

@@ -52,6 +52,15 @@ async function finishAndQuickSave() {
 }
 const WEBCAM_FILE_SUFFIX = "-webcam";
 
+/** A webcam that was just switched on may need a moment before there is anything to store. */
+function stopWithSomething({ recorder, hasData, waitForData }: RecorderHandle) {
+	const stop = () => {
+		if (recorder.state !== "inactive") recorder.stop();
+	};
+	if (hasData()) stop();
+	else void waitForData().then(stop);
+}
+
 /** Store the webcam beside a finished screen recording, which is left as it is. */
 async function attachWebcam(
 	screenVideoPath: string,
@@ -107,6 +116,7 @@ type UseScreenRecorderReturn = {
 	systemAudioEnabled: boolean;
 	setSystemAudioEnabled: (enabled: boolean) => void;
 	webcamEnabled: boolean;
+	webcamPicture: MediaStream | null;
 	setWebcamEnabled: (enabled: boolean) => Promise<boolean>;
 	cursorCaptureMode: CursorCaptureMode;
 	setCursorCaptureMode: (mode: CursorCaptureMode) => void;
@@ -180,6 +190,8 @@ export function useScreenRecorder(): UseScreenRecorderReturn {
 	);
 	const webcamReady = useRef(false);
 	const webcamAcquireId = useRef(0);
+	/** The same as `webcamStream`, for showing it. */
+	const [webcamPicture, setWebcamPicture] = useState<MediaStream | null>(null);
 	const canPauseRecording =
 		recording &&
 		Boolean(
@@ -268,6 +280,7 @@ export function useScreenRecorder(): UseScreenRecorderReturn {
 			track.stop();
 		});
 		webcamStream.current = null;
+		setWebcamPicture(null);
 		webcamReady.current = true;
 	}, []);
 
@@ -329,6 +342,7 @@ export function useScreenRecorder(): UseScreenRecorderReturn {
 				stream.getVideoTracks().forEach((track) => {
 					track.onended = () => {
 						webcamStream.current = null;
+						setWebcamPicture(null);
 						if (!restarting.current) {
 							setWebcamEnabledState(false);
 							toast.error(t("recording.cameraDisconnected"));
@@ -336,6 +350,7 @@ export function useScreenRecorder(): UseScreenRecorderReturn {
 					};
 				});
 				webcamStream.current = stream;
+				setWebcamPicture(stream);
 				webcamReady.current = true;
 			} catch (cameraError) {
 				if (!cancelled) {
@@ -366,6 +381,7 @@ export function useScreenRecorder(): UseScreenRecorderReturn {
 					track.stop();
 				});
 				webcamStream.current = null;
+				setWebcamPicture(null);
 			}
 		};
 	}, [webcamEnabled, webcamDeviceId, t]);
@@ -410,12 +426,12 @@ export function useScreenRecorder(): UseScreenRecorderReturn {
 					const screenBlob = await activeScreenRecorder.recordedBlobPromise;
 					if (discardRecordingId.current === activeRecordingId) {
 						thrownAway = true;
-						window.electronAPI?.discardCursorTelemetry(activeRecordingId);
 						return;
 					}
-					// When streaming succeeded the blob is empty; the data is already on disk.
-					if (!activeScreenRecorder.isStreaming() && screenBlob.size === 0) {
+					if (activeScreenRecorder.isEmpty()) {
+						console.error("Nothing was recorded");
 						thrownAway = true;
+						window.clipkeep.recordingTrouble("empty");
 						return;
 					}
 
@@ -518,11 +534,7 @@ export function useScreenRecorder(): UseScreenRecorderReturn {
 				activeWebcamRecorder?.recorder.state === "recording" ||
 				activeWebcamRecorder?.recorder.state === "paused"
 			) {
-				try {
-					activeWebcamRecorder.recorder.stop();
-				} catch {
-					// Recorder may already be stopping.
-				}
+				stopWithSomething(activeWebcamRecorder);
 			}
 			if (activeWebcamRecorder && webcamRecorder.current === activeWebcamRecorder) {
 				webcamRecorder.current = null;
@@ -611,11 +623,7 @@ export function useScreenRecorder(): UseScreenRecorderReturn {
 				webcamRecorder.current = null;
 			}
 			if (activeWebcamRecorder && activeWebcamRecorder.recorder.state !== "inactive") {
-				try {
-					activeWebcamRecorder.recorder.stop();
-				} catch {
-					// Recorder may already be stopping.
-				}
+				stopWithSomething(activeWebcamRecorder);
 			}
 
 			const clearNativeRecordingState = () => {
@@ -683,6 +691,9 @@ export function useScreenRecorder(): UseScreenRecorderReturn {
 		[cursorCaptureMode, getRecordingDurationMs, countSave],
 	);
 
+	/** The first part of a recording was waited for, whether or not it came. */
+	const hasWaited = useRef(false);
+
 	const stopNow = () => {
 		if (nativeWindowsRecording.current) {
 			void finalizeNativeWindowsRecording(false);
@@ -701,6 +712,20 @@ export function useScreenRecorder(): UseScreenRecorderReturn {
 		const activeWebcamRecorder = webcamRecorder.current;
 		const duration = getRecordingDurationMs();
 		const activeRecordingId = recordingId.current;
+
+		const isThrownAway = discardRecordingId.current === activeRecordingId;
+		const isRunning = activeScreenRecorder.recorder.state !== "inactive";
+		if (!isThrownAway && isRunning && !hasWaited.current && !activeScreenRecorder.hasData()) {
+			// Stopped right after the start. The encoder has nothing yet, so give it a moment.
+			console.info("Waiting for the first part of the recording");
+			void activeScreenRecorder.waitForData().then(() => {
+				if (screenRecorder.current !== activeScreenRecorder) return;
+				hasWaited.current = true;
+				stopRecording.current();
+			});
+			return;
+		}
+		hasWaited.current = false;
 
 		finalizeRecording(
 			activeScreenRecorder,
@@ -939,7 +964,13 @@ export function useScreenRecorder(): UseScreenRecorderReturn {
 				) {
 					browserWebcamRecorder.recorder.stop();
 				}
-				throw new Error(result.error ?? "Native Windows capture failed.");
+				if (result.isMinimised) {
+					window.clipkeep.recordingTrouble("minimised");
+					return true;
+				}
+				// The browser's own way is less exact about the pointer, but it does record.
+				console.warn("Recording in the browser's way instead:", result.error);
+				return false;
 			}
 
 			recordingId.current = result.recordingId;
@@ -1427,7 +1458,7 @@ export function useScreenRecorder(): UseScreenRecorderReturn {
 			const webcamMimeType = selectMimeType();
 			const mimeType = selectScreenMimeType(hasAudio);
 
-			console.log(
+			console.info(
 				`Recording at ${width}x${height} @ ${frameRate ?? TARGET_FRAME_RATE}fps using ${mimeType} / ${Math.round(
 					videoBitsPerSecond / BITS_PER_MEGABIT,
 				)} Mbps`,
@@ -1507,11 +1538,11 @@ export function useScreenRecorder(): UseScreenRecorderReturn {
 			await announced;
 		} catch (error) {
 			console.error("Failed to start recording:", error);
-			const errorMsg = error instanceof Error ? error.message : "Failed to start recording";
+			const errorMsg = error instanceof Error ? error.message : "";
 			if (errorMsg.includes("Permission denied") || errorMsg.includes("NotAllowedError")) {
 				toast.error(t("recording.permissionDenied"));
 			} else {
-				toast.error(errorMsg);
+				window.clipkeep.recordingTrouble("notStarted");
 			}
 			setRecording(false);
 			setPaused(false);
@@ -1844,6 +1875,7 @@ export function useScreenRecorder(): UseScreenRecorderReturn {
 		setSystemAudioEnabled,
 		webcamEnabled,
 		setWebcamEnabled,
+		webcamPicture,
 		cursorCaptureMode,
 		setCursorCaptureMode,
 		clearCaptureArea,
