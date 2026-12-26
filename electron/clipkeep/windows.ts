@@ -1,7 +1,7 @@
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { BrowserWindow, type Display, screen } from "electron";
-import type { Rect } from "../../src/clipkeep/types";
+import type { LibraryView, Rect } from "../../src/clipkeep/types";
 import { wholePixels } from "../hudPosition";
 import { stayOnTop } from "./windowsApi";
 
@@ -17,11 +17,12 @@ const webPreferences: Electron.WebPreferences = {
 	spellcheck: false,
 };
 
-function load(win: BrowserWindow, windowType: string) {
+function load(win: BrowserWindow, windowType: string, view?: LibraryView) {
+	const query = { windowType, ...(view && { view }) };
 	if (VITE_DEV_SERVER_URL) {
-		void win.loadURL(`${VITE_DEV_SERVER_URL}?windowType=${windowType}`);
+		void win.loadURL(`${VITE_DEV_SERVER_URL}?${new URLSearchParams(query)}`);
 	} else {
-		void win.loadFile(path.join(RENDERER_DIST, "index.html"), { query: { windowType } });
+		void win.loadFile(path.join(RENDERER_DIST, "index.html"), { query });
 	}
 }
 
@@ -137,7 +138,13 @@ export function createSavedPopup(): BrowserWindow {
 	return win;
 }
 
-function createAppWindow(windowType: string, title: string, width: number, height: number) {
+function createAppWindow(
+	windowType: string,
+	title: string,
+	width: number,
+	height: number,
+	view?: LibraryView,
+) {
 	const win = new BrowserWindow({
 		width,
 		height,
@@ -152,11 +159,12 @@ function createAppWindow(windowType: string, title: string, width: number, heigh
 	win.once("ready-to-show", () => {
 		if (!HEADLESS && !win.isDestroyed()) win.show();
 	});
-	load(win, windowType);
+	load(win, windowType, view);
 	return win;
 }
 
-export const createLibraryWindow = () => createAppWindow("library", "ClipKeep library", 1080, 740);
+export const createLibraryWindow = (view: LibraryView) =>
+	createAppWindow("library", "ClipKeep library", 1080, 740, view);
 
 export const createAnnotateWindow = (name: string) =>
 	createAppWindow("annotate", `${name} - ClipKeep`, 1320, 820);

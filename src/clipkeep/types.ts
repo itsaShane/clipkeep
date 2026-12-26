@@ -9,6 +9,9 @@ export interface Rect {
 	height: number;
 }
 
+/** What the library window opens with. */
+export type LibraryView = "captures" | "settings";
+
 export interface LibraryItem {
 	path: string;
 	name: string;
@@ -125,7 +128,10 @@ export interface ClipKeepApi {
 	overlayCancel: () => void;
 	popupData: () => Promise<PopupData | null>;
 	popupClose: () => void;
-	openLibrary: () => Promise<void>;
+	openLibrary: (view: LibraryView) => Promise<void>;
+	/** The library was asked for again while it was open. */
+	onLibraryView: (callback: (view: LibraryView) => void) => () => void;
+	quit: () => void;
 	listLibrary: () => Promise<LibraryItem[]>;
 	onLibraryChanged: (callback: () => void) => () => void;
 	editItem: (path: string) => Promise<ActionResult>;

@@ -1,7 +1,5 @@
 {
 	"tooltips": {
-		"hideHUD": "إخفاء واجهة العرض",
-		"closeApp": "إغلاق التطبيق",
 		"restartRecording": "إعادة تشغيل التسجيل",
 		"cancelRecording": "إلغاء التسجيل",
 		"pauseRecording": "إيقاف التسجيل مؤقتاً",
@@ -35,7 +33,6 @@
 	"recording": {
 		"selectSource": "يرجى تحديد مصدر للتسجيل"
 	},
-	"language": "اللغة",
 	"systemLanguagePrompt": {
 		"title": "هل تريد استخدام لغة نظامك؟",
 		"description": "اكتشفنا أن {{language}} هي لغة نظامك. هل تريد تبديل ClipKeep إلى {{language}}؟",

@@ -1,7 +1,5 @@
 {
 	"tooltips": {
-		"hideHUD": "HUDを隠す",
-		"closeApp": "アプリを閉じる",
 		"restartRecording": "録画を再開",
 		"cancelRecording": "録画をキャンセル",
 		"pauseRecording": "録画を一時停止",
@@ -39,7 +37,6 @@
 	"recording": {
 		"selectSource": "録画するソースを選択してください"
 	},
-	"language": "言語",
 	"systemLanguagePrompt": {
 		"title": "システム言語を使用しますか？",
 		"description": "システム言語として{{language}}が検出されました。ClipKeepを{{language}}に切り替えますか？",

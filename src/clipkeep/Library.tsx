@@ -160,7 +160,18 @@ function LibraryCard({ item, canPin }: { item: LibraryItem; canPin: boolean }) {
 }
 
 export default function Library() {
-	const [view, setView] = useState<View>("all");
+	const [view, setView] = useState<View>(() =>
+		new URLSearchParams(window.location.search).get("view") === "settings" ? "settings" : "all",
+	);
+	useEffect(
+		() =>
+			window.clipkeep.onLibraryView((asked) =>
+				setView((shown) =>
+					asked === "settings" ? "settings" : shown === "settings" ? "all" : shown,
+				),
+			),
+		[],
+	);
 	const [items, setItems] = useState<LibraryItem[] | null>(null);
 	const [payload, setPayload] = useState<SettingsPayload | null>(null);
 

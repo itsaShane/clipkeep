@@ -1,7 +1,5 @@
 {
 	"tooltips": {
-		"hideHUD": "Скрыть HUD",
-		"closeApp": "Закрыть приложение",
 		"restartRecording": "Перезапустить запись",
 		"cancelRecording": "Отменить запись",
 		"pauseRecording": "Приостановить запись",
@@ -35,7 +33,6 @@
 	"recording": {
 		"selectSource": "Пожалуйста, выберите источник для записи"
 	},
-	"language": "Язык",
 	"systemLanguagePrompt": {
 		"title": "Использовать системный язык?",
 		"description": "Мы обнаружили {{language}} как системный язык. Хотите переключить ClipKeep на {{language}}?",

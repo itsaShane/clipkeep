@@ -1,7 +1,5 @@
 {
 	"tooltips": {
-		"hideHUD": "Ẩn HUD",
-		"closeApp": "Đóng ứng dụng",
 		"restartRecording": "Khởi động lại ghi hình",
 		"cancelRecording": "Hủy ghi hình",
 		"pauseRecording": "Tạm dừng ghi hình",
@@ -35,7 +33,6 @@
 	"recording": {
 		"selectSource": "Vui lòng chọn một nguồn để ghi"
 	},
-	"language": "Ngôn ngữ",
 	"systemLanguagePrompt": {
 		"title": "Sử dụng ngôn ngữ hệ thống của bạn?",
 		"description": "Chúng tôi phát hiện {{language}} là ngôn ngữ hệ thống của bạn. Bạn có muốn chuyển ClipKeep sang {{language}} không?",

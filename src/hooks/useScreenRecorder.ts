@@ -114,7 +114,11 @@ type UseScreenRecorderReturn = {
 	recording: boolean;
 	paused: boolean;
 	elapsedSeconds: number;
+	/** Whether a recording is on its way, such as during the countdown. */
+	starting: boolean;
 	toggleRecording: () => void;
+	/** Record what was just picked, unless something else began in the meantime. */
+	recordChosenSource: () => void;
 	togglePaused: () => void;
 	canPauseRecording: boolean;
 	restartRecording: () => void;
@@ -1762,7 +1766,7 @@ export function useScreenRecorder(): UseScreenRecorderReturn {
 		})();
 	};
 
-	const startFromCommand = useRef<(command: StartRecordingCommand) => void>(() => undefined);
+	const startFromCommand = useRef<(command: StartRecordingCommand | null) => void>(() => undefined);
 	startFromCommand.current = (command) => {
 		if (recording || startingRun.current !== null) {
 			reportState();
@@ -1925,7 +1929,9 @@ export function useScreenRecorder(): UseScreenRecorderReturn {
 		recording,
 		paused,
 		elapsedSeconds,
+		starting: countdownActive,
 		toggleRecording,
+		recordChosenSource: () => startFromCommand.current(null),
 		togglePaused,
 		canPauseRecording,
 		restartRecording,

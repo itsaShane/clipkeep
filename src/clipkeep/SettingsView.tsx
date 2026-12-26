@@ -1,4 +1,6 @@
 import { type ReactNode, useEffect, useState } from "react";
+import { useI18n } from "@/contexts/I18nContext";
+import { getAvailableLocales, getLocaleName } from "@/i18n/loader";
 import {
 	acceleratorFromKeyEvent,
 	type ClipKeepSettings,
@@ -201,6 +203,7 @@ export function SettingsView({
 }) {
 	const { settings, platform, libraryIsSynced, failedHotkeys, windowsWantsPrintScreen } = payload;
 	const isMac = platform === "darwin";
+	const { locale, setLocale } = useI18n();
 	const [listeningFor, setListeningFor] = useState<HotkeyAction | null>(null);
 	const [logStatus, setLogStatus] = useState<string | null>(null);
 	const [hotkeyError, setHotkeyError] = useState<string | null>(null);
@@ -432,6 +435,20 @@ export function SettingsView({
 			</Section>
 
 			<Section title="General">
+				<Row label="Language" hint="For the recorder bar, the editor and the menus.">
+					<select
+						aria-label="Language"
+						className={selectClass}
+						value={locale}
+						onChange={(event) => setLocale(event.target.value)}
+					>
+						{getAvailableLocales().map((name) => (
+							<option key={name} value={name}>
+								{getLocaleName(name)}
+							</option>
+						))}
+					</select>
+				</Row>
 				<Row label="Countdown before recording">
 					<select
 						aria-label="Countdown before recording"
@@ -453,6 +470,11 @@ export function SettingsView({
 						checked={settings.openAtLogin}
 						onChange={(event) => void update({ openAtLogin: event.target.checked })}
 					/>
+				</Row>
+				<Row label="Quit ClipKeep" hint="The hotkeys stop working until you open it again.">
+					<button type="button" className={buttonClass} onClick={() => window.clipkeep.quit()}>
+						Quit
+					</button>
 				</Row>
 			</Section>
 

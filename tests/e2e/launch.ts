@@ -62,6 +62,15 @@ export async function windowOf(app: ElectronApplication, type: string): Promise<
 export const isOpen = (app: ElectronApplication, type: string) =>
 	app.windows().some((page) => page.url().includes(`windowType=${type}`));
 
+/** Pick the first screen in the source picker, which closes it. */
+export async function picksWholeScreen(picker: Page) {
+	await picker.getByTestId("source-selector-card").first().click();
+	await picker
+		.getByTestId("source-selector-share-button")
+		.click()
+		.catch(() => undefined);
+}
+
 /** Whether the area selector is on screen. One that is not in use waits hidden. */
 export const isPicking = (app: ElectronApplication) =>
 	app.evaluate(({ BrowserWindow }) =>

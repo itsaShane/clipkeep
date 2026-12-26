@@ -20,7 +20,6 @@ interface I18nContextValue {
 	systemLocaleSuggestion: Locale | null;
 	acceptSystemLocaleSuggestion: () => void;
 	dismissSystemLocaleSuggestion: () => void;
-	resolveSystemLocaleSuggestion: () => void;
 }
 
 const SYSTEM_LANGUAGE_PROMPT_SEEN_KEY = "openscreen-system-language-prompt-seen";
@@ -114,6 +113,17 @@ export function I18nProvider({ children }: { children: ReactNode }) {
 		window.electronAPI?.setLocale?.(locale);
 	}, [locale]);
 
+	// The language is chosen in one window, and the others follow.
+	useEffect(() => {
+		const follow = ({ key, newValue }: StorageEvent) => {
+			if (key !== LOCALE_STORAGE_KEY || !newValue || !isSupportedLocale(newValue)) return;
+			setLocaleState(newValue);
+			setSystemLocaleSuggestion(null);
+		};
+		window.addEventListener("storage", follow);
+		return () => window.removeEventListener("storage", follow);
+	}, []);
+
 	useEffect(() => {
 		if (hasRunSystemLocaleCheckRef.current) return;
 		hasRunSystemLocaleCheckRef.current = true;
@@ -151,11 +161,6 @@ export function I18nProvider({ children }: { children: ReactNode }) {
 		markPromptAsHandled();
 	}, [markPromptAsHandled]);
 
-	const resolveSystemLocaleSuggestion = useCallback(() => {
-		setSystemLocaleSuggestion(null);
-		markPromptAsHandled();
-	}, [markPromptAsHandled]);
-
 	const t = useCallback(
 		(qualifiedKey: string, vars?: TranslateVars): string => {
 			const dotIndex = qualifiedKey.indexOf(".");
@@ -175,7 +180,6 @@ export function I18nProvider({ children }: { children: ReactNode }) {
 			systemLocaleSuggestion,
 			acceptSystemLocaleSuggestion,
 			dismissSystemLocaleSuggestion,
-			resolveSystemLocaleSuggestion,
 		}),
 		[
 			locale,
@@ -184,7 +188,6 @@ export function I18nProvider({ children }: { children: ReactNode }) {
 			systemLocaleSuggestion,
 			acceptSystemLocaleSuggestion,
 			dismissSystemLocaleSuggestion,
-			resolveSystemLocaleSuggestion,
 		],
 	);
 

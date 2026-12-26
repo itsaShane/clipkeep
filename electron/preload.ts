@@ -1,5 +1,5 @@
 import { contextBridge, ipcRenderer, webUtils } from "electron";
-import type { ClipKeepApi, StartRecordingCommand } from "../src/clipkeep/types";
+import type { ClipKeepApi, LibraryView, StartRecordingCommand } from "../src/clipkeep/types";
 import type { NativeMacRecordingRequest } from "../src/lib/nativeMacRecording";
 import type { NativeWindowsRecordingRequest } from "../src/lib/nativeWindowsRecording";
 import type { RecordingSession, StoreRecordedSessionInput } from "../src/lib/recordingSession";
@@ -20,9 +20,6 @@ contextBridge.exposeInMainWorld("electronAPI", {
 	},
 	hudOverlayHide: () => {
 		ipcRenderer.send("hud-overlay-hide");
-	},
-	hudOverlayClose: () => {
-		ipcRenderer.send("hud-overlay-close");
 	},
 	setHudOverlayIgnoreMouseEvents: (ignore: boolean) => {
 		ipcRenderer.send("hud-overlay-ignore-mouse-events", ignore);
@@ -47,6 +44,7 @@ contextBridge.exposeInMainWorld("electronAPI", {
 	openSourceSelector: () => {
 		return ipcRenderer.invoke("open-source-selector");
 	},
+	sourceSelectorClosed: () => ipcRenderer.invoke("source-selector-closed"),
 	selectSource: (source: ProcessedDesktopSource) => {
 		return ipcRenderer.invoke("select-source", source);
 	},
@@ -306,7 +304,9 @@ const clipkeep: ClipKeepApi = {
 	overlayCancel: () => ipcRenderer.send("clipkeep:overlay-cancel"),
 	popupData: () => ipcRenderer.invoke("clipkeep:popup-data"),
 	popupClose: () => ipcRenderer.send("clipkeep:popup-close"),
-	openLibrary: () => ipcRenderer.invoke("clipkeep:open-library"),
+	openLibrary: (view) => ipcRenderer.invoke("clipkeep:open-library", view),
+	onLibraryView: (callback) => subscribe<LibraryView>("clipkeep:library-view", callback),
+	quit: () => ipcRenderer.send("clipkeep:quit"),
 	listLibrary: () => ipcRenderer.invoke("clipkeep:list-library"),
 	onLibraryChanged: (callback) => subscribe<void>("clipkeep:library-changed", callback),
 	editItem: (path) => ipcRenderer.invoke("clipkeep:edit-item", path),

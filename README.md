@@ -30,6 +30,8 @@ A release needs the tag `v<version>` and files named `ClipKeep-Windows-Setup-<ve
 | Record an area, press again to stop | Ctrl + Alt + 7 | Cmd + Option + 7 |
 | Record the whole screen, press again to stop | Ctrl + Alt + 8 | Cmd + Option + 8 |
 
+**The recorder bar** has the same captures and more. Its record button asks what to record when nothing is chosen yet, and starts once you have picked it. The button with the monitor changes the choice. Minimise puts the bar in the taskbar, and the hotkeys keep working. To quit ClipKeep, right-click its icon next to the clock and choose Quit, or use the Quit button in Settings. The language is in Settings too.
+
 Each capture is saved straight away and copied, ready to paste. A small popup offers the editor. Hotkeys, the save folder and what happens after a capture are in Library, Settings. On Windows, the Print Screen key can take a ClipKeep screenshot too: choose it there under Hotkeys.
 
 **Screenshots** open in an annotator: arrows, lines, boxes, circles, pen, highlighter, text, numbered steps, spotlight, crop, blur and solid cover. The + button takes another screenshot and puts it directly below, in the same picture. Save replaces the original, and the copy on your clipboard, so nothing you hid is left behind.

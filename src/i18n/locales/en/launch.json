@@ -1,7 +1,5 @@
 {
 	"tooltips": {
-		"hideHUD": "Hide HUD",
-		"closeApp": "Close App",
 		"restartRecording": "Restart recording",
 		"cancelRecording": "Cancel recording",
 		"pauseRecording": "Pause recording",
@@ -43,7 +41,6 @@
 	"recording": {
 		"selectSource": "Please select a source to record"
 	},
-	"language": "Language",
 	"systemLanguagePrompt": {
 		"title": "Use your system language?",
 		"description": "We detected {{language}} as your system language. Do you want to switch ClipKeep to {{language}}?",

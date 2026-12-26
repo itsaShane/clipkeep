@@ -29,9 +29,15 @@ const ASSET_BASE_URL_ARG = `--asset-base-url=${pathToFileURL(`${ASSET_BASE_DIR}$
 
 let hudOverlayWindow: BrowserWindow | null = null;
 
+/** Into the taskbar, or the Dock on a Mac. The bar has a place there only while it is minimised. */
+export function minimiseHud(win: BrowserWindow) {
+	win.setSkipTaskbar(false);
+	win.minimize();
+}
+
 ipcMain.on("hud-overlay-hide", () => {
 	if (hudOverlayWindow && !hudOverlayWindow.isDestroyed()) {
-		hudOverlayWindow.minimize();
+		minimiseHud(hudOverlayWindow);
 	}
 });
 
@@ -176,6 +182,7 @@ export function createHudOverlayWindow(): BrowserWindow {
 		// "hud-overlay-set-size" (above), needed for the vertical tray to grow taller.
 		minWidth: 120,
 		minHeight: 80,
+		title: "ClipKeep",
 		frame: false,
 		transparent: true,
 		// Fully-transparent ARGB backing. Without this macOS draws the window as a
@@ -229,6 +236,11 @@ export function createHudOverlayWindow(): BrowserWindow {
 	const tellShown = (shown: boolean) => () => win.webContents.send("clipkeep:bar-shown", shown);
 	win.on("show", tellShown(true));
 	win.on("restore", tellShown(true));
+	win.on("restore", () => {
+		win.setSkipTaskbar(true);
+		// Windows ignores a new place or size for a minimised window.
+		moveHud();
+	});
 	win.on("hide", tellShown(false));
 	win.on("minimize", tellShown(false));
 	win.on("closed", () => {
@@ -344,6 +356,8 @@ export function createSourceSelectorWindow(): BrowserWindow {
 	});
 
 	stayOnTop(win, "source-selector");
+	// It can still be open when a hotkey starts a recording.
+	win.setContentProtection(true);
 
 	// Follow the user across macOS Spaces so the selector appears on the active
 	// desktop regardless of where the HUD was opened.

@@ -1,7 +1,5 @@
 {
 	"tooltips": {
-		"hideHUD": "HUD 숨기기",
-		"closeApp": "앱 닫기",
 		"restartRecording": "녹화 다시 시작",
 		"cancelRecording": "녹화 취소",
 		"pauseRecording": "녹화 일시정지",
@@ -39,7 +37,6 @@
 	"recording": {
 		"selectSource": "녹화할 소스를 선택해 주세요"
 	},
-	"language": "언어",
 	"systemLanguagePrompt": {
 		"title": "시스템 언어를 사용하시겠습니까?",
 		"description": "시스템 언어가 {{language}}(으)로 감지되었습니다. ClipKeep을 {{language}}(으)로 전환하시겠습니까?",

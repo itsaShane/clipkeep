@@ -47,6 +47,7 @@ import {
 	createEditorWindow,
 	createHudOverlayWindow,
 	createSourceSelectorWindow,
+	minimiseHud,
 } from "./windows";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
@@ -117,7 +118,8 @@ process.env.VITE_PUBLIC = VITE_DEV_SERVER_URL
 // the editor is opened and closed on demand.
 let hudWindow: BrowserWindow | null = null;
 let editorWindow: BrowserWindow | null = null;
-let hideHudAfterRecording = false;
+/** What to do with a bar that is only there to show a recording. */
+let putAwayAfterRecording: "hide" | "minimise" | null = null;
 let sourceSelectorWindow: BrowserWindow | null = null;
 let countdownOverlayWindow: BrowserWindow | null = null;
 let tray: Tray | null = null;
@@ -135,6 +137,18 @@ function createWindow() {
 	const win = createHudOverlayWindow();
 	const createdAt = Date.now();
 	hudWindow = win;
+	// Closing it from the taskbar means the app, which has no other window there. On a Mac it doesn't.
+	win.on("close", (event) => {
+		if (isQuitting) {
+			// "Keep editing" calls off quitting, and the bar would be gone already.
+			if (editorWillAsk()) event.preventDefault();
+			return;
+		}
+		event.preventDefault();
+		if (isMac) win.hide();
+		// Not from in here: refusing to close a window calls off quitting as well.
+		else setImmediate(() => app.quit());
+	});
 	win.on("closed", () => {
 		if (hudWindow !== win) return;
 		hudWindow = null;
@@ -155,7 +169,24 @@ function createWindow() {
 	return win;
 }
 
+/** The bar goes back to being hidden or minimised, if it only came for a recording. */
+function putRecorderAway() {
+	const how = putAwayAfterRecording;
+	putAwayAfterRecording = null;
+	if (!how || !hudWindow || hudWindow.isDestroyed() || hudWindow.isMinimized()) return;
+	if (how === "hide") hudWindow.hide();
+	else minimiseHud(hudWindow);
+}
+
+function bringRecorderBack() {
+	// Its window may still be closing.
+	setTimeout(() => {
+		if (!hudWindow || hudWindow.isDestroyed()) createWindow();
+	}, 200);
+}
+
 function showMainWindow() {
+	putAwayAfterRecording = null;
 	if (hudWindow && !hudWindow.isDestroyed()) {
 		if (hudWindow.isMinimized()) {
 			hudWindow.restore();
@@ -177,7 +208,7 @@ async function getRecorder(): Promise<BrowserWindow> {
 		});
 	}
 	if (process.env["HEADLESS"] !== "true" && (!win.isVisible() || win.isMinimized())) {
-		hideHudAfterRecording = true;
+		putAwayAfterRecording = win.isMinimized() ? "minimise" : "hide";
 		if (win.isMinimized()) win.restore();
 		win.showInactive();
 	}
@@ -417,7 +448,8 @@ function updateTrayMenu(recording: boolean = false) {
 				{ label: "Screenshot area", click: () => runCapture("screenshotArea") },
 				{ label: "Screenshot screen", click: () => runCapture("screenshotScreen") },
 				{ type: "separator" },
-				{ label: "Library and settings", click: () => openLibrary() },
+				{ label: "Library", click: () => openLibrary("captures") },
+				{ label: "Settings", click: () => openLibrary("settings") },
 				{ label: "Open problem log", click: () => void openLog() },
 				{
 					label: "Show recorder bar",
@@ -498,6 +530,8 @@ let showRecorderWhenEditorCloses = false;
 /** True while quitting is closing the windows. The editor's question interrupts that. */
 let isQuitting = false;
 let quitWhenEditorCloses = false;
+/** Whether closing the editor now brings up the question about unsaved edits. */
+let editorWillAsk = () => false;
 function switchToRecorder() {
 	if (editorWindow && !editorWindow.isDestroyed() && editorHasUnsavedChanges) {
 		showRecorderWhenEditorCloses = true;
@@ -510,7 +544,11 @@ function switchToRecorder() {
 
 function createEditorWindowWrapper() {
 	closeEditorNow();
-	const restoreHud = Boolean(hudWindow && !hudWindow.isDestroyed() && hudWindow.isVisible());
+	putRecorderAway();
+	// A minimised bar stays in the taskbar.
+	const restoreHud = Boolean(
+		hudWindow && !hudWindow.isDestroyed() && hudWindow.isVisible() && !hudWindow.isMinimized(),
+	);
 	if (restoreHud) hudWindow?.hide();
 
 	const win = createEditorWindow();
@@ -546,14 +584,16 @@ function createEditorWindowWrapper() {
 		isCloseConfirmInFlight = false;
 	});
 
+	// A crashed editor has nothing left to save, so let it be closed.
+	editorWillAsk = () =>
+		!win.isDestroyed() && !isForceClosing && editorHasUnsavedChanges && !crashed;
 	const keepEditing = () => {
 		forgetInstall();
 		showRecorderWhenEditorCloses = false;
 		quitWhenEditorCloses = false;
 	};
 	win.on("close", (event) => {
-		// A crashed editor has nothing left to save, so let it be closed.
-		if (isForceClosing || !editorHasUnsavedChanges || crashed) return;
+		if (!editorWillAsk()) return;
 
 		event.preventDefault();
 		if (isQuitting) quitWhenEditorCloses = true;
@@ -719,17 +759,6 @@ app.whenReady().then(async () => {
 		}
 	}
 
-	let toldAboutTray = false;
-	ipcMain.on("hud-overlay-close", () => {
-		hudWindow?.hide();
-		if (!toldAboutTray && process.platform === "win32") {
-			toldAboutTray = true;
-			tray?.displayBalloon({
-				title: "ClipKeep is still running",
-				content: "Your hotkeys keep working. Right-click this icon to record, open or quit.",
-			});
-		}
-	});
 	ipcMain.handle("set-locale", (_, locale: string) => {
 		setMainLocale(locale);
 		setupApplicationMenu();
@@ -760,10 +789,7 @@ app.whenReady().then(async () => {
 			if (!tray) createTray();
 			updateTrayMenu(recording);
 			onRecordingStateChanged(recording);
-			if (!recording && hideHudAfterRecording) {
-				hideHudAfterRecording = false;
-				hudWindow?.hide();
-			}
+			if (recording) sourceSelectorWindow?.close();
 		},
 		switchToRecorder,
 	));
@@ -772,6 +798,8 @@ app.whenReady().then(async () => {
 	registerClipKeep({
 		getRecorder,
 		peekRecorder: () => hudWindow,
+		putRecorderAway,
+		bringRecorderBack,
 		showRecorder: showMainWindow,
 		selectSource: selectCaptureSource,
 		getStoredRecording,

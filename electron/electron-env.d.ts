@@ -32,6 +32,8 @@ interface Window {
 		switchToEditor: () => Promise<void>;
 		switchToHud: () => Promise<void>;
 		startNewRecording: () => Promise<{ success: boolean; error?: string }>;
+		/** Waits until the source picker closes. True if something was picked in it. */
+		sourceSelectorClosed: () => Promise<boolean>;
 		openSourceSelector: () => Promise<{
 			opened: boolean;
 			reason?: string;
@@ -278,7 +280,6 @@ interface Window {
 			alt?: boolean;
 		}) => Promise<{ success: boolean }>;
 		hudOverlayHide: () => void;
-		hudOverlayClose: () => void;
 		setHudOverlayIgnoreMouseEvents: (ignore: boolean) => void;
 		setHudOverlayDragging: (dragging: boolean) => void;
 		/** The mouse moved while dragging. The main process knows where to. */

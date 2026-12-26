@@ -1446,6 +1446,16 @@ export function registerIpcHandlers(
 		}));
 	});
 
+	const pickedIn = new WeakSet<BrowserWindow>();
+	ipcMain.handle("source-selector-closed", async () => {
+		const picker = getSourceSelectorWindow();
+		if (!picker || picker.isDestroyed()) return false;
+		await new Promise<void>((resolve) => picker.once("closed", () => resolve()));
+		// Time for it to leave the screen, so a recording that starts now doesn't show it.
+		await new Promise((resolve) => setTimeout(resolve, 100));
+		return pickedIn.has(picker);
+	});
+
 	ipcMain.handle("select-source", async (_, source: SelectedSource) => {
 		selectedSource = source;
 		selectedRegion = null;
@@ -1470,6 +1480,7 @@ export function registerIpcHandlers(
 		}
 		const sourceSelectorWin = getSourceSelectorWindow();
 		if (sourceSelectorWin) {
+			pickedIn.add(sourceSelectorWin);
 			sourceSelectorWin.close();
 		}
 		return selectedSource;

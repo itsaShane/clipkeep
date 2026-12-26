@@ -1,20 +1,18 @@
 import {
 	Camera,
-	Check,
 	ChevronDown,
 	Clapperboard,
 	Columns3,
 	Crop,
 	Images,
-	Languages,
 	Rows3,
+	Settings,
 } from "lucide-react";
 import { useCallback, useEffect, useRef, useState } from "react";
-import { createPortal } from "react-dom";
 import { BsPauseCircle, BsPlayCircle, BsRecordCircle } from "react-icons/bs";
 import { FaRegStopCircle } from "react-icons/fa";
 import { FaFolderOpen } from "react-icons/fa6";
-import { FiMinus, FiX } from "react-icons/fi";
+import { FiMinus } from "react-icons/fi";
 import {
 	MdCancel,
 	MdMic,
@@ -32,7 +30,7 @@ import { RxDragHandleDots2 } from "react-icons/rx";
 import { toast } from "sonner";
 import type { CaptureMode } from "@/clipkeep/types";
 import { useI18n, useScopedT } from "@/contexts/I18nContext";
-import { getAvailableLocales, getLocaleName } from "@/i18n/loader";
+import { getLocaleName } from "@/i18n/loader";
 import { loadUserPreferences, saveUserPreferences } from "@/lib/userPreferences";
 import { nativeBridgeClient } from "@/native";
 import { useAudioLevelMeter } from "../../hooks/useAudioLevelMeter";
@@ -74,7 +72,6 @@ const ICON_CONFIG = {
 	videoFile: { icon: MdVideoFile, size: ICON_SIZE },
 	folder: { icon: FaFolderOpen, size: ICON_SIZE },
 	minimize: { icon: FiMinus, size: ICON_SIZE },
-	close: { icon: FiX, size: ICON_SIZE },
 } as const;
 
 type IconName = keyof typeof ICON_CONFIG;
@@ -104,23 +101,18 @@ const hudSidebarVerticalClasses =
 /** Launches the floating recording HUD and its recorder controls. */
 export function LaunchWindow() {
 	const t = useScopedT("launch");
-	const availableLocales = getAvailableLocales();
-	const {
-		locale,
-		setLocale,
-		systemLocaleSuggestion,
-		acceptSystemLocaleSuggestion,
-		dismissSystemLocaleSuggestion,
-		resolveSystemLocaleSuggestion,
-	} = useI18n();
+	const tc = useScopedT("common");
+	const { systemLocaleSuggestion, acceptSystemLocaleSuggestion, dismissSystemLocaleSuggestion } =
+		useI18n();
 	const suggestedLanguageName = systemLocaleSuggestion ? getLocaleName(systemLocaleSuggestion) : "";
-	const activeLanguageLabel = getLocaleName(locale).split(/\s+/)[0] || locale.toUpperCase();
 
 	const {
 		recording,
+		starting,
 		paused,
 		elapsedSeconds,
 		toggleRecording,
+		recordChosenSource,
 		togglePaused,
 		canPauseRecording,
 		restartRecording,
@@ -168,28 +160,15 @@ export function LaunchWindow() {
 	const [isWebcamHovered, setIsWebcamHovered] = useState(false);
 	const [isWebcamFocused, setIsWebcamFocused] = useState(false);
 	const webcamExpanded = isWebcamHovered || isWebcamFocused;
-	const [isLanguageMenuOpen, setIsLanguageMenuOpen] = useState(false);
 	const [trayLayout, setTrayLayout] = useState<"horizontal" | "vertical">(
 		() => loadUserPreferences().trayLayout,
 	);
 	const barLayout = besideArea ? "horizontal" : trayLayout;
 	const [supportsCursorModeToggle, setSupportsCursorModeToggle] = useState(false);
-	const languageTriggerRef = useRef<HTMLButtonElement | null>(null);
-	const languageMenuPanelRef = useRef<HTMLDivElement | null>(null);
 	const hudBarRef = useRef<HTMLDivElement | null>(null);
 	const deviceSelectorRef = useRef<HTMLDivElement | null>(null);
 	// Measured bar height, anchors the popups above the tall vertical tray so they don't overlap it.
 	const [hudBarHeight, setHudBarHeight] = useState(0);
-	const [languageMenuStyle, setLanguageMenuStyle] = useState<{
-		right: number;
-		top: number;
-		maxHeight: number;
-	}>({
-		right: 12,
-		top: 12,
-		maxHeight: 240,
-	});
-
 	const {
 		devices: micDevices,
 		selectedDeviceId: selectedMicId,
@@ -267,71 +246,6 @@ export function LaunchWindow() {
 		});
 	}, []);
 
-	useEffect(() => {
-		if (!isLanguageMenuOpen) return;
-
-		const handlePointerDown = (event: PointerEvent) => {
-			const target = event.target as Node;
-			const clickedTrigger = languageTriggerRef.current?.contains(target);
-			const clickedMenu = languageMenuPanelRef.current?.contains(target);
-			if (!clickedTrigger && !clickedMenu) {
-				setIsLanguageMenuOpen(false);
-			}
-		};
-
-		const handleEscape = (event: KeyboardEvent) => {
-			if (event.key === "Escape") {
-				setIsLanguageMenuOpen(false);
-			}
-		};
-
-		window.addEventListener("pointerdown", handlePointerDown);
-		window.addEventListener("keydown", handleEscape);
-
-		return () => {
-			window.removeEventListener("pointerdown", handlePointerDown);
-			window.removeEventListener("keydown", handleEscape);
-		};
-	}, [isLanguageMenuOpen]);
-
-	useEffect(() => {
-		if (!isLanguageMenuOpen || !languageTriggerRef.current) return;
-
-		const updatePosition = () => {
-			if (!languageTriggerRef.current) return;
-			const rect = languageTriggerRef.current.getBoundingClientRect();
-			const gap = 8;
-			const viewportPadding = 8;
-			const availableHeight = Math.max(80, rect.top - viewportPadding - gap);
-			const top = Math.max(viewportPadding, rect.top - gap - availableHeight);
-
-			setLanguageMenuStyle({
-				right: Math.max(viewportPadding, window.innerWidth - rect.right),
-				top,
-				maxHeight: availableHeight,
-			});
-		};
-
-		updatePosition();
-		window.addEventListener("resize", updatePosition);
-		window.addEventListener("scroll", updatePosition, true);
-
-		return () => {
-			window.removeEventListener("resize", updatePosition);
-			window.removeEventListener("scroll", updatePosition, true);
-		};
-	}, [isLanguageMenuOpen]);
-
-	useEffect(() => {
-		if (!isLanguageMenuOpen || !languageMenuPanelRef.current) return;
-		const id = requestAnimationFrame(() => {
-			if (languageMenuPanelRef.current) {
-				languageMenuPanelRef.current.scrollTop = 0;
-			}
-		});
-		return () => cancelAnimationFrame(id);
-	}, [isLanguageMenuOpen]);
-
 	// Resize the overlay window to fit content, else the taller vertical tray gets clipped
 	// and scrolls. Measure from the window's bottom-centre (the anchor the main process
 	// preserves) so fixed bottom/centre offsets keep this stable and it doesn't oscillate.
@@ -345,11 +259,9 @@ export function LaunchWindow() {
 		// gap = 20px) so the window stays tall enough that the cap never engages and adds a scrollbar.
 		const SIDE_MARGIN = 24;
 		const TOP_MARGIN = 24;
-		// Wide enough that the language menu (11rem) never clips, even when the bar is narrow.
 		const MIN_WIDTH = 220;
 
 		const viewportHeight = window.innerHeight;
-		const centerX = window.innerWidth / 2;
 
 		// Use natural (scroll) size, not the clipped box: vertical mode's max-h cap is a
 		// small-screen fallback, and reading clipped height would pin the window to it.
@@ -371,13 +283,6 @@ export function LaunchWindow() {
 				topFromBottom = Math.max(topFromBottom, popupBottomOffset + rect.height);
 				halfWidth = Math.max(halfWidth, rect.width / 2);
 			}
-		}
-
-		// The language menu scrolls within available height, so it only influences width.
-		// Its presence in the DOM means it's open.
-		if (languageMenuPanelRef.current) {
-			const rect = languageMenuPanelRef.current.getBoundingClientRect();
-			halfWidth = Math.max(halfWidth, centerX - rect.left, rect.right - centerX);
 		}
 
 		setHudBarHeight((prev) => {
@@ -427,11 +332,6 @@ export function LaunchWindow() {
 		(el: HTMLDivElement | null) => observeHudElement(el, deviceSelectorRef),
 		[observeHudElement],
 	);
-	const setLanguageMenuPanelEl = useCallback(
-		(el: HTMLDivElement | null) => observeHudElement(el, languageMenuPanelRef),
-		[observeHudElement],
-	);
-
 	const hudMouseEventsEnabledRef = useRef<boolean | undefined>(undefined);
 	const setHudMouseEventsEnabled = useCallback((enabled: boolean) => {
 		if (hudMouseEventsEnabledRef.current === enabled) {
@@ -448,12 +348,7 @@ export function LaunchWindow() {
 		};
 	}, [setHudMouseEventsEnabled]);
 
-	useEffect(() => {
-		setHudMouseEventsEnabled(isLanguageMenuOpen);
-	}, [isLanguageMenuOpen, setHudMouseEventsEnabled]);
-
 	const [selectedSource, setSelectedSource] = useState("Screen");
-	const [hasSelectedSource, setHasSelectedSource] = useState(false);
 	const [, setRecordPointerDownCount] = useState(0);
 
 	useEffect(() => {
@@ -462,10 +357,8 @@ export function LaunchWindow() {
 				const source = await window.electronAPI.getSelectedSource();
 				if (source) {
 					setSelectedSource(source.name);
-					setHasSelectedSource(true);
 				} else {
 					setSelectedSource("Screen");
-					setHasSelectedSource(false);
 				}
 			}
 		};
@@ -477,12 +370,35 @@ export function LaunchWindow() {
 	}, []);
 
 	const openSourceSelector = async () => {
-		if (window.electronAPI) {
-			clearCaptureArea();
-			await openSourceSelectorWithPermissionRetry({
-				openSourceSelector: () => window.electronAPI.openSourceSelector(),
-				requestScreenAccess: () => window.electronAPI.requestScreenAccess(),
-			});
+		clearCaptureArea();
+		return openSourceSelectorWithPermissionRetry({
+			openSourceSelector: () => window.electronAPI.openSourceSelector(),
+			requestScreenAccess: () => window.electronAPI.requestScreenAccess(),
+		});
+	};
+
+	/** Whether the choice being made is for a recording. The button pressed last decides. */
+	const recordOnceChosen = useRef(false);
+	const chooseSource = () => {
+		recordOnceChosen.current = false;
+		void openSourceSelector();
+	};
+	const record = async () => {
+		if (recording || starting || (await window.electronAPI.getSelectedSource())) {
+			toggleRecording();
+			return;
+		}
+		if (recordOnceChosen.current) {
+			await openSourceSelector();
+			return;
+		}
+		recordOnceChosen.current = true;
+		try {
+			const { opened } = await openSourceSelector();
+			const isChosen = opened && (await window.electronAPI.sourceSelectorClosed());
+			if (isChosen && recordOnceChosen.current) recordChosenSource();
+		} finally {
+			recordOnceChosen.current = false;
 		}
 	};
 
@@ -491,16 +407,6 @@ export function LaunchWindow() {
 		if (!result.success && result.error) toast.error(result.error);
 	};
 
-	const sendHudOverlayHide = () => {
-		if (window.electronAPI && window.electronAPI.hudOverlayHide) {
-			window.electronAPI.hudOverlayHide();
-		}
-	};
-	const sendHudOverlayClose = () => {
-		if (window.electronAPI && window.electronAPI.hudOverlayClose) {
-			window.electronAPI.hudOverlayClose();
-		}
-	};
 	/** Switches the HUD between horizontal and vertical tray layouts. */
 	const toggleTrayLayout = () => {
 		const nextLayout = trayLayout === "horizontal" ? "vertical" : "horizontal";
@@ -551,15 +457,9 @@ export function LaunchWindow() {
 			className={`h-full w-full min-w-0 max-w-full overflow-x-hidden overflow-y-hidden bg-transparent`}
 			onPointerMove={(event) => {
 				const target = event.target as HTMLElement | null;
-				const shouldCapture =
-					isLanguageMenuOpen || Boolean(target?.closest("[data-hud-interactive='true']"));
-				setHudMouseEventsEnabled(shouldCapture);
+				setHudMouseEventsEnabled(Boolean(target?.closest("[data-hud-interactive='true']")));
 			}}
-			onPointerLeave={() => {
-				if (!isLanguageMenuOpen) {
-					setHudMouseEventsEnabled(false);
-				}
-			}}
+			onPointerLeave={() => setHudMouseEventsEnabled(false)}
 		>
 			{systemLocaleSuggestion && (
 				<div
@@ -775,11 +675,7 @@ export function LaunchWindow() {
 				onPointerCancel={handleHudDragPointerEnd}
 				onLostPointerCapture={handleHudDragPointerEnd}
 				onMouseEnter={() => setHudMouseEventsEnabled(true)}
-				onMouseLeave={() => {
-					if (!isLanguageMenuOpen) {
-						setHudMouseEventsEnabled(false);
-					}
-				}}
+				onMouseLeave={() => setHudMouseEventsEnabled(false)}
 			>
 				{/* Drag handle */}
 				<div
@@ -822,7 +718,7 @@ export function LaunchWindow() {
 						<button
 							data-testid="launch-source-selector-button"
 							className={`${hudGroupClasses} h-8 ${barLayout === "vertical" ? "w-8 justify-center px-0" : "px-2.5"} ${styles.electronNoDrag}`}
-							onClick={openSourceSelector}
+							onClick={chooseSource}
 							disabled={recording}
 							title={selectedSource}
 							aria-label={selectedSource}
@@ -922,14 +818,13 @@ export function LaunchWindow() {
 								: "bg-red-500/12 hover:bg-red-500/16"
 							: "bg-white/[0.06] hover:bg-white/[0.10]"
 					}`}
-					onClick={toggleRecording}
-					disabled={!hasSelectedSource && !recording}
+					onClick={() => void record()}
 					style={{ flex: "0 0 auto" }}
 				>
 					<div className={`flex items-center justify-center ${recording ? "gap-1.5" : ""}`}>
 						{recording
 							? getIcon("stop", paused ? "text-amber-400" : "text-red-400")
-							: getIcon("record", hasSelectedSource ? "text-white/80" : "text-white/30")}
+							: getIcon("record", "text-white/80")}
 						{recording && (
 							<span
 								className={`${paused ? "text-amber-400" : "text-red-400"} inline-block w-[34px] text-left text-xs font-semibold tabular-nums`}
@@ -1005,14 +900,24 @@ export function LaunchWindow() {
 								<Camera size={ICON_SIZE - 2} className="text-white/80" />
 							</button>
 						</Tooltip>
-						<Tooltip content="Library and settings">
+						<Tooltip content="Library">
 							<button
 								data-testid="launch-library-button"
-								aria-label="Library and settings"
+								aria-label="Library"
 								className={hudIconBtnClasses}
-								onClick={() => void window.clipkeep.openLibrary()}
+								onClick={() => void window.clipkeep.openLibrary("captures")}
 							>
 								<Images size={ICON_SIZE - 2} className="text-white/80" />
+							</button>
+						</Tooltip>
+						<Tooltip content="Settings">
+							<button
+								data-testid="launch-settings-button"
+								aria-label="Settings"
+								className={hudIconBtnClasses}
+								onClick={() => void window.clipkeep.openLibrary("settings")}
+							>
+								<Settings size={ICON_SIZE - 2} className="text-white/80" />
 							</button>
 						</Tooltip>
 					</div>
@@ -1035,93 +940,15 @@ export function LaunchWindow() {
 					<div
 						className={`${barLayout === "vertical" ? hudSidebarVerticalClasses : hudSidebarClasses} ${styles.electronNoDrag}`}
 					>
-						<div className={`${styles.languageMenuContainer} ${styles.electronNoDrag}`}>
-							<button
-								ref={languageTriggerRef}
-								type="button"
-								aria-label={t("language")}
-								aria-expanded={isLanguageMenuOpen}
-								aria-haspopup="menu"
-								onClick={() => setIsLanguageMenuOpen((open) => !open)}
-								title={activeLanguageLabel}
-								className={`flex h-8 items-center rounded-lg border border-white/10 bg-white/[0.045] text-white/85 shadow-none transition-colors hover:bg-white/10 ${
-									barLayout === "vertical" ? "w-8 justify-center px-0" : "gap-1.5 px-2"
-								} ${styles.electronNoDrag}`}
-							>
-								<Languages size={13} className="text-white/70" />
-								<span
-									className={`${barLayout === "vertical" ? "sr-only" : "max-w-[54px]"} truncate text-[10px] font-semibold text-white/75`}
-								>
-									{activeLanguageLabel}
-								</span>
-							</button>
-						</div>
-
-						{isLanguageMenuOpen
-							? createPortal(
-									<div
-										ref={setLanguageMenuPanelEl}
-										data-hud-interactive="true"
-										role="menu"
-										className={`${styles.languageMenuPanel} ${styles.languageMenuScroll} ${styles.electronNoDrag}`}
-										style={
-											{
-												WebkitAppRegion: "no-drag",
-												pointerEvents: "auto",
-												right: `${languageMenuStyle.right}px`,
-												top: `${languageMenuStyle.top}px`,
-												maxHeight: `${languageMenuStyle.maxHeight}px`,
-											} as React.CSSProperties
-										}
-										onPointerDown={(event) => event.stopPropagation()}
-										onPointerEnter={() => setHudMouseEventsEnabled(true)}
-										onPointerMove={() => setHudMouseEventsEnabled(true)}
-										onWheel={(event) => {
-											setHudMouseEventsEnabled(true);
-											event.stopPropagation();
-										}}
-									>
-										{availableLocales.map((loc) => (
-											<button
-												key={loc}
-												type="button"
-												role="menuitemradio"
-												aria-checked={loc === locale}
-												onClick={() => {
-													setLocale(loc);
-													resolveSystemLocaleSuggestion();
-													setIsLanguageMenuOpen(false);
-												}}
-												className={`${styles.languageMenuItem} ${loc === locale ? styles.languageMenuItemActive : ""}`}
-											>
-												<span className="truncate">{getLocaleName(loc)}</span>
-												{loc === locale ? <Check size={11} className="text-white/85" /> : null}
-											</button>
-										))}
-									</div>,
-									document.body,
-								)
-							: null}
-
-						{/* Window controls */}
-						<div
-							className={`flex items-center gap-0.5 ${barLayout === "vertical" ? "flex-col" : ""}`}
+						<button
+							data-testid="launch-minimize-button"
+							className={windowBtnClasses}
+							title={tc("actions.minimize")}
+							aria-label={tc("actions.minimize")}
+							onClick={() => window.electronAPI.hudOverlayHide()}
 						>
-							<button
-								className={windowBtnClasses}
-								title={t("tooltips.hideHUD")}
-								onClick={sendHudOverlayHide}
-							>
-								{getIcon("minimize", "text-white")}
-							</button>
-							<button
-								className={windowBtnClasses}
-								title={t("tooltips.closeApp")}
-								onClick={sendHudOverlayClose}
-							>
-								{getIcon("close", "text-white")}
-							</button>
-						</div>
+							{getIcon("minimize", "text-white")}
+						</button>
 					</div>
 				)}
 			</div>

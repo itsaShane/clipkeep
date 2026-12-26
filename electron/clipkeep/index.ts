@@ -31,6 +31,7 @@ import type {
 	CaptureMode,
 	ExportStep,
 	ExtensionSetupStep,
+	LibraryView,
 	OverlayInit,
 	PopupData,
 	RecorderState,
@@ -88,6 +89,10 @@ export interface ClipKeepHost {
 	/** The floating recorder bar, created if needed and finished loading. */
 	getRecorder: () => Promise<BrowserWindow>;
 	peekRecorder: () => BrowserWindow | null;
+	/** After a recording that the bar only came for, or one that was called off. */
+	putRecorderAway: () => void;
+	/** Quitting was called off after it had already closed the bar. */
+	bringRecorderBack: () => void;
 	/** Bring the recorder bar to the front. */
 	showRecorder: () => void;
 	selectSource: (source: Electron.DesktopCapturerSource, region: Rect | null) => void;
@@ -614,6 +619,7 @@ function putBarBack() {
 		if (recording || starting) return;
 		showHudBeside(null);
 		host.peekRecorder()?.webContents.send("clipkeep:bar-beside-area", false);
+		host.putRecorderAway();
 	}, 300);
 }
 
@@ -756,14 +762,23 @@ function showPopup(data: PopupData) {
 	});
 }
 
-export function openLibrary() {
+let libraryView: LibraryView = "captures";
+
+export function openLibrary(view: LibraryView) {
+	libraryView = view;
 	if (alive(library)) {
+		const { webContents } = library;
+		const tell = () => {
+			if (alive(library)) library.webContents.send("clipkeep:library-view", libraryView);
+		};
+		if (webContents.isLoading()) webContents.once("did-finish-load", () => setTimeout(tell, 300));
+		else tell();
 		if (library.isMinimized()) library.restore();
 		library.show();
 		library.focus();
 		return;
 	}
-	library = createLibraryWindow();
+	library = createLibraryWindow(view);
 	const resumeHotkeys = () => {
 		if (!hotkeysPaused) return;
 		hotkeysPaused = false;
@@ -802,6 +817,7 @@ function openAnnotator(filePath: string) {
 		if (choice !== 0) return;
 		event.preventDefault();
 		forgetInstall();
+		host.bringRecorderBack();
 	});
 	win.on("closed", () => annotators.delete(id));
 }
@@ -1250,7 +1266,10 @@ export function registerClipKeep(clipKeepHost: ClipKeepHost) {
 	ipcMain.handle("clipkeep:popup-data", () => popupData);
 	ipcMain.on("clipkeep:popup-close", () => closePopup());
 
-	ipcMain.handle("clipkeep:open-library", () => openLibrary());
+	ipcMain.handle("clipkeep:open-library", (_event, view: unknown) =>
+		openLibrary(view === "settings" ? "settings" : "captures"),
+	);
+	ipcMain.on("clipkeep:quit", () => app.quit());
 	ipcMain.handle("clipkeep:list-library", () => {
 		void tidyWebcamVideos();
 		return listLibrary();
@@ -1458,7 +1477,7 @@ export function registerClipKeep(clipKeepHost: ClipKeepHost) {
 	startUpdates({
 		changed: settingsChanged,
 		isBusy: () => recording || isSaving(),
-		show: openLibrary,
+		show: () => openLibrary("settings"),
 	});
 	void recoverEarlierRecordings();
 	startCleanup(cleanupHost);

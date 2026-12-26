@@ -58,13 +58,14 @@ test("unsaved edits are asked about, however the editor is left", async () => {
 	await hud.evaluate((target) => window.clipkeep.editItem(target), file);
 	const editor = await windowOf(app, "editor");
 	await expect(editor.getByText("Loading video...")).not.toBeVisible({ timeout: 15_000 });
-	await editor.waitForTimeout(1200);
-	await editor.keyboard.press("b");
-	await expect(editor.getByText("Blur 1")).toBeVisible();
+	await expect(async () => {
+		await editor.keyboard.press("b");
+		await expect(editor.getByText("Blur 1")).toBeVisible({ timeout: 2000 });
+	}).toPass();
 	await editor.waitForTimeout(400);
 
 	// The library's shortcuts don't replace or close the editor.
-	await hud.evaluate(() => window.clipkeep.openLibrary());
+	await hud.evaluate(() => window.clipkeep.openLibrary("captures"));
 	const library = await windowOf(app, "library");
 	await library.waitForTimeout(400);
 	await pickMenu(app, "Save Project…");
@@ -90,6 +91,15 @@ test("unsaved edits are asked about, however the editor is left", async () => {
 	await expect(asked).not.toBeVisible();
 	await expect(editor.getByText("Blur 1")).toBeVisible();
 
+	// Quitting asks as well, and calling that off leaves everything in place.
+	await app.evaluate(({ app: electronApp }) => {
+		setTimeout(() => electronApp.quit(), 50);
+	});
+	await expect(asked).toBeVisible();
+	await editor.getByRole("button", { name: "Cancel" }).click();
+	await expect(asked).not.toBeVisible();
+	expect(isOpen(app, "hud-overlay")).toBe(true);
+
 	await editor.getByRole("button", { name: "Return to Recorder" }).click();
 	await editor
 		.getByRole("button", { name: "Discard & Close" })
@@ -111,7 +121,7 @@ test("unsaved edits are asked about, however the editor is left", async () => {
 
 test("asking again during the countdown calls the recording off", async () => {
 	await start();
-	await hud.evaluate(() => window.clipkeep.openLibrary());
+	await hud.evaluate(() => window.clipkeep.openLibrary("captures"));
 	const library = await windowOf(app, "library");
 	await library.evaluate(() => window.clipkeep.updateSettings({ countdownSeconds: 3 }));
 	await library.close();
@@ -213,6 +223,24 @@ test("saving an edited screenshot crops it and replaces the copied picture", asy
 	]).toString();
 	expect(saved.trim()).toBe(`${size.width},${size.height}`);
 
+	// Quitting asks about a new change. Calling that off leaves the bar there as well.
+	await editor.getByTestId("tool-crop").click();
+	const again = await box();
+	await editor.mouse.move(again.x + again.width * 0.2, again.y + again.height * 0.2);
+	await editor.mouse.down();
+	await editor.mouse.move(again.x + again.width * 0.8, again.y + again.height * 0.8, { steps: 3 });
+	await editor.mouse.up();
+	await editor.waitForTimeout(300);
+	await app.evaluate(({ app: electronApp, dialog }) => {
+		dialog.showMessageBoxSync = () => 0;
+		setTimeout(() => electronApp.quit(), 50);
+	});
+	await editor.waitForTimeout(1500);
+	expect(isOpen(app, "annotate")).toBe(true);
+	expect(isOpen(app, "hud-overlay")).toBe(true);
+	await editor.keyboard.press("Control+s");
+	await editor.waitForTimeout(700);
+
 	// Everything is saved, so closing asks nothing.
 	await app.evaluate(({ dialog }) => {
 		dialog.showMessageBoxSync = () => 0;
@@ -228,7 +256,7 @@ test("saving an edited screenshot crops it and replaces the copied picture", asy
 
 test("hotkeys rest while a new one is being chosen", async () => {
 	await start();
-	await hud.evaluate(() => window.clipkeep.openLibrary());
+	await hud.evaluate(() => window.clipkeep.openLibrary("captures"));
 	const library = await windowOf(app, "library");
 	await library.getByTestId("library-settings-tab").click();
 	const isOn = () =>

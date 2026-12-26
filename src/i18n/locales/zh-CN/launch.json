@@ -1,7 +1,5 @@
 {
 	"tooltips": {
-		"hideHUD": "隐藏控制面板",
-		"closeApp": "关闭应用",
 		"restartRecording": "重新开始录制",
 		"cancelRecording": "取消录制",
 		"pauseRecording": "暂停录制",
@@ -39,7 +37,6 @@
 	"recording": {
 		"selectSource": "请选择要录制的源"
 	},
-	"language": "语言",
 	"systemLanguagePrompt": {
 		"title": "使用系统语言吗？",
 		"description": "我们检测到你的系统语言是{{language}}。是否将 ClipKeep 切换为{{language}}？",

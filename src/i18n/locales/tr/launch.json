@@ -1,7 +1,5 @@
 {
 	"tooltips": {
-		"hideHUD": "Kontrol panelini gizle",
-		"closeApp": "Uygulamayı kapat",
 		"restartRecording": "Kaydı yeniden başlat",
 		"cancelRecording": "Kaydı iptal et",
 		"pauseRecording": "Kaydı duraklat",
@@ -39,7 +37,6 @@
 	"recording": {
 		"selectSource": "Lütfen kayıt için bir kaynak seçin"
 	},
-	"language": "Dil",
 	"systemLanguagePrompt": {
 		"title": "Sistem dilinizi kullanmak ister misiniz?",
 		"description": "Sistem diliniz {{language}} olarak algılandı. ClipKeep i {{language}} diline geçirmek ister misiniz?",
