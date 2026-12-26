@@ -7,7 +7,8 @@
 		"openVideoFile": "Mở tệp video",
 		"openProject": "Mở dự án",
 		"useVerticalTray": "Dùng khay dọc",
-		"useHorizontalTray": "Dùng khay ngang"
+		"useHorizontalTray": "Dùng khay ngang",
+		"openStudio": "Mở trình chỉnh sửa"
 	},
 	"audio": {
 		"enableSystemAudio": "Bật âm thanh hệ thống",
@@ -24,10 +25,17 @@
 		"noneFound": "Không tìm thấy máy ảnh",
 		"unavailable": "Máy ảnh không khả dụng"
 	},
+	"cursor": {
+		"useEditableCursor": "Dùng con trỏ có thể chỉnh sửa",
+		"useSystemCursor": "Dùng con trỏ hệ thống"
+	},
 	"sourceSelector": {
 		"loading": "Đang tải nguồn...",
 		"screens": "Màn hình ({{count}})",
 		"windows": "Cửa sổ ({{count}})",
+		"emptyTitle": "Không tìm thấy màn hình hay cửa sổ",
+		"emptyDescription": "Nếu bạn vừa cấp quyền ghi màn hình, hãy tải lại bảng chọn này. Trên macOS có thể cần mở lại ClipKeep.",
+		"loadFailedDescription": "ClipKeep không tải được các nguồn. Hãy tải lại bảng chọn này và thử lại.",
 		"defaultSourceName": "Màn hình"
 	},
 	"recording": {
@@ -38,9 +46,5 @@
 		"description": "Chúng tôi phát hiện {{language}} là ngôn ngữ hệ thống của bạn. Bạn có muốn chuyển ClipKeep sang {{language}} không?",
 		"switch": "Chuyển sang {{language}}",
 		"keepDefault": "Giữ ngôn ngữ hiện tại"
-	},
-	"cursor": {
-		"useEditableCursor": "Dùng con trỏ có thể chỉnh sửa",
-		"useSystemCursor": "Dùng con trỏ hệ thống"
 	}
 }

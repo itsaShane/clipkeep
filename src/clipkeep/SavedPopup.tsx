@@ -1,11 +1,16 @@
 import { Copy, FolderOpen, Pencil, Play, Trash2, X } from "lucide-react";
 import { useEffect, useState } from "react";
+import { useI18n, useScopedT } from "@/contexts/I18nContext";
+import { directionOf } from "@/i18n/loader";
 import { toFileUrl } from "./fileUrl";
 import type { ActionResult, PopupData } from "./types";
 
 const DISMISS_AFTER_MS = 12_000;
 
 export function SavedPopup() {
+	const { locale } = useI18n();
+	const t = useScopedT("clipkeep");
+	const tc = useScopedT("common");
 	const [data, setData] = useState<PopupData | null>(null);
 	const [held, setHeld] = useState(false);
 	const [notice, setNotice] = useState<string | null>(null);
@@ -33,15 +38,14 @@ export function SavedPopup() {
 	};
 
 	const isRecording = data.kind === "recording";
-	const status =
-		notice ??
-		(data.copied ? "Saved and copied, ready to paste" : "Saved to your library on this computer");
+	const status = notice ?? t(data.copied ? "popup.savedCopied" : "popup.saved");
 	const buttonClass =
 		"flex h-9 items-center justify-center gap-1.5 rounded-lg bg-white/[0.07] text-xs font-medium text-white/90 transition-colors hover:bg-white/[0.14] focus-visible:outline focus-visible:outline-2 focus-visible:outline-[#34B27B]";
 
 	return (
 		<div
 			data-testid="saved-popup"
+			dir={directionOf(locale)}
 			className="flex h-screen flex-col bg-[#111318] p-3 text-white"
 			onPointerEnter={() => setHeld(true)}
 			onPointerLeave={() => setHeld(false)}
@@ -57,7 +61,7 @@ export function SavedPopup() {
 				</div>
 				<button
 					type="button"
-					aria-label="Close"
+					aria-label={tc("actions.close")}
 					className="rounded-md p-1 text-white/60 hover:bg-white/10 hover:text-white"
 					onClick={() => window.clipkeep.popupClose()}
 				>
@@ -71,7 +75,7 @@ export function SavedPopup() {
 					event.preventDefault();
 					window.clipkeep.dragItem(data.path);
 				}}
-				title="Drag this into a chat, email or folder"
+				title={t("popup.drag")}
 				className="mb-2 flex min-h-0 flex-1 cursor-grab items-center justify-center overflow-hidden rounded-lg bg-black/50"
 			>
 				{isRecording ? (
@@ -92,11 +96,7 @@ export function SavedPopup() {
 				)}
 			</div>
 
-			{data.hasWebcam && (
-				<p className="mb-2 text-xs text-white/65">
-					Your webcam was recorded separately. Open the editor to add it.
-				</p>
-			)}
+			{data.hasWebcam && <p className="mb-2 text-xs text-white/65">{t("popup.webcamSeparate")}</p>}
 
 			<div className="grid grid-cols-2 gap-2">
 				<button
@@ -105,15 +105,15 @@ export function SavedPopup() {
 					className={`${buttonClass} !bg-[#34B27B] !text-[#06150e] hover:!bg-[#45c98e]`}
 					onClick={() => void run(window.clipkeep.editItem(data.path))}
 				>
-					<Pencil size={14} /> {isRecording ? "Open in editor" : "Annotate"}
+					<Pencil size={14} /> {t(isRecording ? "popup.openInEditor" : "library.annotate")}
 				</button>
 				<button
 					type="button"
 					data-testid="popup-copy"
 					className={buttonClass}
-					onClick={() => void run(window.clipkeep.copyItem(data.path), "Copied, ready to paste")}
+					onClick={() => void run(window.clipkeep.copyItem(data.path), t("library.copied"))}
 				>
-					<Copy size={14} /> Copy {isRecording ? "video" : "image"}
+					<Copy size={14} /> {t(isRecording ? "popup.copyVideo" : "popup.copyImage")}
 				</button>
 			</div>
 			<div className="mt-2 grid grid-cols-3 gap-2">
@@ -122,14 +122,14 @@ export function SavedPopup() {
 					className={buttonClass}
 					onClick={() => void run(window.clipkeep.openItem(data.path))}
 				>
-					<Play size={14} /> {isRecording ? "Play" : "View"}
+					<Play size={14} /> {t(isRecording ? "popup.play" : "popup.view")}
 				</button>
 				<button
 					type="button"
 					className={buttonClass}
 					onClick={() => void run(window.clipkeep.revealItem(data.path))}
 				>
-					<FolderOpen size={14} /> Folder
+					<FolderOpen size={14} /> {t("popup.folder")}
 				</button>
 				<button
 					type="button"
@@ -137,7 +137,7 @@ export function SavedPopup() {
 					className={`${buttonClass} hover:bg-red-500/25`}
 					onClick={() => void run(window.clipkeep.trashItem(data.path))}
 				>
-					<Trash2 size={14} /> Delete
+					<Trash2 size={14} /> {tc("actions.delete")}
 				</button>
 			</div>
 		</div>

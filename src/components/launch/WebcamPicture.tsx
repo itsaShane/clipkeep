@@ -1,14 +1,7 @@
 import { X } from "lucide-react";
 import { useEffect, useRef } from "react";
+import { useScopedT } from "@/contexts/I18nContext";
 import type { WebcamTrouble } from "../../hooks/useScreenRecorder";
-
-const TROUBLE: Record<WebcamTrouble, string> = {
-	busy: "This webcam is in use by another app",
-	missing: "No webcam was found",
-	unplugged: "This webcam was unplugged",
-	blocked: "Your computer doesn't let ClipKeep use the webcam",
-	failed: "This webcam didn't start",
-};
 
 interface Props {
 	/** Null while the camera is starting. */
@@ -30,6 +23,7 @@ export function WebcamPicture({
 	shownWhileRecording,
 	onShowWhileRecording,
 }: Props) {
+	const t = useScopedT("clipkeep");
 	const videoRef = useRef<HTMLVideoElement>(null);
 	useEffect(() => {
 		if (videoRef.current) videoRef.current.srcObject = stream;
@@ -49,15 +43,15 @@ export function WebcamPicture({
 			/>
 			{!stream && (
 				<div className="absolute inset-x-0 top-0 flex h-[108px] flex-col items-center justify-center gap-2 px-4 text-center text-[11px] text-white/70">
-					{trouble ? TROUBLE[trouble] : "Starting the webcam..."}
-					{trouble && recording && <strong>It isn't being recorded</strong>}
+					{t(`webcam.${trouble ?? "starting"}`)}
+					{trouble && recording && <strong>{t("webcam.notRecorded")}</strong>}
 					{trouble && !recording && (
 						<button
 							type="button"
 							onClick={onRetry}
 							className="rounded-md bg-white/10 px-2 py-1 text-white hover:bg-white/20"
 						>
-							Try again
+							{t("webcam.tryAgain")}
 						</button>
 					)}
 				</div>
@@ -65,8 +59,8 @@ export function WebcamPicture({
 			{recording && trouble ? null : recording ? (
 				<button
 					type="button"
-					title="Hide the webcam picture. It's still recorded."
-					aria-label="Hide the webcam picture"
+					title={t("webcam.hideHint")}
+					aria-label={t("webcam.hide")}
 					onClick={() => onShowWhileRecording(false)}
 					className="absolute right-1.5 top-1.5 rounded-full bg-black/60 p-1 text-white/80 hover:bg-black/80 hover:text-white"
 				>
@@ -80,7 +74,7 @@ export function WebcamPicture({
 						onChange={(event) => onShowWhileRecording(event.target.checked)}
 						className="accent-[#34B27B]"
 					/>
-					Show this while recording
+					{t("webcam.showWhileRecording")}
 				</label>
 			)}
 		</div>

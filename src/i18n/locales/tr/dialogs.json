@@ -57,6 +57,8 @@
 		"detailLoadProject": "Başka bir proje yüklemeden önce kaydetmek ister misiniz?",
 		"saveAndLoadProject": "Kaydet ve Proje Yükle",
 		"discardAndLoadProject": "Kaydetmeden Proje Yükle",
+		"newProject": "Yeni Proje",
+		"importVideo": "Video Dosyası İçe Aktar…",
 		"loadProject": "Proje Yükle…",
 		"saveProject": "Proje Kaydet…",
 		"saveProjectAs": "Farklı Kaydet…"
@@ -68,7 +70,7 @@
 		"saveProject": "ClipKeep Projesini Kaydet",
 		"openProject": "ClipKeep Projesini Aç",
 		"gifImage": "GIF Görüntüsü",
-		"mp4Video": "MP4 Video",
+		"mp4Video": "MP4 Videosu",
 		"videoFiles": "Video Dosyaları",
 		"openscreenProject": "ClipKeep Projesi",
 		"allFiles": "Tüm Dosyalar"

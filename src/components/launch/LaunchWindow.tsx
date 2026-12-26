@@ -102,6 +102,7 @@ const hudSidebarVerticalClasses =
 export function LaunchWindow() {
 	const t = useScopedT("launch");
 	const tc = useScopedT("common");
+	const tk = useScopedT("clipkeep");
 	const { systemLocaleSuggestion, acceptSystemLocaleSuggestion, dismissSystemLocaleSuggestion } =
 		useI18n();
 	const suggestedLanguageName = systemLocaleSuggestion ? getLocaleName(systemLocaleSuggestion) : "";
@@ -348,7 +349,7 @@ export function LaunchWindow() {
 		};
 	}, [setHudMouseEventsEnabled]);
 
-	const [selectedSource, setSelectedSource] = useState("Screen");
+	const [selectedSource, setSelectedSource] = useState("");
 	const [, setRecordPointerDownCount] = useState(0);
 
 	useEffect(() => {
@@ -358,7 +359,7 @@ export function LaunchWindow() {
 				if (source) {
 					setSelectedSource(source.name);
 				} else {
-					setSelectedSource("Screen");
+					setSelectedSource("");
 				}
 			}
 		};
@@ -720,14 +721,14 @@ export function LaunchWindow() {
 							className={`${hudGroupClasses} h-8 ${barLayout === "vertical" ? "w-8 justify-center px-0" : "px-2.5"} ${styles.electronNoDrag}`}
 							onClick={chooseSource}
 							disabled={recording}
-							title={selectedSource}
-							aria-label={selectedSource}
+							title={selectedSource || t("sourceSelector.defaultSourceName")}
+							aria-label={selectedSource || t("sourceSelector.defaultSourceName")}
 						>
 							{getIcon("monitor", "text-white/80")}
 							<span
 								className={`${barLayout === "vertical" ? "sr-only" : "max-w-[86px]"} truncate text-[11px] font-medium text-white/75`}
 							>
-								{selectedSource}
+								{selectedSource || t("sourceSelector.defaultSourceName")}
 							</span>
 						</button>
 
@@ -852,10 +853,10 @@ export function LaunchWindow() {
 							</Tooltip>
 						)}
 						{webcamEnabled && !webcamWhileRecording && (
-							<Tooltip content="Show the webcam picture">
+							<Tooltip content={tk("webcam.show")}>
 								<button
 									data-testid="launch-show-webcam-button"
-									aria-label="Show the webcam picture"
+									aria-label={tk("webcam.show")}
 									className={hudAuxIconBtnClasses}
 									onClick={() => showWebcamWhileRecording(true)}
 								>
@@ -880,40 +881,40 @@ export function LaunchWindow() {
 					<div
 						className={`${hudGroupClasses} ${barLayout === "vertical" ? "flex-col py-1" : ""} ${styles.electronNoDrag}`}
 					>
-						<Tooltip content="Record an area">
+						<Tooltip content={tk("actions.recordAreaOnly")}>
 							<button
 								data-testid="launch-record-area-button"
-								aria-label="Record an area"
+								aria-label={tk("actions.recordAreaOnly")}
 								className={hudIconBtnClasses}
 								onClick={() => captureArea("record")}
 							>
 								<Crop size={ICON_SIZE - 2} className="text-white/80" />
 							</button>
 						</Tooltip>
-						<Tooltip content="Screenshot an area">
+						<Tooltip content={tk("actions.screenshotArea")}>
 							<button
 								data-testid="launch-screenshot-button"
-								aria-label="Screenshot an area"
+								aria-label={tk("actions.screenshotArea")}
 								className={hudIconBtnClasses}
 								onClick={() => captureArea("screenshot")}
 							>
 								<Camera size={ICON_SIZE - 2} className="text-white/80" />
 							</button>
 						</Tooltip>
-						<Tooltip content="Library">
+						<Tooltip content={tk("library.title")}>
 							<button
 								data-testid="launch-library-button"
-								aria-label="Library"
+								aria-label={tk("library.title")}
 								className={hudIconBtnClasses}
 								onClick={() => void window.clipkeep.openLibrary("captures")}
 							>
 								<Images size={ICON_SIZE - 2} className="text-white/80" />
 							</button>
 						</Tooltip>
-						<Tooltip content="Settings">
+						<Tooltip content={tk("library.settings")}>
 							<button
 								data-testid="launch-settings-button"
-								aria-label="Settings"
+								aria-label={tk("library.settings")}
 								className={hudIconBtnClasses}
 								onClick={() => void window.clipkeep.openLibrary("settings")}
 							>

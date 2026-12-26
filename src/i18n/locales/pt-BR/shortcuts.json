@@ -13,7 +13,9 @@
 	"reservedShortcut": "Este atalho é reservado para \"{{label}}\" e não pode ser reatribuído.",
 	"savedToast": "Atalhos de teclado salvos",
 	"resetToast": "Atalhos redefinidos para o padrão — clique em Salvar para aplicar",
+	"registrationFailed": "Não foi possível registrar o atalho. Outro aplicativo pode estar usando. Tente outra tecla.",
 	"actions": {
+		"openApp": "Abrir o aplicativo",
 		"addZoom": "Adicionar Zoom",
 		"addTrim": "Adicionar Recorte",
 		"addSpeed": "Adicionar Velocidade",

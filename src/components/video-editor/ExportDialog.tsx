@@ -28,6 +28,7 @@ export function ExportDialog({
 	onShowInFolder,
 }: ExportDialogProps) {
 	const t = useScopedT("dialogs");
+	const tk = useScopedT("clipkeep");
 	const [showSuccess, setShowSuccess] = useState(false);
 
 	useEffect(() => {
@@ -56,7 +57,7 @@ export function ExportDialog({
 
 	if (!isOpen) return null;
 
-	const formatLabel = exportFormat === "gif" ? "GIF" : "Video";
+	const formatLabel = exportFormat === "gif" ? "GIF" : tk("library.video");
 
 	// Compiling phase: frames are done but the export is still finishing.
 	const isCompiling =

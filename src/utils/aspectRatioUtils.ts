@@ -77,8 +77,8 @@ export function getAspectRatioDimensions(
 	};
 }
 
-export function getAspectRatioLabel(aspectRatio: AspectRatio): string {
-	if (aspectRatio === "native") return "Original";
+export function getAspectRatioLabel(aspectRatio: AspectRatio, original: string): string {
+	if (aspectRatio === "native") return original;
 	return aspectRatio;
 }
 

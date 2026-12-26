@@ -7,6 +7,7 @@ import { app, ClipboardItem, clipboard, nativeImage, shell } from "electron";
 import { captureBaseName, sanitizeFileName } from "../../src/clipkeep/names";
 import type { ClipKeepSettings } from "../../src/clipkeep/settings";
 import type { ActionResult, LibraryItem } from "../../src/clipkeep/types";
+import { say } from "../i18n";
 import { forgetCaptures, isKept, noteCapture, noteRename } from "./captures";
 import { discardRecordingFile, finishDiscarding } from "./discard";
 import { log } from "./log";
@@ -287,7 +288,7 @@ export async function listLibrary(
 
 /** Bin the capture and clear everything the app kept about it (cursor track, webcam). */
 export async function trashItem(filePath: string): Promise<ActionResult> {
-	if (!isLibraryFile(filePath)) return { success: false, error: "Not a ClipKeep file" };
+	if (!isLibraryFile(filePath)) return { success: false, error: say("capture.notOurs") };
 	const session = await readSession(filePath);
 	await shell.trashItem(path.normalize(filePath));
 	const leftovers = [cursorSidecarPath(filePath), sessionSidecarPath(filePath)];
@@ -384,15 +385,15 @@ export function tidyWebcamVideos(): Promise<void> {
 }
 
 export async function renameItem(filePath: string, newName: string): Promise<ActionResult> {
-	if (!isLibraryFile(filePath)) return { success: false, error: "Not a ClipKeep file" };
+	if (!isLibraryFile(filePath)) return { success: false, error: say("capture.notOurs") };
 	const base = sanitizeFileName(String(newName));
-	if (!base) return { success: false, error: "That name can't be used for a file" };
+	if (!base) return { success: false, error: say("capture.badName") };
 	const parsed = path.parse(filePath);
 	if (base === parsed.name) return { success: true, path: filePath };
 	const target = path.join(parsed.dir, `${base}${parsed.ext}`);
 	const onlyCaseDiffers = target.toLowerCase() === filePath.toLowerCase();
 	if (!onlyCaseDiffers && (await exists(target))) {
-		return { success: false, error: "A capture with that name already exists" };
+		return { success: false, error: say("capture.nameExists") };
 	}
 	const session = await readSession(filePath);
 	await fs.rename(filePath, target);

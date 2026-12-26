@@ -5,6 +5,7 @@ import https from "node:https";
 import { pipeline } from "node:stream/promises";
 import tls from "node:tls";
 import zlib from "node:zlib";
+import { SaidError } from "../i18n";
 
 /**
  * The only code in ClipKeep that goes online: it asks GitHub for the newest release and downloads
@@ -58,17 +59,17 @@ export function readRelease(
 ): Release | null {
 	const { tag_name, draft, prerelease, assets } = (answer ?? {}) as Record<string, unknown>;
 	const version = /^v?(\d{1,5}\.\d{1,5}\.\d{1,5})$/.exec(String(tag_name))?.[1];
-	if (!version) throw new Error("GitHub's answer wasn't a ClipKeep release");
+	if (!version) throw new SaidError("updates.badAnswer");
 	if (draft || prerelease || !isNewer(version, current)) return null;
 	const file = fileFor(version, platform, arch);
 	const asset = (Array.isArray(assets) ? assets : []).find((one) => file && one?.name === file);
 	if (!file || !asset) {
-		throw new Error(`Version ${version} is out, but not for this kind of computer yet`);
+		throw new SaidError("updates.wrongComputer", { version });
 	}
 	const sha256 = /^sha256:([0-9a-f]{64})$/.exec(asset.digest)?.[1];
 	const size = Number(asset.size);
 	if (!sha256 || !(size > 0 && size <= MAX_DOWNLOAD)) {
-		throw new Error(`Version ${version} is out, but its download can't be checked`);
+		throw new SaidError("updates.cantCheck", { version });
 	}
 	return { version, file, url: String(asset.browser_download_url), size, sha256 };
 }
@@ -89,18 +90,18 @@ async function open(address: string): Promise<IncomingMessage> {
 		if (!isGitHub(url)) throw new Error(`Refused to connect to ${url.hostname}`);
 		const response = await new Promise<IncomingMessage>((resolve, reject) => {
 			const request = https.get(url, { ca, headers: { "User-Agent": "ClipKeep" } }, resolve);
-			request.setTimeout(PATIENCE_MS, () => request.destroy(new Error("GitHub didn't answer")));
+			request.setTimeout(PATIENCE_MS, () => request.destroy(new SaidError("updates.noAnswer")));
 			request.on("error", reject);
 		});
 		const { statusCode = 0, headers } = response;
 		if (statusCode === 200) return response;
 		response.resume();
 		if (statusCode < 300 || statusCode >= 400 || !headers.location) {
-			throw new Error(`GitHub answered with error ${statusCode}`);
+			throw new SaidError("updates.errorCode", { code: statusCode });
 		}
 		url = new URL(headers.location, url);
 	}
-	throw new Error("GitHub kept pointing somewhere else");
+	throw new SaidError("updates.noAnswer", undefined, "GitHub kept pointing somewhere else");
 }
 
 export async function findRelease(current: string, platform: string, arch: string) {
@@ -109,7 +110,9 @@ export async function findRelease(current: string, platform: string, arch: strin
 	response.setEncoding("utf8");
 	for await (const chunk of response) {
 		text += chunk;
-		if (text.length > MAX_ANSWER) throw new Error("GitHub's answer is too long");
+		if (text.length > MAX_ANSWER) {
+			throw new SaidError("updates.badAnswer", undefined, "GitHub's answer is too long");
+		}
 	}
 	return readRelease(JSON.parse(text), current, platform, arch);
 }
@@ -129,7 +132,13 @@ export async function downloadRelease(
 			async function* (chunks: AsyncIterable<Buffer>) {
 				for await (const chunk of chunks) {
 					received += chunk.length;
-					if (received > release.size) throw new Error("The download is longer than it should be");
+					if (received > release.size) {
+						throw new SaidError(
+							"updates.badDownload",
+							undefined,
+							"The download is longer than it should be",
+						);
+					}
 					hash.update(chunk);
 					onProgress(received / release.size);
 					yield chunk;
@@ -138,7 +147,7 @@ export async function downloadRelease(
 			fs.createWriteStream(part),
 		);
 		if (received !== release.size || hash.digest("hex") !== release.sha256) {
-			throw new Error("The download doesn't match the release, so it isn't used");
+			throw new SaidError("updates.badDownload");
 		}
 		await fs.promises.rename(part, target);
 	} catch (error) {
@@ -149,7 +158,12 @@ export async function downloadRelease(
 
 /** The contents of the one .exe in a zip file. */
 export function unzipSetup(zip: Buffer): Buffer {
-	const bad = () => new Error("The download isn't a zip file with a setup in it");
+	const bad = () =>
+		new SaidError(
+			"updates.badDownload",
+			undefined,
+			"The download isn't a zip file with a setup in it",
+		);
 	const end = zip.lastIndexOf(Buffer.from("PK\x05\x06", "latin1"));
 	if (end < 0) throw bad();
 	let at = zip.readUInt32LE(end + 16);

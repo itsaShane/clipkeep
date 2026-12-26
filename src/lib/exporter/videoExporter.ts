@@ -7,6 +7,7 @@ import type {
 	WebcamSizePreset,
 	ZoomRegion,
 } from "@/components/video-editor/types";
+import { say } from "@/i18n/loader";
 import { BackgroundLoadError } from "@/lib/wallpaper";
 import type { CursorRecordingData } from "@/native/contracts";
 import { getPlatform } from "@/utils/platformUtils";
@@ -392,7 +393,7 @@ export class VideoExporter {
 								throw new Error(
 									encoderPreference === "prefer-hardware"
 										? "The hardware video encoder stopped responding. Retrying with a safer encoder."
-										: "The video encoder stopped responding during export.",
+										: say("editor.encoderStuck"),
 								);
 							}
 							await new Promise((resolve) => setTimeout(resolve, 5));
@@ -443,7 +444,7 @@ export class VideoExporter {
 					ENCODER_FLUSH_TIMEOUT_MS,
 					encoderPreference === "prefer-hardware"
 						? "The hardware video encoder stopped responding while finalizing the export."
-						: "The video encoder stopped responding while finalizing the export.",
+						: say("editor.encoderStuck"),
 				);
 			}
 

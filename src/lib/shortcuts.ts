@@ -76,7 +76,7 @@ export const FIXED_SHORTCUTS: FixedShortcut[] = [
 
 export type ShortcutConflict =
 	| { type: "configurable"; action: ShortcutAction }
-	| { type: "fixed"; label: string };
+	| { type: "fixed"; i18nKey: string };
 
 export function bindingsEqual(a: ShortcutBinding, b: ShortcutBinding): boolean {
 	return (
@@ -94,7 +94,7 @@ export function findConflict(
 ): ShortcutConflict | null {
 	for (const fixed of FIXED_SHORTCUTS) {
 		if (fixed.bindings.some((b) => bindingsEqual(b, binding))) {
-			return { type: "fixed", label: fixed.label };
+			return { type: "fixed", i18nKey: fixed.i18nKey };
 		}
 	}
 	for (const action of SHORTCUT_ACTIONS) {
@@ -146,7 +146,6 @@ export function matchesShortcut(
 }
 
 const KEY_LABELS: Record<string, string> = {
-	" ": "Space",
 	delete: "Del",
 	backspace: "⌫",
 	escape: "Esc",
@@ -156,12 +155,12 @@ const KEY_LABELS: Record<string, string> = {
 	arrowright: "→",
 };
 
-export function formatBinding(binding: ShortcutBinding, isMac: boolean): string {
+export function formatBinding(binding: ShortcutBinding, isMac: boolean, space = "Space"): string {
 	const parts: string[] = [];
 	if (binding.ctrl) parts.push(isMac ? "⌘" : "Ctrl");
 	if (binding.shift) parts.push(isMac ? "⇧" : "Shift");
 	if (binding.alt) parts.push(isMac ? "⌥" : "Alt");
-	parts.push(KEY_LABELS[binding.key] ?? binding.key.toUpperCase());
+	parts.push(binding.key === " " ? space : (KEY_LABELS[binding.key] ?? binding.key.toUpperCase()));
 	return parts.join(" + ");
 }
 

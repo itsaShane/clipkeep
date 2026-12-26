@@ -1,5 +1,6 @@
 import { WebDemuxer } from "web-demuxer";
 import type { SpeedRegion, TrimRegion } from "@/components/video-editor/types";
+import { say } from "@/i18n/loader";
 
 const SOURCE_LOAD_TIMEOUT_MS = 60_000;
 const EPSILON_SEC = 0.001;
@@ -636,8 +637,8 @@ export class StreamingVideoDecoder {
 			console.error("[StreamingVideoDecoder] the video is damaged:", failure.error);
 			throw new Error(
 				lastDecodedFrameSec === null
-					? "The video is damaged and can't be read."
-					: `The video is damaged after ${lastDecodedFrameSec.toFixed(1)} seconds. Trim off everything after that to export the rest.`,
+					? say("editor.damaged")
+					: say("editor.damagedAfter", { seconds: lastDecodedFrameSec.toFixed(1) }),
 			);
 		}
 		if (endedEarly && !this.cancelled) {

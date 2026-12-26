@@ -2,6 +2,10 @@
 	"buttons": {
 		"addZoom": "Thêm Thu phóng (Z)",
 		"suggestZooms": "Đề xuất Thu phóng từ Con trỏ",
+		"autoZoomOn": "Đề xuất thu phóng đang bật: nhấp để xóa các thu phóng được đề xuất",
+		"autoZoomOff": "Đề xuất thu phóng đang tắt: nhấp để đề xuất theo con trỏ",
+		"autoFocusAllOn": "Đang tự động lấy nét cho mọi thu phóng: nhấp để chuyển tất cả sang thủ công",
+		"autoFocusAllOff": "Tự động lấy nét cho mọi thu phóng (camera theo con trỏ)",
 		"addTrim": "Thêm Cắt (T)",
 		"addAnnotation": "Thêm Chú thích (A)",
 		"addBlur": "Thêm Làm mờ (B)",
@@ -15,7 +19,7 @@
 		"pressSpeed": "Nhấn S để thêm tốc độ"
 	},
 	"labels": {
-		"pan": "Xoay",
+		"pan": "Di chuyển",
 		"zoom": "Thu phóng",
 		"trim": "Cắt",
 		"speed": "Tốc độ",

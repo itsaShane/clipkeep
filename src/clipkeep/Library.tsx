@@ -1,6 +1,8 @@
 import { Copy, FolderOpen, Pencil, Pin, Play, Settings, Trash2, Video } from "lucide-react";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { toast } from "sonner";
+import { useI18n, useScopedT } from "@/contexts/I18nContext";
+import { directionOf } from "@/i18n/loader";
 import { toFileUrl } from "./fileUrl";
 import { SettingsView } from "./SettingsView";
 import { sayOpen } from "./sayOpen";
@@ -9,11 +11,11 @@ import type { ActionResult, LibraryItem, SettingsPayload } from "./types";
 
 type View = "all" | "recording" | "screenshot" | "settings";
 
-const TABS: Array<{ id: Exclude<View, "settings">; label: string }> = [
-	{ id: "all", label: "All" },
-	{ id: "recording", label: "Recordings" },
-	{ id: "screenshot", label: "Screenshots" },
-];
+const TABS = [
+	{ id: "all", label: "library.all" },
+	{ id: "recording", label: "library.recordings" },
+	{ id: "screenshot", label: "library.screenshots" },
+] as const;
 
 function formatSize(bytes: number): string {
 	if (bytes < 1024 * 1024) return `${Math.max(1, Math.round(bytes / 1024))} KB`;
@@ -21,12 +23,13 @@ function formatSize(bytes: number): string {
 	return mb < 1024 ? `${mb.toFixed(1)} MB` : `${(mb / 1024).toFixed(2)} GB`;
 }
 
-const formatWhen = (ms: number) =>
-	new Date(ms).toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" });
+const formatWhen = (ms: number, locale: string) =>
+	new Date(ms).toLocaleString(locale, { dateStyle: "medium", timeStyle: "short" });
 
-function goesWhen(ms: number): string {
+function goesWhen(ms: number, t: (key: string, vars?: { days: number }) => string): string {
 	const days = Math.ceil((ms - Date.now()) / (24 * 60 * 60 * 1000));
-	return days <= 0 ? "goes soon" : days === 1 ? "goes in a day" : `goes in ${days} days`;
+	if (days <= 0) return t("library.goesSoon");
+	return days === 1 ? t("library.goesInADay") : t("library.goesInDays", { days });
 }
 
 async function report(work: Promise<ActionResult>, done?: string) {
@@ -36,6 +39,9 @@ async function report(work: Promise<ActionResult>, done?: string) {
 }
 
 function LibraryCard({ item, canPin }: { item: LibraryItem; canPin: boolean }) {
+	const { locale } = useI18n();
+	const t = useScopedT("clipkeep");
+	const tc = useScopedT("common");
 	const [name, setName] = useState(item.name);
 	useEffect(() => setName(item.name), [item.name]);
 
@@ -51,7 +57,7 @@ function LibraryCard({ item, canPin }: { item: LibraryItem; canPin: boolean }) {
 		}
 		const result = await window.clipkeep.renameItem(item.path, name);
 		if (!result.success) {
-			toast.error(result.error ?? "That couldn't be renamed");
+			toast.error(result.error ?? t("library.renameFailed"));
 			setName(item.name);
 		}
 	};
@@ -63,7 +69,7 @@ function LibraryCard({ item, canPin }: { item: LibraryItem; canPin: boolean }) {
 		>
 			<button
 				type="button"
-				aria-label={`Open ${item.name}`}
+				aria-label={t("library.open", { name: item.name })}
 				className="group relative flex h-40 items-center justify-center overflow-hidden bg-black/50"
 				draggable
 				onDragStart={(event) => {
@@ -84,13 +90,13 @@ function LibraryCard({ item, canPin }: { item: LibraryItem; canPin: boolean }) {
 				)}
 				{isRecording && (
 					<span className="absolute bottom-2 left-2 flex items-center gap-1 rounded bg-black/75 px-1.5 py-0.5 text-[11px] text-white">
-						<Video size={12} /> {item.hasWebcam ? "Video + webcam" : "Video"}
+						<Video size={12} /> {t(item.hasWebcam ? "library.videoWebcam" : "library.video")}
 					</span>
 				)}
 			</button>
 			<div className="flex flex-1 flex-col gap-1 p-3">
 				<input
-					aria-label="Name"
+					aria-label={t("library.name")}
 					value={name}
 					onChange={(event) => setName(event.target.value)}
 					onBlur={() => void commitName()}
@@ -101,22 +107,22 @@ function LibraryCard({ item, canPin }: { item: LibraryItem; canPin: boolean }) {
 					className="-mx-1 truncate rounded bg-transparent px-1 text-sm font-medium text-white hover:bg-white/5 focus:bg-white/10 focus:outline-none focus:ring-1 focus:ring-[#34B27B]"
 				/>
 				<div className="text-xs text-white/60">
-					{formatWhen(item.modifiedMs)} · {formatSize(item.sizeBytes)}
-					{item.goesAtMs !== null && ` · ${goesWhen(item.goesAtMs)}`}
+					{formatWhen(item.modifiedMs, locale)} · {formatSize(item.sizeBytes)}
+					{item.goesAtMs !== null && ` · ${goesWhen(item.goesAtMs, t)}`}
 				</div>
 				<div className="mt-1 flex items-center gap-1">
 					<button
 						type="button"
-						className="mr-auto flex items-center gap-1.5 rounded-md bg-[#34B27B] px-2.5 py-1.5 text-xs font-semibold text-[#06150e] hover:bg-[#45c98e]"
+						className="me-auto flex items-center gap-1.5 rounded-md bg-[#34B27B] px-2.5 py-1.5 text-xs font-semibold text-[#06150e] hover:bg-[#45c98e]"
 						onClick={() => void report(window.clipkeep.editItem(item.path))}
 					>
-						<Pencil size={13} /> {isRecording ? "Edit" : "Annotate"}
+						<Pencil size={13} /> {t(isRecording ? "library.edit" : "library.annotate")}
 					</button>
 					{canPin && item.kept !== null && (
 						<button
 							type="button"
-							title={item.kept ? "Pinned: this one always stays" : "Pin, so it always stays"}
-							aria-label="Pin"
+							title={t(item.kept ? "library.pinned" : "library.pin")}
+							aria-label={t("library.pinShort")}
 							aria-pressed={item.kept}
 							className={`${iconButton} ${item.kept ? "!text-[#34B27B]" : ""}`}
 							onClick={() => void report(window.clipkeep.keepItem(item.path, !item.kept))}
@@ -126,19 +132,17 @@ function LibraryCard({ item, canPin }: { item: LibraryItem; canPin: boolean }) {
 					)}
 					<button
 						type="button"
-						title="Copy"
-						aria-label="Copy"
+						title={tc("actions.copy")}
+						aria-label={tc("actions.copy")}
 						className={iconButton}
-						onClick={() =>
-							void report(window.clipkeep.copyItem(item.path), "Copied, ready to paste")
-						}
+						onClick={() => void report(window.clipkeep.copyItem(item.path), t("library.copied"))}
 					>
 						<Copy size={15} />
 					</button>
 					<button
 						type="button"
-						title="Show in folder"
-						aria-label="Show in folder"
+						title={t("library.showInFolder")}
+						aria-label={t("library.showInFolder")}
 						className={iconButton}
 						onClick={() => void report(window.clipkeep.revealItem(item.path))}
 					>
@@ -146,10 +150,12 @@ function LibraryCard({ item, canPin }: { item: LibraryItem; canPin: boolean }) {
 					</button>
 					<button
 						type="button"
-						title="Move to bin"
-						aria-label="Move to bin"
+						title={t("library.moveToBin")}
+						aria-label={t("library.moveToBin")}
 						className={`${iconButton} hover:bg-red-500/20`}
-						onClick={() => void report(window.clipkeep.trashItem(item.path), "Moved to the bin")}
+						onClick={() =>
+							void report(window.clipkeep.trashItem(item.path), t("library.movedToBin"))
+						}
 					>
 						<Trash2 size={15} />
 					</button>
@@ -160,6 +166,8 @@ function LibraryCard({ item, canPin }: { item: LibraryItem; canPin: boolean }) {
 }
 
 export default function Library() {
+	const { locale } = useI18n();
+	const t = useScopedT("clipkeep");
 	const [view, setView] = useState<View>(() =>
 		new URLSearchParams(window.location.search).get("view") === "settings" ? "settings" : "all",
 	);
@@ -207,36 +215,38 @@ export default function Library() {
 		(payload?.settings.removeScreenshotsAfterDays ?? 0) > 0;
 	const isMac = payload?.platform === "darwin";
 	const hotkeys = payload?.settings.hotkeys;
+	const hotkey = (keys: string) => formatAccelerator(keys, isMac) || t("settings.off");
 	const tabClass = (active: boolean) =>
 		`rounded-lg px-3 py-1.5 text-sm font-medium transition-colors ${
 			active ? "bg-white/15 text-white" : "text-white/65 hover:bg-white/10 hover:text-white"
 		}`;
 
 	return (
-		<div className="flex h-screen flex-col bg-[#111318] text-white">
+		<div dir={directionOf(locale)} className="flex h-screen flex-col bg-[#111318] text-white">
 			<header className="flex items-center gap-1 border-b border-white/10 px-5 py-3">
 				{TABS.map((tab) => (
 					<button
 						key={tab.id}
 						type="button"
+						data-testid={`library-tab-${tab.id}`}
 						aria-pressed={view === tab.id}
 						className={tabClass(view === tab.id)}
 						onClick={() => setView(tab.id)}
 					>
-						{tab.label}
+						{t(tab.label)}
 					</button>
 				))}
 				<button
 					type="button"
 					aria-pressed={view === "settings"}
 					data-testid="library-settings-tab"
-					className={`ml-auto flex items-center gap-1.5 ${tabClass(view === "settings")}`}
+					className={`ms-auto flex items-center gap-1.5 ${tabClass(view === "settings")}`}
 					onClick={() => setView("settings")}
 				>
-					<Settings size={15} /> Settings
+					<Settings size={15} /> {t("library.settings")}
 					{payload && ["available", "ready"].includes(payload.update.status) && (
 						<span className="rounded-full bg-[#34B27B] px-2 text-xs font-semibold text-black">
-							Update
+							{t("library.update")}
 						</span>
 					)}
 				</button>
@@ -245,7 +255,7 @@ export default function Library() {
 					className={`flex items-center gap-1.5 ${tabClass(false)}`}
 					onClick={() => void window.clipkeep.openLibraryDir()}
 				>
-					<FolderOpen size={15} /> Open folder
+					<FolderOpen size={15} /> {t("library.openFolder")}
 				</button>
 			</header>
 
@@ -256,17 +266,20 @@ export default function Library() {
 					<div className="mx-auto mt-24 max-w-md text-center">
 						<Play size={28} className="mx-auto mb-3 text-white/40" />
 						<h2 className="text-lg font-semibold">
-							{view === "screenshot"
-								? "No screenshots yet"
-								: view === "recording"
-									? "No recordings yet"
-									: "Nothing captured yet"}
+							{t(
+								view === "screenshot"
+									? "library.noScreenshots"
+									: view === "recording"
+										? "library.noRecordings"
+										: "library.nothing",
+							)}
 						</h2>
 						{hotkeys && (
 							<p className="mt-2 text-sm leading-relaxed text-white/65">
-								Press {formatAccelerator(hotkeys.screenshotArea, isMac)} for a screenshot, or{" "}
-								{formatAccelerator(hotkeys.recordArea, isMac)} to record. You can change both in
-								Settings.
+								{t("library.howTo", {
+									screenshot: hotkey(hotkeys.screenshotArea),
+									record: hotkey(hotkeys.recordArea),
+								})}
 							</p>
 						)}
 					</div>

@@ -1,5 +1,6 @@
 {
 	"zoom": {
+		"previewHold": "Segure para ver o efeito de zoom",
 		"level": "Nível de Zoom",
 		"customScale": "Zoom Personalizado",
 		"selectRegion": "Selecione uma região de zoom para ajustar",
@@ -8,7 +9,8 @@
 			"title": "Modo de Foco",
 			"manual": "Manual",
 			"auto": "Automático",
-			"autoDescription": "A câmera segue a posição do cursor gravado"
+			"autoDescription": "A câmera segue a posição do cursor gravado",
+			"lockedDisclaimer": "Controlado pelo foco automático global na linha do tempo. Desative-o para definir o modo de foco de cada zoom."
 		},
 		"threeD": {
 			"title": "Rotação 3D",
@@ -45,6 +47,7 @@
 		"noWebcam": "Sem Webcam",
 		"webcamShape": "Formato da Câmera",
 		"webcamSize": "Tamanho da Webcam",
+		"mirrorWebcam": "Espelhar webcam",
 		"reactiveWebcam": "Encolher ao ampliar",
 		"reactiveWebcamDescription": "A câmera diminui suavemente enquanto o vídeo está ampliado, para não atrapalhar."
 	},
@@ -87,10 +90,10 @@
 		"gifDescription": "Imagem animada para compartilhamento"
 	},
 	"exportQuality": {
-		"title": "Qualidade de Exportação",
-		"low": "Baixa",
-		"medium": "Média",
-		"high": "Alta"
+		"title": "Resolução de exportação",
+		"low": "720p",
+		"medium": "1080p",
+		"high": "Origem"
 	},
 	"gifSettings": {
 		"frameRate": "Taxa de Quadros do GIF",
@@ -99,15 +102,17 @@
 	},
 	"project": {
 		"save": "Salvar Projeto",
-		"load": "Carregar Projeto"
+		"load": "Carregar Projeto",
+		"new": "Novo Projeto"
 	},
 	"export": {
 		"videoButton": "Exportar Vídeo",
 		"gifButton": "Exportar GIF",
 		"chooseSaveLocation": "Escolher Local para Salvar"
 	},
-	"links": {
+	"support": {
 		"reportBug": "Relatar Bug",
+		"saveDiagnostics": "Salvar Diagnóstico",
 		"starOnGithub": "Dar Estrela no GitHub"
 	},
 	"imageUpload": {
@@ -174,6 +179,17 @@
 		"modern": "Moderno",
 		"clean": "Clean"
 	},
+	"textAnimation": {
+		"title": "Animação do Texto",
+		"selectAnimation": "Selecionar animação",
+		"none": "Nenhuma",
+		"fade": "Esmaecer",
+		"rise": "Subir",
+		"pop": "Saltar",
+		"slideLeft": "Deslizar para a esquerda",
+		"typewriter": "Máquina de escrever",
+		"pulse": "Pulsar"
+	},
 	"customFont": {
 		"dialogTitle": "Adicionar Google Font",
 		"urlLabel": "URL de Importação do Google Fonts",
@@ -204,5 +220,9 @@
 	},
 	"language": {
 		"title": "Idioma"
+	},
+	"timeline": {
+		"title": "Linha do tempo",
+		"waveform": "Mostrar forma de onda do áudio na trilha de cortes"
 	}
 }

@@ -5,6 +5,7 @@ import fs from "node:fs/promises";
 import path from "node:path";
 import { app, dialog, Notification, shell } from "electron";
 import type { UpdateState, UpdateStep } from "../../src/clipkeep/types";
+import { errorText, say } from "../i18n";
 import { log } from "./log";
 import { downloadRelease, findRelease, type Release, releasePage, unzipSetup } from "./release";
 import { getSettings } from "./settings";
@@ -28,9 +29,12 @@ let installOnQuit = false;
 let clearing: Promise<void> = Promise.resolve();
 let lastLook = 0;
 let toldAbout = "";
+/** Why it failed. Told only when asked, so it is in the language of that moment. */
+let problem: unknown;
 let host: { changed: () => void; isBusy: () => boolean; show: () => void };
 
-export const updateState = () => state;
+export const updateState = (): UpdateState =>
+	state.status === "failed" ? { ...state, error: problemText() } : state;
 
 const fingerprintOf = (data: Uint8Array) => createHash("sha256").update(data).digest("hex");
 const folder = () => path.join(app.getPath("userData"), "updates");
@@ -41,18 +45,17 @@ function setState(next: UpdateState) {
 	host.changed();
 }
 
-function failed(what: string, error: unknown) {
-	log("WARN", "update", `${what}:`, error);
-	const { code, message } = error as NodeJS.ErrnoException;
+function problemText() {
 	const noConnection =
 		/^(ENOTFOUND|EAI_AGAIN|ECONNREFUSED|ECONNRESET|ETIMEDOUT|ENETUNREACH|EHOSTUNREACH)$/;
-	setState({
-		status: "failed",
-		version: release?.version,
-		error: noConnection.test(code ?? "")
-			? "GitHub couldn't be reached. Check your internet connection."
-			: message,
-	});
+	const { code } = problem as NodeJS.ErrnoException;
+	return noConnection.test(code ?? "") ? say("updates.offline") : errorText(problem);
+}
+
+function failed(what: string, error: unknown) {
+	log("WARN", "update", `${what}:`, error);
+	problem = error;
+	setState({ status: "failed", version: release?.version });
 }
 
 async function check() {
@@ -140,8 +143,8 @@ function startSetup(event: Electron.Event) {
 	if (!isUnchanged(file)) {
 		log("ERROR", "update", "The setup on disk is not the one that was downloaded");
 		dialog.showErrorBox(
-			"The update wasn't installed",
-			`The downloaded file was changed or removed after it was checked, so you still have version ${app.getVersion()}. Open ClipKeep to download it again.`,
+			say("updates.notInstalled"),
+			say("updates.fileChanged", { version: app.getVersion() }),
 		);
 		quit();
 		return;
@@ -158,8 +161,8 @@ function startSetup(event: Electron.Event) {
 	setup.once("error", (error) => {
 		log("ERROR", "update", "The setup couldn't start:", error);
 		dialog.showErrorBox(
-			"The update couldn't start",
-			`Windows didn't let the setup run, so you still have version ${app.getVersion()}. You can get the new version from ${releasePage()}`,
+			say("updates.notStarted"),
+			say("updates.setupBlocked", { version: app.getVersion(), page: releasePage() }),
 		);
 		quit();
 	});
@@ -196,8 +199,10 @@ async function lookByItself() {
 	if (toldAbout === release.version || host.isBusy()) return;
 	toldAbout = release.version;
 	const notice = new Notification({
-		title: `ClipKeep ${release.version} is ${state.status === "ready" ? "ready to install" : "available"}`,
-		body: "Click to open the settings. Nothing is installed until you say so.",
+		title: say(state.status === "ready" ? "updates.noticeReady" : "updates.noticeAvailable", {
+			version: release.version,
+		}),
+		body: say("updates.noticeHint"),
 	});
 	notice.on("click", host.show);
 	notice.show();

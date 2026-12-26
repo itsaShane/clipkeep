@@ -490,6 +490,7 @@ export function SettingsPanel({
 	showCursorSettings = true,
 }: SettingsPanelProps) {
 	const t = useScopedT("settings");
+	const tk = useScopedT("clipkeep");
 	const [activePanelMode, setActivePanelMode] = useState<SettingsPanelMode>("background");
 	const sourceDimensions = formatSourceDimensions(videoElement, cropRegion);
 	// Resolved URLs are for DOM rendering only. We persist the canonical
@@ -764,7 +765,7 @@ export function SettingsPanel({
 					onClick={() => onDeselect?.()}
 					className="flex shrink-0 items-center gap-1 px-3 pt-3 text-xs font-medium text-slate-400 hover:text-white"
 				>
-					<ChevronLeft className="h-4 w-4" /> All settings and export
+					<ChevronLeft className="h-4 w-4" /> {tk("editor.allSettings")}
 				</button>
 				<div className="min-h-0 flex-1 overflow-hidden">
 					<AnnotationSettingsPanel
@@ -797,7 +798,7 @@ export function SettingsPanel({
 					onClick={() => onDeselect?.()}
 					className="flex shrink-0 items-center gap-1 px-3 pt-3 text-xs font-medium text-slate-400 hover:text-white"
 				>
-					<ChevronLeft className="h-4 w-4" /> All settings and export
+					<ChevronLeft className="h-4 w-4" /> {tk("editor.allSettings")}
 				</button>
 				<div className="min-h-0 flex-1 overflow-hidden">
 					<BlurSettingsPanel
@@ -1237,12 +1238,14 @@ export function SettingsPanel({
 									</AccordionTrigger>
 									<AccordionContent className="pb-3">
 										<div className="mb-2 flex items-center justify-between p-2 rounded-lg editor-control-surface">
-											<div className="text-[10px] font-medium text-slate-300">Show webcam</div>
+											<div className="text-[10px] font-medium text-slate-300">
+												{tk("editor.showWebcam")}
+											</div>
 											<Switch
 												checked={isWebcamShown}
 												onCheckedChange={showWebcam}
 												className="data-[state=checked]:bg-[#34B27B] scale-90"
-												aria-label="Show webcam"
+												aria-label={tk("editor.showWebcam")}
 											/>
 										</div>
 										{isWebcamShown && (
@@ -1328,10 +1331,10 @@ export function SettingsPanel({
 												<div className="grid grid-cols-4 gap-1.5">
 													{(
 														[
-															{ value: "rectangle", label: "Rect" },
-															{ value: "circle", label: "Circle" },
-															{ value: "square", label: "Square" },
-															{ value: "rounded", label: "Rounded" },
+															{ value: "rectangle", label: t("annotation.blurShapeRectangle") },
+															{ value: "circle", label: tk("annotate.ellipse") },
+															{ value: "square", label: tk("editor.square") },
+															{ value: "rounded", label: tk("editor.rounded") },
 														] as Array<{ value: WebcamMaskShape; label: string }>
 													).map((shape) => (
 														<button
@@ -1395,7 +1398,9 @@ export function SettingsPanel({
 																	/>
 																)}
 															</svg>
-															<span className="text-[8px] leading-none">{shape.label}</span>
+															<span className="w-full truncate px-0.5 text-center text-[8px] leading-tight">
+																{shape.label}
+															</span>
 														</button>
 													))}
 												</div>
@@ -1995,7 +2000,9 @@ export function SettingsPanel({
 									<div className="flex items-center justify-between px-0.5 text-[10px] leading-none text-slate-500">
 										<span>{t("exportQuality.title")}</span>
 										<span>
-											Source {sourceDimensions.width}x{sourceDimensions.height}
+											{tk("editor.sourceSize", {
+												size: `${sourceDimensions.width}x${sourceDimensions.height}`,
+											})}
 										</span>
 									</div>
 								)}
@@ -2018,7 +2025,7 @@ export function SettingsPanel({
 														exportQuality === "medium" ? "text-black/55" : "text-amber-300/80",
 													)}
 												>
-													Upscale
+													{tk("editor.upscale")}
 												</span>
 											)}
 									</button>
@@ -2040,7 +2047,7 @@ export function SettingsPanel({
 														exportQuality === "good" ? "text-black/55" : "text-amber-300/80",
 													)}
 												>
-													Upscale
+													{tk("editor.upscale")}
 												</span>
 											)}
 									</button>
@@ -2102,8 +2109,10 @@ export function SettingsPanel({
 												)}
 											>
 												{key === "original"
-													? "Orig"
-													: key.charAt(0).toUpperCase() + key.slice(1, 3)}
+													? tk("editor.original")
+													: key === "medium"
+														? "720p"
+														: "1080p"}
 											</button>
 										))}
 									</div>

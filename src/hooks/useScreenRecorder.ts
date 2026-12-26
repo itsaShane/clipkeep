@@ -2,6 +2,7 @@ import { fixWebmDuration } from "@fix-webm-duration/fix";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { toast } from "sonner";
 import { useScopedT } from "@/contexts/I18nContext";
+import { say } from "@/i18n/loader";
 import {
 	type NativeMacRecordingRequest,
 	parseMacDisplayIdFromSourceId,
@@ -160,6 +161,7 @@ type NativeMacRecordingHandle = {
 
 export function useScreenRecorder(): UseScreenRecorderReturn {
 	const t = useScopedT("editor");
+	const tl = useScopedT("launch");
 	const [recording, setRecording] = useState(false);
 	const [paused, setPaused] = useState(false);
 	const [elapsedSeconds, setElapsedSeconds] = useState(0);
@@ -1241,7 +1243,7 @@ export function useScreenRecorder(): UseScreenRecorderReturn {
 			if (countdownRunId.current === runId) {
 				setCountdownActive(false);
 			}
-			alert(t("recording.selectSource"));
+			alert(tl("recording.selectSource"));
 			return;
 		}
 
@@ -1330,7 +1332,7 @@ export function useScreenRecorder(): UseScreenRecorderReturn {
 		try {
 			const selectedSource = await window.electronAPI.getSelectedSource();
 			if (!selectedSource) {
-				alert(t("recording.selectSource"));
+				alert(tl("recording.selectSource"));
 				return;
 			}
 
@@ -1659,7 +1661,7 @@ export function useScreenRecorder(): UseScreenRecorderReturn {
 					setPaused(true);
 				} catch (error) {
 					console.error("Failed to toggle native Windows pause state:", error);
-					toast.error(error instanceof Error ? error.message : "Failed to toggle pause state");
+					toast.error(say("capture.pauseFailed"));
 				}
 			})();
 			return;
@@ -1699,7 +1701,7 @@ export function useScreenRecorder(): UseScreenRecorderReturn {
 					setPaused(true);
 				} catch (error) {
 					console.error("Failed to toggle native macOS pause state:", error);
-					toast.error(error instanceof Error ? error.message : "Failed to toggle pause state");
+					toast.error(say("capture.pauseFailed"));
 				}
 			})();
 			return;

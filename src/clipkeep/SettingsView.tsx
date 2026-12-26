@@ -1,15 +1,13 @@
 import { type ReactNode, useEffect, useState } from "react";
-import { useI18n } from "@/contexts/I18nContext";
+import { useI18n, useScopedT } from "@/contexts/I18nContext";
 import { getAvailableLocales, getLocaleName } from "@/i18n/loader";
 import {
 	acceleratorFromKeyEvent,
 	type ClipKeepSettings,
 	formatAccelerator,
 	HOTKEY_ACTIONS,
-	HOTKEY_LABELS,
 	type HotkeyAction,
 	PRINT_SCREEN_CHOICES,
-	PRINT_SCREEN_ORDER,
 	type PrintScreenChoice,
 	REMOVE_AFTER_DAYS,
 } from "./settings";
@@ -31,7 +29,11 @@ function Row({ label, hint, children }: { label: string; hint?: string; children
 		<div className="flex items-center gap-4 px-4 py-3">
 			<div className="min-w-0 flex-1">
 				<div className="text-sm">{label}</div>
-				{hint && <div className="mt-0.5 break-words text-xs text-white/60">{hint}</div>}
+				{hint && (
+					<div className="mt-0.5 break-words text-xs text-white/60">
+						<bdi>{hint}</bdi>
+					</div>
+				)}
 			</div>
 			{children}
 		</div>
@@ -57,6 +59,7 @@ function SetupStep({ number, children }: { number: number; children: ReactNode }
 /** The browser only lets a person add an extension, so walk them through it. */
 function ExtensionSection({ payload }: { payload: SettingsPayload }) {
 	const { extensionFolder, settings } = payload;
+	const t = useScopedT("clipkeep");
 	const [open, setOpen] = useState(false);
 	const [copied, setCopied] = useState<ExtensionSetupStep | null>(null);
 	const copyButton = (step: ExtensionSetupStep, label: string) => (
@@ -67,22 +70,18 @@ function ExtensionSection({ payload }: { payload: SettingsPayload }) {
 				if ((await window.clipkeep.extensionSetup(step)).success) setCopied(step);
 			}}
 		>
-			{copied === step ? "Copied" : label}
+			{copied === step ? t("extension.copied") : label}
 		</button>
 	);
 	return (
-		<Section title="Browser extension">
+		<Section title={t("extension.title")}>
 			<Row
 				label={
 					settings.extensionSeen
-						? `Connected, version ${settings.extensionSeen}`
-						: "Capture from your browser's toolbar, and blur parts of a page first"
+						? t("extension.connected", { version: settings.extensionSeen })
+						: t("extension.what")
 				}
-				hint={
-					extensionFolder
-						? "For Chrome, Edge and Brave. It is set up once in each browser, and updates along with ClipKeep."
-						: "The extension's files couldn't be put in place. The problem log says why."
-				}
+				hint={extensionFolder ? t("extension.hint") : t("extension.broken")}
 			>
 				{extensionFolder && (
 					<button
@@ -91,39 +90,40 @@ function ExtensionSection({ payload }: { payload: SettingsPayload }) {
 						className={buttonClass}
 						onClick={() => setOpen(!open)}
 					>
-						{open ? "Hide steps" : settings.extensionSeen ? "Set up again" : "Set up"}
+						{t(
+							open
+								? "extension.hideSteps"
+								: settings.extensionSeen
+									? "extension.setUpAgain"
+									: "extension.setUp",
+						)}
 					</button>
 				)}
 			</Row>
 			{open && extensionFolder && (
 				<ol className="space-y-3 px-4 py-4 text-sm">
 					<SetupStep number={1}>
-						<span>Paste this into your browser's address bar:</span>
-						{copyButton("chromeAddress", "Copy for Chrome or Brave")}
-						{copyButton("edgeAddress", "Copy for Edge")}
+						<span>{t("extension.paste")}</span>
+						{copyButton("chromeAddress", t("extension.copyChrome"))}
+						{copyButton("edgeAddress", t("extension.copyEdge"))}
 					</SetupStep>
 					<SetupStep number={2}>
-						<span>Turn on Developer mode at the top of that page, and leave it on.</span>
+						<span>{t("extension.developerMode")}</span>
 					</SetupStep>
 					<SetupStep number={3}>
-						<span>
-							Click Load unpacked, paste this folder where it asks for one, and select it:
-						</span>
-						{copyButton("folder", "Copy folder")}
+						<span>{t("extension.loadUnpacked")}</span>
+						{copyButton("folder", t("extension.copyFolder"))}
 						<button
 							type="button"
 							className={buttonClass}
 							onClick={() => void window.clipkeep.extensionSetup("show")}
 						>
-							Show it
+							{t("extension.show")}
 						</button>
 						<div className="w-full break-all text-xs text-white/60">{extensionFolder}</div>
 					</SetupStep>
 					<SetupStep number={4}>
-						<span>
-							Click the puzzle piece in the toolbar, pin ClipKeep, and click its icon. This page
-							then says Connected.
-						</span>
+						<span>{t("extension.pinIt")}</span>
 					</SetupStep>
 				</ol>
 			)}
@@ -138,26 +138,30 @@ function UpdateSection({
 	payload: SettingsPayload;
 	onChoose: (updates: ClipKeepSettings["updates"]) => void;
 }) {
+	const t = useScopedT("clipkeep");
 	const isMac = platform === "darwin";
 	const label = {
-		idle: `You have version ${version}`,
-		checking: "Asking GitHub…",
-		current: `Version ${version} is the newest`,
-		available: `Version ${update.version} is available`,
-		downloading: `Downloading version ${update.version}: ${update.percent ?? 0}%`,
-		ready: `Version ${update.version} is ready`,
-		failed: "That didn't work",
+		idle: t("updates.have", { version }),
+		checking: t("updates.asking"),
+		current: t("updates.newest", { version }),
+		available: t("updates.available", { version: update.version ?? "" }),
+		downloading: t("updates.downloading", {
+			version: update.version ?? "",
+			percent: update.percent ?? 0,
+		}),
+		ready: t("updates.ready", { version: update.version ?? "" }),
+		failed: t("updates.failed"),
 	}[update.status];
 	const hint =
 		update.status === "failed"
 			? update.error
 			: update.status === "ready"
 				? isMac
-					? "It's in your Downloads folder. Unzip it, quit ClipKeep, and replace the one in Applications."
-					: "ClipKeep closes, updates and opens again, which takes about a minute. Unsaved edits are asked about first."
+					? t("updates.macReady")
+					: t("updates.windowsReady")
 				: update.status === "available"
-					? `You have version ${version}.`
-					: "This connects to GitHub, which sees your internet address but nothing about you or your captures.";
+					? t("updates.have", { version })
+					: t("updates.privacy");
 	const step = (name: UpdateStep, text: string) => (
 		<button
 			type="button"
@@ -169,26 +173,28 @@ function UpdateSection({
 	);
 	const canCheck = ["idle", "current", "failed"].includes(update.status);
 	return (
-		<Section title="Updates">
-			<Row label="Look for updates by itself">
+		<Section title={t("updates.title")}>
+			<Row label={t("updates.byItself")}>
 				<select
-					aria-label="Look for updates by itself"
+					aria-label={t("updates.byItself")}
 					className={selectClass}
 					value={settings.updates}
 					onChange={(event) => onChoose(event.target.value as ClipKeepSettings["updates"])}
 				>
-					<option value="off">Never, stay offline</option>
-					<option value="tell">Once a day, and tell me</option>
-					<option value="download">Once a day, and download it</option>
+					<option value="off">{t("updates.never")}</option>
+					<option value="tell">{t("updates.tell")}</option>
+					<option value="download">{t("updates.download")}</option>
 				</select>
 			</Row>
 			<Row label={label} hint={hint}>
 				{(update.status === "available" || (update.status === "failed" && update.version)) &&
-					step("page", "What's new")}
-				{update.status === "failed" && !update.version && step("page", "Open download page")}
-				{canCheck && step("check", update.status === "failed" ? "Try again" : "Check now")}
-				{update.status === "available" && step("download", "Download")}
-				{update.status === "ready" && step("install", isMac ? "Show it" : "Restart and update")}
+					step("page", t("updates.whatsNew"))}
+				{update.status === "failed" && !update.version && step("page", t("updates.openPage"))}
+				{canCheck &&
+					step("check", update.status === "failed" ? t("updates.tryAgain") : t("updates.checkNow"))}
+				{update.status === "available" && step("download", t("updates.downloadNow"))}
+				{update.status === "ready" &&
+					step("install", isMac ? t("extension.show") : t("updates.restart"))}
 			</Row>
 		</Section>
 	);
@@ -204,6 +210,8 @@ export function SettingsView({
 	const { settings, platform, libraryIsSynced, failedHotkeys, windowsWantsPrintScreen } = payload;
 	const isMac = platform === "darwin";
 	const { locale, setLocale } = useI18n();
+	const t = useScopedT("clipkeep");
+	const tc = useScopedT("common");
 	const [listeningFor, setListeningFor] = useState<HotkeyAction | null>(null);
 	const [logStatus, setLogStatus] = useState<string | null>(null);
 	const [hotkeyError, setHotkeyError] = useState<string | null>(null);
@@ -229,14 +237,14 @@ export function SettingsView({
 			const accelerator = isClear ? "" : acceleratorFromKeyEvent(event, isMac);
 			if (accelerator === null) return;
 			if (accelerator === "PrintScreen") {
-				setHotkeyError("Choose what Print Screen does in the list below.");
+				setHotkeyError(t("settings.printScreenBelow"));
 				return;
 			}
 			const clash = HOTKEY_ACTIONS.find(
 				(action) => action !== listeningFor && settings.hotkeys[action] === accelerator,
 			);
 			if (accelerator && clash) {
-				setHotkeyError(`That is already used for "${HOTKEY_LABELS[clash]}".`);
+				setHotkeyError(t("settings.hotkeyUsed", { action: t(`actions.${clash}`) }));
 				return;
 			}
 			setHotkeyError(null);
@@ -256,33 +264,30 @@ export function SettingsView({
 			window.removeEventListener("blur", stopListening);
 			window.clipkeep.pauseHotkeys(false);
 		};
-	}, [listeningFor, isMac, settings.hotkeys, onChange]);
+	}, [listeningFor, isMac, settings.hotkeys, onChange, t]);
 
 	return (
 		<div className="mx-auto max-w-2xl">
-			<Section title="Where captures are saved">
-				<Row label="Folder" hint={settings.libraryDir}>
+			<Section title={t("settings.where")}>
+				<Row label={t("settings.folder")} hint={settings.libraryDir}>
 					<button
 						type="button"
 						className={buttonClass}
 						onClick={async () => onChange(await window.clipkeep.chooseLibraryDir())}
 					>
-						Change
+						{t("settings.change")}
 					</button>
 				</Row>
 				{libraryIsSynced && (
-					<p className="px-4 py-3 text-sm text-amber-300">
-						This folder looks like it syncs to the cloud, so your captures may be uploaded. Pick a
-						folder outside it to keep them only on this computer.
-					</p>
+					<p className="px-4 py-3 text-sm text-amber-300">{t("settings.synced")}</p>
 				)}
 			</Section>
 
-			<Section title="Remove old captures">
+			<Section title={t("settings.removeOld")}>
 				{(
 					[
-						["removeRecordingsAfterDays", "Remove recordings"],
-						["removeScreenshotsAfterDays", "Remove screenshots"],
+						["removeRecordingsAfterDays", t("settings.removeRecordings")],
+						["removeScreenshotsAfterDays", t("settings.removeScreenshots")],
 					] as const
 				).map(([key, label]) => (
 					<Row key={key} label={label}>
@@ -294,46 +299,39 @@ export function SettingsView({
 						>
 							{REMOVE_AFTER_DAYS.map((days) => (
 								<option key={days} value={days}>
-									{days === 0 ? "Never" : days === 365 ? "After a year" : `After ${days} days`}
+									{days === 0
+										? t("settings.never")
+										: days === 365
+											? t("settings.afterYear")
+											: t("settings.afterDays", { days })}
 								</option>
 							))}
 						</select>
 					</Row>
 				))}
 				<Row
-					label="Where they go"
-					hint={
-						settings.removeForGood
-							? "They can't be brought back."
-							: "Their space is free once you empty the bin."
-					}
+					label={t("settings.whereTheyGo")}
+					hint={settings.removeForGood ? t("settings.cantBringBack") : t("settings.spaceIsFree")}
 				>
 					<select
-						aria-label="Where they go"
+						aria-label={t("settings.whereTheyGo")}
 						className={selectClass}
 						value={settings.removeForGood ? "gone" : "bin"}
 						onChange={(event) => void update({ removeForGood: event.target.value === "gone" })}
 					>
-						<option value="bin">To the bin</option>
-						<option value="gone">Deleted for good</option>
+						<option value="bin">{t("settings.toBin")}</option>
+						<option value="gone">{t("settings.forGood")}</option>
 					</select>
 				</Row>
-				<p className="px-4 py-3 text-xs text-white/60">
-					Counted from the last change to a capture. Ones that you pin, rename or use in a project
-					stay, and so does everything in the folder that ClipKeep didn't make.
-				</p>
+				<p className="px-4 py-3 text-xs text-white/60">{t("settings.removeHint")}</p>
 			</Section>
 
-			<Section title="Hotkeys">
+			<Section title={t("settings.hotkeys")}>
 				{HOTKEY_ACTIONS.map((action) => (
 					<Row
 						key={action}
-						label={HOTKEY_LABELS[action]}
-						hint={
-							failedHotkeys.includes(action)
-								? "Another app is using this one. Choose a different combination."
-								: undefined
-						}
+						label={t(`actions.${action}`)}
+						hint={failedHotkeys.includes(action) ? t("settings.hotkeyTaken") : undefined}
 					>
 						<button
 							type="button"
@@ -346,22 +344,22 @@ export function SettingsView({
 							}}
 						>
 							{listeningFor === action
-								? "Press keys…"
-								: formatAccelerator(settings.hotkeys[action], isMac)}
+								? t("settings.pressKeys")
+								: formatAccelerator(settings.hotkeys[action], isMac) || t("settings.off")}
 						</button>
 					</Row>
 				))}
 				{!isMac && (
 					<Row
-						label="Print Screen key"
+						label={t("settings.printScreen")}
 						hint={
 							failedHotkeys.includes("printScreen")
-								? "Another app has this key, so it doesn't reach ClipKeep yet. In the Windows keyboard settings, turn off using Print Screen for screen capture. If that doesn't help, look in OneDrive, Dropbox or another screenshot app."
+								? t("settings.printScreenTaken")
 								: settings.printScreen === "windows"
-									? "Can take a ClipKeep screenshot instead of opening Snipping Tool."
+									? t("settings.printScreenCan")
 									: windowsWantsPrintScreen
-										? 'Windows uses this key too, and can take it back. To keep it for ClipKeep, open the Windows settings and turn off "Use the Print screen key to open screen capture".'
-										: "The hotkeys above keep working too."
+										? t("settings.printScreenWindows")
+										: t("settings.printScreenFine")
 						}
 					>
 						{settings.printScreen !== "windows" && platform === "win32" && (
@@ -370,63 +368,61 @@ export function SettingsView({
 								className={buttonClass}
 								onClick={() => void window.clipkeep.openKeyboardSettings()}
 							>
-								Windows settings
+								{t("settings.windowsSettings")}
 							</button>
 						)}
 						<select
-							aria-label="Print Screen key"
+							aria-label={t("settings.printScreen")}
 							className={selectClass}
 							value={settings.printScreen}
 							onChange={(event) =>
 								void update({ printScreen: event.target.value as PrintScreenChoice })
 							}
 						>
-							{PRINT_SCREEN_ORDER.map((choice) => (
+							{PRINT_SCREEN_CHOICES.map((choice) => (
 								<option key={choice} value={choice}>
-									{PRINT_SCREEN_CHOICES[choice]}
+									{t(`actions.${choice}`)}
 								</option>
 							))}
 						</select>
 					</Row>
 				)}
-				<p className="px-4 py-3 text-xs text-white/60">
-					{hotkeyError ?? "Click a hotkey and press the new keys. Backspace turns it off."}
-				</p>
+				<p className="px-4 py-3 text-xs text-white/60">{hotkeyError ?? t("settings.hotkeyHint")}</p>
 			</Section>
 
 			<ExtensionSection payload={payload} />
 
-			<Section title="After a capture">
-				<Row label="When a recording stops">
+			<Section title={t("settings.afterCapture")}>
+				<Row label={t("settings.recordingStops")}>
 					<select
-						aria-label="When a recording stops"
+						aria-label={t("settings.recordingStops")}
 						className={selectClass}
 						value={settings.afterRecording}
 						onChange={(event) =>
 							void update({ afterRecording: event.target.value as "popup" | "editor" })
 						}
 					>
-						<option value="popup">Save it and show the popup</option>
-						<option value="editor">Save it and open the editor</option>
+						<option value="popup">{t("settings.showPopup")}</option>
+						<option value="editor">{t("settings.openEditor")}</option>
 					</select>
 				</Row>
-				<Row label="When a screenshot is taken">
+				<Row label={t("settings.screenshotTaken")}>
 					<select
-						aria-label="When a screenshot is taken"
+						aria-label={t("settings.screenshotTaken")}
 						className={selectClass}
 						value={settings.afterScreenshot}
 						onChange={(event) =>
 							void update({ afterScreenshot: event.target.value as "popup" | "editor" })
 						}
 					>
-						<option value="popup">Save it and show the popup</option>
-						<option value="editor">Save it and open the annotator</option>
+						<option value="popup">{t("settings.showPopup")}</option>
+						<option value="editor">{t("settings.openAnnotator")}</option>
 					</select>
 				</Row>
-				<Row label="Copy each capture so it's ready to paste">
+				<Row label={t("settings.copyEach")}>
 					<input
 						type="checkbox"
-						aria-label="Copy each capture so it's ready to paste"
+						aria-label={t("settings.copyEach")}
 						className="h-4 w-4 accent-[#34B27B]"
 						checked={settings.copyToClipboard}
 						onChange={(event) => void update({ copyToClipboard: event.target.checked })}
@@ -434,10 +430,11 @@ export function SettingsView({
 				</Row>
 			</Section>
 
-			<Section title="General">
-				<Row label="Language" hint="For the recorder bar, the editor and the menus.">
+			<Section title={t("settings.general")}>
+				<Row label={t("settings.language")} hint={t("settings.languageHint")}>
 					<select
-						aria-label="Language"
+						data-testid="language"
+						aria-label={t("settings.language")}
 						className={selectClass}
 						value={locale}
 						onChange={(event) => setLocale(event.target.value)}
@@ -449,74 +446,64 @@ export function SettingsView({
 						))}
 					</select>
 				</Row>
-				<Row label="Countdown before recording">
+				<Row label={t("settings.countdown")}>
 					<select
-						aria-label="Countdown before recording"
+						aria-label={t("settings.countdown")}
 						className={selectClass}
 						value={settings.countdownSeconds}
 						onChange={(event) =>
 							void update({ countdownSeconds: event.target.value === "3" ? 3 : 0 })
 						}
 					>
-						<option value="0">None</option>
-						<option value="3">3 seconds</option>
+						<option value="0">{t("settings.none")}</option>
+						<option value="3">{t("settings.threeSeconds")}</option>
 					</select>
 				</Row>
-				<Row label="Start ClipKeep when I sign in">
+				<Row label={t("settings.startAtLogin")}>
 					<input
 						type="checkbox"
-						aria-label="Start ClipKeep when I sign in"
+						aria-label={t("settings.startAtLogin")}
 						className="h-4 w-4 accent-[#34B27B]"
 						checked={settings.openAtLogin}
 						onChange={(event) => void update({ openAtLogin: event.target.checked })}
 					/>
 				</Row>
-				<Row label="Quit ClipKeep" hint="The hotkeys stop working until you open it again.">
+				<Row label={t("settings.quit")} hint={t("settings.quitHint")}>
 					<button type="button" className={buttonClass} onClick={() => window.clipkeep.quit()}>
-						Quit
+						{tc("actions.quit")}
 					</button>
 				</Row>
 			</Section>
 
 			<UpdateSection payload={payload} onChoose={(updates) => void update({ updates })} />
 
-			<Section title="If something goes wrong">
-				<Row
-					label="Problem log"
-					hint={
-						logStatus ??
-						"Errors, crashes, the steps the app took, how long they took and how much memory they used. It stays on this computer and can include file names, but never your captures."
-					}
-				>
+			<Section title={t("settings.wrong")}>
+				<Row label={t("settings.log")} hint={logStatus ?? t("settings.logHint")}>
 					<button
 						type="button"
 						className={buttonClass}
 						onClick={async () => {
 							const { error } = await window.clipkeep.openLog();
-							setLogStatus(error ? `The log couldn't be opened: ${error}` : null);
+							setLogStatus(error ? t("settings.logNotOpened", { error }) : null);
 						}}
 					>
-						Open
+						{tc("actions.open")}
 					</button>
 					<button
 						type="button"
 						className={buttonClass}
 						onClick={async () => {
 							const { path, error } = await window.clipkeep.saveLogCopy();
-							if (path) setLogStatus(`Saved to ${path}`);
-							else if (error) setLogStatus(`The copy couldn't be saved: ${error}`);
+							if (path) setLogStatus(t("settings.logSaved", { path }));
+							else if (error) setLogStatus(t("settings.logNotSaved", { error }));
 						}}
 					>
-						Save a copy
+						{t("settings.saveCopy")}
 					</button>
 				</Row>
 			</Section>
 
-			<p className="text-xs leading-relaxed text-white/60">
-				ClipKeep has no account and never uploads anything. It goes online only to look for updates,
-				and only when you allow it above. It is based on OpenScreen by Siddharth Vaddem, used under
-				the MIT licence.
-			</p>
+			<p className="text-xs leading-relaxed text-white/60">{t("settings.about")}</p>
 		</div>
 	);
 }

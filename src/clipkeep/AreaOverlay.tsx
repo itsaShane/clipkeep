@@ -1,4 +1,6 @@
 import { useEffect, useRef, useState } from "react";
+import { useI18n, useScopedT } from "@/contexts/I18nContext";
+import { directionOf } from "@/i18n/loader";
 import type { OverlayInit, Rect } from "./types";
 
 interface Point {
@@ -30,6 +32,8 @@ function whenDrawn(done: () => void) {
 const CLICK_SLOP = 6;
 
 export function AreaOverlay() {
+	const { locale } = useI18n();
+	const t = useScopedT("clipkeep");
 	const [init, setInit] = useState<OverlayInit | null>(null);
 	const [pointer, setPointer] = useState<Point | null>(null);
 	const [start, setStart] = useState<Point | null>(null);
@@ -48,7 +52,6 @@ export function AreaOverlay() {
 
 	const rect = start && pointer ? rectBetween(start, pointer) : null;
 	const dragging = rect !== null && (rect.width > CLICK_SLOP || rect.height > CLICK_SLOP);
-	const verb = init.mode === "record" ? "record" : "capture";
 
 	const finish = (end: Point) => {
 		if (!start || doneRef.current) return;
@@ -123,8 +126,11 @@ export function AreaOverlay() {
 							/>
 						</>
 					)}
-					<div className="pointer-events-none absolute left-1/2 top-10 -translate-x-1/2 whitespace-nowrap rounded-lg bg-black/85 px-4 py-2 text-sm text-white">
-						Drag to {verb} an area, or click to {verb} this whole screen. Esc cancels.
+					<div
+						dir={directionOf(locale)}
+						className="pointer-events-none absolute left-1/2 top-10 -translate-x-1/2 whitespace-nowrap rounded-lg bg-black/85 px-4 py-2 text-sm text-white"
+					>
+						{t(init.mode === "record" ? "area.record" : "area.capture")}
 					</div>
 				</>
 			)}

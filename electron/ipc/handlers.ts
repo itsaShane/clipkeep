@@ -50,7 +50,7 @@ import { readLog } from "../clipkeep/log";
 import { isReadableVideo } from "../clipkeep/remux";
 import { getLibraryDir } from "../clipkeep/settings";
 import { openForRecording } from "../clipkeep/windowsApi";
-import { mainT } from "../i18n";
+import { errorText, mainT, say } from "../i18n";
 import { RECORDINGS_DIR } from "../main";
 import { createCursorRecordingSession } from "../native-bridge/cursor/recording/factory";
 import { requestMacCursorAccessibilityAccess } from "../native-bridge/cursor/recording/macNativeCursorRecordingSession";
@@ -310,8 +310,6 @@ async function finalizeRecordingFile(
 	return streamed;
 }
 
-const PROJECT_VIDEO_REFUSED = "The project wasn't opened";
-
 /**
  * Whether a project may use this video. Anyone can make a project file, so a video that isn't next
  * to it or in the library is opened only when the person agrees, and never from another computer.
@@ -334,19 +332,17 @@ async function mayUseProjectVideo(
 		console.warn("Refused a project whose video is on another computer or isn't a video");
 		await ask({
 			type: "warning",
-			message: PROJECT_VIDEO_REFUSED,
-			detail: isVideo
-				? "Its video isn't on this computer. If you trust the project, copy its video into the same folder and import that instead."
-				: "What it calls its video isn't a video file.",
+			message: say("editor.projectRefused"),
+			detail: isVideo ? say("editor.videoElsewhere") : say("editor.notAVideo"),
 			buttons: ["OK"],
 		});
 		return false;
 	}
 	const { response } = await ask({
 		type: "question",
-		message: "Open a video from another folder?",
-		detail: `This project uses a video that isn't next to it or in your library:\n\n${videoPath}\n\nOpen it only if you know where the project came from.`,
-		buttons: ["Open the video", "Cancel"],
+		message: say("editor.otherFolder"),
+		detail: say("editor.otherFolderHint", { path: videoPath }),
+		buttons: [say("editor.openVideo"), mainT("common", "actions.cancel")],
 		defaultId: 1,
 		cancelId: 1,
 		noLink: true,
@@ -367,7 +363,7 @@ async function openProject(
 ): Promise<ProjectFileResult> {
 	const project: unknown = JSON.parse(await fs.readFile(projectFilePath, "utf-8"));
 	if (!project || typeof project !== "object") {
-		return { success: false, message: "Not a ClipKeep project file" };
+		return { success: false, message: say("editor.notAProject") };
 	}
 
 	const { videoPath, ...rest } = project as { media?: unknown; videoPath?: unknown };
@@ -377,7 +373,7 @@ async function openProject(
 		const wanted = normalizeVideoSourcePath(media?.[key]);
 		if (!media || !wanted) continue;
 		if (!(await mayUseProjectVideo(wanted, path.dirname(projectFilePath), parentWindow))) {
-			return { success: false, canceled: true, message: PROJECT_VIDEO_REFUSED };
+			return { success: false, canceled: true, message: say("editor.projectRefused") };
 		}
 		// One that was moved or deleted is for the editor to tell.
 		approveFilePath(wanted);
@@ -1536,13 +1532,13 @@ export function registerIpcHandlers(
 			const detail =
 				access.status === "missing-helper"
 					? "The cursor helper couldn't be found in this build, so the editable cursor can't be enabled. Rebuild the native helper (npm run build:native:mac) or switch the HUD cursor mode to system."
-					: "Allow ClipKeep under System Settings → Privacy & Security → Accessibility, then press record again to start the countdown.";
+					: say("capture.accessibilityHint");
 			const messageOptions = {
 				type: "warning",
-				buttons: ["Open Accessibility Settings", "Cancel"],
+				buttons: [say("capture.openSystemSettings"), mainT("common", "actions.cancel")],
 				defaultId: 0,
 				cancelId: 1,
-				message: "Accessibility access is required for the editable cursor",
+				message: say("capture.accessibility"),
 				detail,
 			} satisfies Electron.MessageBoxOptions;
 			const result =
@@ -1566,12 +1562,11 @@ export function registerIpcHandlers(
 				const mainWin = getMainWindow();
 				const messageOptions = {
 					type: "warning",
-					buttons: ["Open System Settings", "Cancel"],
+					buttons: [say("capture.openSystemSettings"), mainT("common", "actions.cancel")],
 					defaultId: 0,
 					cancelId: 1,
-					message: "Screen Recording permission is required",
-					detail:
-						"Allow ClipKeep in macOS System Settings, then come back and choose a screen or window.",
+					message: say("capture.permission"),
+					detail: say("capture.permissionHint"),
 				} satisfies Electron.MessageBoxOptions;
 				const result =
 					mainWin && !mainWin.isDestroyed()
@@ -2624,7 +2619,7 @@ export function registerIpcHandlers(
 			console.error("Failed to write exported video:", error);
 			return {
 				success: false,
-				message: "Failed to save exported video",
+				message: errorText(error),
 				error: String(error),
 			};
 		}
@@ -2657,7 +2652,7 @@ export function registerIpcHandlers(
 			if (!normalizedPath) {
 				return {
 					success: false,
-					message: "Selected file is not a supported readable video file",
+					message: say("editor.videoUnreadable"),
 				};
 			}
 
@@ -2817,7 +2812,7 @@ export function registerIpcHandlers(
 			console.error("Failed to save project file:", error);
 			return {
 				success: false,
-				message: "Failed to save project file",
+				message: mainT("editor", "project.failedToSave"),
 				error: String(error),
 			};
 		}
@@ -2875,7 +2870,7 @@ export function registerIpcHandlers(
 			console.error("Failed to load project file:", error);
 			return {
 				success: false,
-				message: "Failed to load project file",
+				message: mainT("editor", "project.failedToLoad"),
 				error: String(error),
 			};
 		}
@@ -2896,21 +2891,21 @@ export function registerIpcHandlers(
 			}
 			// Validate extension and readability
 			if (path.extname(filePath).toLowerCase() !== `.${PROJECT_FILE_EXTENSION}`) {
-				return { success: false, message: "Not a ClipKeep project file" };
+				return { success: false, message: say("editor.notAProject") };
 			}
 			if (!droppedProjects.has(filePath)) {
 				return { success: false, message: "The project wasn't chosen by the person" };
 			}
 			const stats = await fs.stat(filePath).catch(() => null);
 			if (!stats?.isFile()) {
-				return { success: false, message: "File not found" };
+				return { success: false, message: say("editor.fileNotFound") };
 			}
 			return await openProject(filePath, getMainWindow());
 		} catch (error) {
 			console.error("Failed to load project file from path:", error);
 			return {
 				success: false,
-				message: "Failed to load project file",
+				message: mainT("editor", "project.failedToLoad"),
 				error: String(error),
 			};
 		}
@@ -3030,7 +3025,7 @@ export function registerIpcHandlers(
 			payload: { error: string; stack?: string; projectState: unknown; logs: string[] },
 		) => {
 			const { filePath, canceled } = await dialog.showSaveDialog({
-				title: "Save Diagnostic File",
+				title: say("editor.saveDiagnostic"),
 				defaultPath: `clipkeep-diagnostic-${Date.now()}.json`,
 				filters: [{ name: "JSON", extensions: ["json"] }],
 			});

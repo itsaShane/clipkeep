@@ -41,6 +41,7 @@ import type {
 	StartRecordingCommand,
 	UpdateStep,
 } from "../../src/clipkeep/types";
+import { errorText, inEnglish, mainT, SaidError, say } from "../i18n";
 import { showHudBeside } from "../windows";
 import {
 	type BrowserAction,
@@ -130,7 +131,6 @@ const annotators = new Map<number, { path: string; dirty: boolean }>();
 
 const wait = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
 const alive = (win: BrowserWindow | null): win is BrowserWindow => !!win && !win.isDestroyed();
-const message = (error: unknown) => (error instanceof Error ? error.message : String(error));
 
 // ---------------------------------------------------------------- screen grabs
 
@@ -161,11 +161,9 @@ function pickSource(all: Electron.DesktopCapturerSource[], display: Display) {
 	// Some Linux setups leave display_id empty; fall back to matching by position in the list.
 	const source =
 		all.find((candidate) => candidate.display_id === String(display.id)) ?? all[position] ?? all[0];
-	if (!source) throw new Error(NO_PICTURE);
+	if (!source) throw new SaidError("capture.noPicture");
 	return source;
 }
-
-const NO_PICTURE = "The screen could not be captured. Check screen recording permission.";
 
 async function grabDisplays(displays: Display[]): Promise<DisplayGrab[]> {
 	const grabs: DisplayGrab[] = [];
@@ -188,7 +186,7 @@ async function grabDisplays(displays: Display[]): Promise<DisplayGrab[]> {
 			}));
 		bySize.set(size, found);
 		const source = pickSource(found, display);
-		if (source.thumbnail.isEmpty()) throw new Error(NO_PICTURE);
+		if (source.thumbnail.isEmpty()) throw new SaidError("capture.noPicture");
 		grabs.push({ display, image: source.thumbnail, source });
 	}
 	return grabs;
@@ -204,10 +202,9 @@ async function ensureScreenPermission(): Promise<boolean> {
 	if (systemPreferences.getMediaAccessStatus("screen") === "granted") return true;
 	const { response } = await dialog.showMessageBox({
 		type: "info",
-		message: "ClipKeep needs Screen Recording permission",
-		detail:
-			"Turn ClipKeep on under System Settings, Privacy & Security, Screen Recording, then reopen the app.",
-		buttons: ["Open System Settings", "Not now"],
+		message: say("capture.permission"),
+		detail: say("capture.permissionHint"),
+		buttons: [say("capture.openSystemSettings"), say("capture.notNow")],
 		defaultId: 0,
 		cancelId: 1,
 	});
@@ -365,7 +362,7 @@ async function pickArea(mode: CaptureMode, askedAt: number): Promise<PickedArea 
 		const grabbedAt = Date.now();
 		return await new Promise<PickedArea | null>((resolve, reject) => {
 			givesUp = setTimeout(
-				() => reject(new Error("The area selector didn't open. Please try again.")),
+				() => reject(new SaidError("capture.selectorFailed")),
 				SELECTOR_GIVES_UP_MS,
 			);
 			finishPicking = (senderId, rect) => {
@@ -478,7 +475,7 @@ async function saveScreenshot(image: NativeImage): Promise<void> {
 async function takePicture(
 	kind: "area" | "screen",
 ): Promise<{ image?: NativeImage; error?: string }> {
-	if (finishPicking) return { error: "Already choosing an area" };
+	if (finishPicking) return { error: say("capture.alreadyChoosing") };
 	const askedAt = Date.now();
 	log(
 		"DEBUG",
@@ -486,7 +483,7 @@ async function takePicture(
 		`Asked for a screenshot of ${kind === "area" ? "an area" : "the screen"}`,
 	);
 	if (!(await ensureScreenPermission())) {
-		return { error: "Screen recording permission is needed" };
+		return { error: say("capture.permissionNeeded") };
 	}
 	const image = await withoutOwnWindows(async () => {
 		if (kind === "screen") {
@@ -513,7 +510,7 @@ const FADING_MS = 250;
 
 /** Another screenshot for the one being edited. It goes to that window only, and isn't saved. */
 async function addScreenshot(win: BrowserWindow): Promise<AddedScreenshot> {
-	if (finishPicking) return { success: false, error: "Already choosing an area" };
+	if (finishPicking) return { success: false, error: say("capture.alreadyChoosing") };
 	win.hide();
 	try {
 		await wait(FADING_MS);
@@ -523,7 +520,7 @@ async function addScreenshot(win: BrowserWindow): Promise<AddedScreenshot> {
 			: { success: false, error };
 	} catch (error) {
 		console.error("[clipkeep] Adding a screenshot failed:", error);
-		return { success: false, error: message(error) };
+		return { success: false, error: errorText(error) };
 	} finally {
 		if (alive(win)) win.show();
 	}
@@ -565,7 +562,7 @@ async function startRecording(kind: "area" | "screen"): Promise<ActionResult> {
 		stopRecording();
 		return { success: true };
 	}
-	if (finishPicking) return { success: false, error: "Already choosing an area" };
+	if (finishPicking) return { success: false, error: say("capture.alreadyChoosing") };
 	if (isStarting()) {
 		// Asking again before it runs calls it off. Changing the screen now would record the new
 		// choice under the old countdown.
@@ -579,7 +576,7 @@ async function startRecording(kind: "area" | "screen"): Promise<ActionResult> {
 	let asked = false;
 	try {
 		if (!(await ensureScreenPermission())) {
-			return { success: false, error: "Screen recording permission is needed" };
+			return { success: false, error: say("capture.permissionNeeded") };
 		}
 		if (kind === "screen") {
 			const display = screen.getDisplayNearestPoint(screen.getCursorScreenPoint());
@@ -707,7 +704,7 @@ export async function recorderLost(finishFiles: (wasRecording: boolean) => Promi
 /** Quick save: the recording lands in the library and on the clipboard, no editor needed. */
 async function finishRecording(): Promise<ActionResult> {
 	const stored = host.getStoredRecording();
-	if (!stored) return { success: false, error: "There is no recording to save" };
+	if (!stored) return { success: false, error: say("capture.nothingToSave") };
 	const askedAt = Date.now();
 	let finalPath: string;
 	publishing++;
@@ -809,8 +806,8 @@ function openAnnotator(filePath: string) {
 		if (!win.isVisible()) win.show();
 		const choice = dialog.showMessageBoxSync(win, {
 			type: "question",
-			message: "Close without saving your changes?",
-			buttons: ["Keep editing", "Close without saving"],
+			message: say("annotate.closeUnsaved"),
+			buttons: [say("annotate.keepEditing"), say("annotate.closeAnyway")],
 			defaultId: 0,
 			cancelId: 0,
 		});
@@ -836,11 +833,11 @@ export function runCapture(action: HotkeyAction, by = "the tray menu") {
 	log("DEBUG", "capture", `${action} from ${by}`);
 	HOTKEY_HANDLERS[action]()
 		.then(({ error }) => {
-			if (error) log("WARN", "capture", `${action} did not run: ${error}`);
+			if (error) log("WARN", "capture", `${action} did not run: ${inEnglish(error)}`);
 		})
 		.catch((error) => {
 			console.error(`[clipkeep] ${action} failed:`, error);
-			dialog.showErrorBox("ClipKeep couldn't capture the screen", message(error));
+			dialog.showErrorBox(say("capture.screenFailed"), errorText(error));
 		});
 }
 
@@ -1033,8 +1030,6 @@ const cleanupHost: CleanupHost = {
 	changed: notifyLibrary,
 };
 
-const count = (number: number, what: string) => `${number} ${what}${number === 1 ? "" : "s"}`;
-
 /** Say what a choice would remove right away, before it does. */
 async function mayRemoveOld(patch: Partial<ClipKeepSettings>): Promise<boolean> {
 	const settings = normalizeSettings({ ...getSettings(), ...patch }, getLibraryDir());
@@ -1042,20 +1037,18 @@ async function mayRemoveOld(patch: Partial<ClipKeepSettings>): Promise<boolean> 
 	if (old.length === 0) return true;
 	const recordings = old.filter((item) => item.kind === "recording").length;
 	const megabytes = old.reduce((sum, item) => sum + item.sizeBytes, 0) / 1024 ** 2;
-	const what = [
-		recordings > 0 && count(recordings, "recording"),
-		old.length > recordings && count(old.length - recordings, "screenshot"),
-	]
-		.filter(Boolean)
-		.join(" and ");
-	const where = settings.removeForGood
-		? "They are deleted for good, and can't be brought back."
-		: "They go to the bin. Their space is free once you empty it.";
 	const { response } = await dialog.showMessageBox({
 		type: "warning",
-		message: `Remove ${what} now?`,
-		detail: `That is ${megabytes < 1 ? "less than 1" : Math.round(megabytes)} MB of captures that are older than you chose. ${where}\n\nFrom now on, ClipKeep does this by itself. To keep a capture, pin it in the library or give it a name of your own.\n\nRecordings that you use in a project stay too. Only if an older project is saved outside the library folder, pin its recording first.`,
-		buttons: [settings.removeForGood ? "Delete them" : "Move them to the bin", "Cancel"],
+		message: say("cleanup.question"),
+		detail: `${say("cleanup.counts", {
+			size: megabytes < 1 ? "<1" : Math.round(megabytes),
+			recordings,
+			screenshots: old.length - recordings,
+		})} ${say(settings.removeForGood ? "cleanup.gone" : "cleanup.bin")}\n\n${say("cleanup.fromNowOn")}\n\n${say("cleanup.projects")}`,
+		buttons: [
+			say(settings.removeForGood ? "cleanup.delete" : "cleanup.move"),
+			mainT("common", "actions.cancel"),
+		],
 		defaultId: 1,
 		cancelId: 1,
 	});
@@ -1074,9 +1067,9 @@ function guardQuit() {
 		if (recording) {
 			const { response } = await dialog.showMessageBox({
 				type: "question",
-				message: "Stop the recording and quit?",
-				detail: "The recording is saved to your library first.",
-				buttons: ["Keep recording", "Stop, save and quit"],
+				message: say("recording.stopAndQuit"),
+				detail: say("recording.stopAndQuitHint"),
+				buttons: [say("recording.keepRecording"), say("recording.stopSaveQuit")],
 				defaultId: 1,
 				cancelId: 0,
 			});
@@ -1106,56 +1099,34 @@ function guardQuit() {
 async function tellAboutUnreadable(files: string[]) {
 	const { response } = await dialog.showMessageBox({
 		type: "info",
-		message: "A recording from an earlier run can't be read",
-		detail:
-			"ClipKeep was cut off before enough of it was written to play. The file is kept in case another tool can repair it. You can delete it if you don't need it.",
-		buttons: ["OK", "Show the file"],
+		message: say("recording.unreadable"),
+		detail: say("recording.unreadableHint"),
+		buttons: ["OK", say("recording.showFile")],
 		defaultId: 0,
 		cancelId: 0,
 	});
 	if (response === 1) shell.showItemInFolder(files[files.length - 1]);
 }
 
-const TROUBLE: Record<RecordingTrouble, { message: string; detail: string }> = {
-	endedEarly: {
-		message: "The recording ended early",
-		detail:
-			"The video couldn't be written any further, for example because your disk is full. Everything up to that point is saved.",
-	},
-	recorderGone: {
-		message: "The recorder bar stopped working",
-		detail:
-			"The recording has ended. What was recorded until then is in your library, unless nothing was written yet.",
-	},
-	notSaved: {
-		message: "The recording isn't in your library yet",
-		detail:
-			"It couldn't be saved, for example because the disk is full or the library folder is missing. What was recorded is kept. Sort that out, then restart ClipKeep and it tries again.",
-	},
-	noWebcam: {
-		message: "The webcam video couldn't be saved",
-		detail: "The recording of your screen is saved as usual, without the webcam.",
-	},
-	empty: {
-		message: "Nothing was recorded",
-		detail:
-			"Your computer gave ClipKeep no picture to record, so there is nothing to save. Please try again. If it keeps happening, the problem log in Settings says more.",
-	},
-	notStarted: {
-		message: "The recording couldn't start",
-		detail:
-			"Please try again, or record an area or the whole screen instead. The problem log in Settings says what went wrong.",
-	},
-	minimised: {
-		message: "That window is minimised",
-		detail: "ClipKeep couldn't open it. Open the window yourself, then click Record again.",
-	},
-};
+const TROUBLE: RecordingTrouble[] = [
+	"endedEarly",
+	"recorderGone",
+	"notSaved",
+	"noWebcam",
+	"empty",
+	"notStarted",
+	"minimised",
+];
 
 function tellAboutTrouble(kind: RecordingTrouble) {
-	if (!Object.keys(TROUBLE).includes(kind)) return;
+	if (!TROUBLE.includes(kind)) return;
 	log("WARN", "capture", `Recording trouble: ${kind}`);
-	void dialog.showMessageBox({ type: "warning", ...TROUBLE[kind], buttons: ["OK"] });
+	void dialog.showMessageBox({
+		type: "warning",
+		message: say(`recording.${kind}`),
+		detail: say(`recording.${kind}Hint`),
+		buttons: ["OK"],
+	});
 }
 
 /** Save recordings an earlier run couldn't finish, and show the newest so it isn't a surprise. */
@@ -1192,7 +1163,7 @@ async function tryToCopy(png: Buffer): Promise<boolean> {
 
 function toJpeg(png: Buffer): Buffer {
 	const image = nativeImage.createFromBuffer(png);
-	if (image.isEmpty()) throw new Error("The picture couldn't be converted to a JPEG");
+	if (image.isEmpty()) throw new SaidError("annotate.imageNotSaved");
 	return image.toJPEG(95);
 }
 
@@ -1204,11 +1175,11 @@ function handleFile(
 	ipcMain.handle(
 		channel,
 		async (_event, filePath: unknown, choice: unknown): Promise<ActionResult> => {
-			if (!isLibraryFile(filePath)) return { success: false, error: "Not a ClipKeep file" };
+			if (!isLibraryFile(filePath)) return { success: false, error: say("capture.notOurs") };
 			try {
 				return await work(filePath, choice);
 			} catch (error) {
-				return { success: false, error: message(error) };
+				return { success: false, error: errorText(error) };
 			}
 		},
 	);
@@ -1232,14 +1203,14 @@ export function registerClipKeep(clipKeepHost: ClipKeepHost) {
 		} catch (error) {
 			console.error("[clipkeep] saving the recording failed:", error);
 			tellAboutTrouble("notSaved");
-			return { success: false, error: message(error) };
+			return { success: false, error: errorText(error) };
 		}
 	});
 	ipcMain.handle("clipkeep:capture-area", async (_event, mode: CaptureMode) => {
 		try {
 			return await (mode === "record" ? startRecording("area") : takeScreenshot("area"));
 		} catch (error) {
-			return { success: false, error: message(error) };
+			return { success: false, error: errorText(error) };
 		}
 	});
 	ipcMain.handle("clipkeep:countdown", () => getSettings().countdownSeconds);
@@ -1284,7 +1255,7 @@ export function registerClipKeep(clipKeepHost: ClipKeepHost) {
 			openAnnotator(filePath);
 			return { success: true };
 		}
-		if (recording) return { success: false, error: "Stop the current recording first" };
+		if (recording) return { success: false, error: say("capture.stopFirst") };
 		return { success: await host.openInEditor(filePath) };
 	});
 	handleFile("clipkeep:open-item", async (filePath) => {
@@ -1294,7 +1265,7 @@ export function registerClipKeep(clipKeepHost: ClipKeepHost) {
 	handleFile("clipkeep:copy-item", async (filePath) =>
 		(await copyFileToClipboard(filePath))
 			? { success: true }
-			: { success: false, error: "The file couldn't be copied" },
+			: { success: false, error: say("capture.fileNotCopied") },
 	);
 	handleFile("clipkeep:reveal-item", async (filePath) => {
 		shell.showItemInFolder(path.normalize(filePath));
@@ -1306,7 +1277,8 @@ export function registerClipKeep(clipKeepHost: ClipKeepHost) {
 		return result;
 	});
 	handleFile("clipkeep:keep-item", async (filePath, keep) => {
-		if (!keepCapture(filePath, keep !== false)) return { success: false, error: "This one stays" };
+		if (!keepCapture(filePath, keep !== false))
+			return { success: false, error: say("capture.stays") };
 		notifyLibrary();
 		return { success: true };
 	});
@@ -1322,7 +1294,7 @@ export function registerClipKeep(clipKeepHost: ClipKeepHost) {
 			notifyLibrary();
 			return result;
 		} catch (error) {
-			return { success: false, error: message(error) };
+			return { success: false, error: errorText(error) };
 		}
 	});
 	ipcMain.on("clipkeep:drag-item", (event, filePath: unknown) => {
@@ -1351,7 +1323,7 @@ export function registerClipKeep(clipKeepHost: ClipKeepHost) {
 		"clipkeep:save-image",
 		async (event, png: ArrayBuffer, asCopy: boolean): Promise<ActionResult> => {
 			const entry = annotators.get(event.sender.id);
-			if (!entry) return { success: false, error: "This picture is no longer open" };
+			if (!entry) return { success: false, error: say("annotate.noLongerOpen") };
 			try {
 				const { dir, name, ext } = path.parse(entry.path);
 				const data = Buffer.from(png);
@@ -1363,8 +1335,7 @@ export function registerClipKeep(clipKeepHost: ClipKeepHost) {
 				} else {
 					const there = await fs.stat(entry.path).catch(() => null);
 					if (!there) {
-						warning =
-							"The original was moved, renamed or deleted outside ClipKeep. If it still exists, it isn't changed.";
+						warning = say("annotate.originalGone");
 					}
 					await writeWhole(entry.path, ext.toLowerCase() === ".png" ? data : toJpeg(data));
 				}
@@ -1373,14 +1344,14 @@ export function registerClipKeep(clipKeepHost: ClipKeepHost) {
 				const copied = getSettings().copyToClipboard && (await tryToCopy(data));
 				return { success: true, path: entry.path, copied, warning };
 			} catch (error) {
-				return { success: false, error: message(error) };
+				return { success: false, error: errorText(error) };
 			}
 		},
 	);
 	ipcMain.handle("clipkeep:copy-image", async (_event, png: ArrayBuffer): Promise<ActionResult> => {
 		return (await tryToCopy(Buffer.from(png)))
 			? { success: true }
-			: { success: false, error: "The image couldn't be copied" };
+			: { success: false, error: say("annotate.notCopied") };
 	});
 
 	ipcMain.handle("clipkeep:get-settings", () => settingsPayload());
@@ -1407,7 +1378,7 @@ export function registerClipKeep(clipKeepHost: ClipKeepHost) {
 	});
 	ipcMain.handle("clipkeep:choose-library-dir", async () => {
 		const result = await dialog.showOpenDialog({
-			title: "Choose where captures are saved",
+			title: say("capture.chooseFolder"),
 			defaultPath: getLibraryDir(),
 			properties: ["openDirectory", "createDirectory"],
 		});
@@ -1448,7 +1419,7 @@ export function registerClipKeep(clipKeepHost: ClipKeepHost) {
 			const saved = await saveLogCopy();
 			return saved ? { success: true, path: saved } : { success: false };
 		} catch (error) {
-			return { success: false, error: message(error) };
+			return { success: false, error: errorText(error) };
 		}
 	});
 
@@ -1481,4 +1452,13 @@ export function registerClipKeep(clipKeepHost: ClipKeepHost) {
 	});
 	void recoverEarlierRecordings();
 	startCleanup(cleanupHost);
+}
+
+/** The language is chosen in a window, and the others follow. This is for what comes from here. */
+export function languageChanged(language: string) {
+	updateSettings({ language }).catch((error) =>
+		log("WARN", "settings", "The language wasn't kept:", error),
+	);
+	settingsChanged();
+	if (alive(library)) library.setTitle(say("library.windowTitle"));
 }

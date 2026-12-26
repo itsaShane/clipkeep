@@ -24,10 +24,10 @@ interface BlurSettingsPanelProps {
 	onDelete: () => void;
 }
 
-const STYLES: Array<{ type: BlurType; label: string }> = [
-	{ type: "blur", label: "Blur" },
-	{ type: "mosaic", label: "Pixelate" },
-	{ type: "solid", label: "Solid" },
+const STYLES: Array<{ type: BlurType; labelKey: string }> = [
+	{ type: "blur", labelKey: "annotate.blur" },
+	{ type: "mosaic", labelKey: "editor.pixelate" },
+	{ type: "solid", labelKey: "editor.solid" },
 ];
 
 function formatTime(timeMs: number): string {
@@ -56,6 +56,7 @@ export function BlurSettingsPanel({
 	onDelete,
 }: BlurSettingsPanelProps) {
 	const t = useScopedT("settings");
+	const tk = useScopedT("clipkeep");
 	const data = blurRegion.blurData ?? DEFAULT_BLUR_DATA;
 	const points = blurRegion.keyframes;
 	const set = (patch: Partial<BlurData>) => {
@@ -68,7 +69,7 @@ export function BlurSettingsPanel({
 			<div className="text-xl font-semibold text-slate-100">{t("annotation.typeBlur")}</div>
 
 			<div>
-				<span className={label}>Style</span>
+				<span className={label}>{tk("editor.style")}</span>
 				<div className="grid grid-cols-3 gap-2">
 					{STYLES.map((style) => (
 						<button
@@ -78,17 +79,15 @@ export function BlurSettingsPanel({
 							className={choice(data.type === style.type)}
 							onClick={() => set({ type: style.type })}
 						>
-							{style.label}
+							{tk(style.labelKey)}
 						</button>
 					))}
 				</div>
-				<p className="mt-2 text-xs leading-relaxed text-slate-400">
-					Use Solid for passwords and anything else that must never be guessed at.
-				</p>
+				<p className="mt-2 text-xs leading-relaxed text-slate-400">{tk("editor.solidHint")}</p>
 			</div>
 
 			<div>
-				<span className={label}>Shape</span>
+				<span className={label}>{tk("editor.shape")}</span>
 				<div className="grid grid-cols-2 gap-2">
 					{(["rectangle", "oval"] as const).map((shape) => (
 						<button
@@ -123,9 +122,9 @@ export function BlurSettingsPanel({
 				</div>
 			) : (
 				<div>
-					<span className={label}>Strength</span>
+					<span className={label}>{tk("editor.strength")}</span>
 					<Slider
-						aria-label="Strength"
+						aria-label={tk("editor.strength")}
 						value={[data.blockSize]}
 						onValueChange={([blockSize]) => onBlurDataChange({ ...data, blockSize })}
 						onValueCommit={onBlurDataCommit}
@@ -139,7 +138,7 @@ export function BlurSettingsPanel({
 			<div>
 				<div className="flex items-center justify-between gap-3">
 					<label htmlFor="blur-follow" className="text-xs font-medium text-slate-200">
-						Follow moving content
+						{tk("editor.follow")}
 					</label>
 					<Switch
 						id="blur-follow"
@@ -149,9 +148,7 @@ export function BlurSettingsPanel({
 					/>
 				</div>
 				<p className="mt-2 text-xs leading-relaxed text-slate-400">
-					{points
-						? "Move the playhead and drag the box to where the content is by then. The box travels between the points."
-						: "Turn this on when the page scrolls or the content moves."}
+					{tk(points ? "editor.followOn" : "editor.followOff")}
 				</p>
 				{points && (
 					<ul className="mt-2 flex flex-wrap gap-1.5">
@@ -162,7 +159,7 @@ export function BlurSettingsPanel({
 							>
 								<button
 									type="button"
-									title="Go to this point"
+									title={tk("editor.goToPoint")}
 									className="px-2 py-1 tabular-nums text-slate-200 hover:text-white"
 									onClick={() => onSeek(point.timeMs)}
 								>
@@ -171,7 +168,7 @@ export function BlurSettingsPanel({
 								{points.length > 1 && (
 									<button
 										type="button"
-										aria-label={`Remove the point at ${formatTime(point.timeMs)}`}
+										aria-label={tk("editor.removePoint", { time: formatTime(point.timeMs) })}
 										className="pr-1.5 text-slate-400 hover:text-red-400"
 										onClick={() => onKeyframeDelete(point.timeMs)}
 									>
@@ -191,7 +188,7 @@ export function BlurSettingsPanel({
 					size="sm"
 					className="w-full bg-white/5 text-slate-200 border border-white/10 hover:bg-white/10 hover:border-white/20"
 				>
-					Keep it for the whole video
+					{tk("editor.wholeVideo")}
 				</Button>
 				<Button
 					onClick={onDelete}

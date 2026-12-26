@@ -7,7 +7,8 @@
 		"openVideoFile": "動画ファイルを開く",
 		"openProject": "プロジェクトを開く",
 		"useVerticalTray": "縦型トレイを使用",
-		"useHorizontalTray": "横型トレイを使用"
+		"useHorizontalTray": "横型トレイを使用",
+		"openStudio": "エディターを開く"
 	},
 	"audio": {
 		"enableSystemAudio": "システム音声を有効にする",
@@ -32,6 +33,9 @@
 		"loading": "ソースを読み込み中...",
 		"screens": "画面 ({{count}})",
 		"windows": "ウィンドウ ({{count}})",
+		"emptyTitle": "画面やウィンドウが見つかりません",
+		"emptyDescription": "画面収録を許可したばかりの場合は、この一覧を再読み込みしてください。macOS では ClipKeep を開き直す必要があるかもしれません。",
+		"loadFailedDescription": "ClipKeep は録画元を読み込めませんでした。この一覧を再読み込みして、もう一度お試しください。",
 		"defaultSourceName": "画面"
 	},
 	"recording": {

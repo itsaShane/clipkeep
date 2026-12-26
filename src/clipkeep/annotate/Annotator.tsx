@@ -31,6 +31,7 @@ import {
 	useState,
 } from "react";
 import { toast } from "sonner";
+import { useScopedT } from "@/contexts/I18nContext";
 import { sayOpen } from "../sayOpen";
 import type { ActionResult, Rect } from "../types";
 import {
@@ -64,20 +65,20 @@ import {
 } from "./model";
 import { addBelow, contrastColor, drawDoc, newSheet, renderPng, textFont } from "./render";
 
-const TOOLS: Array<{ tool: Tool; label: string; key: string; icon: LucideIcon }> = [
-	{ tool: "select", label: "Select and move", key: "V", icon: MousePointer2 },
-	{ tool: "crop", label: "Crop", key: "C", icon: Crop },
-	{ tool: "arrow", label: "Arrow", key: "A", icon: ArrowUpRight },
-	{ tool: "line", label: "Line", key: "L", icon: Minus },
-	{ tool: "rect", label: "Rectangle", key: "R", icon: Square },
-	{ tool: "ellipse", label: "Circle", key: "O", icon: Circle },
-	{ tool: "pen", label: "Pen", key: "P", icon: Pencil },
-	{ tool: "highlighter", label: "Highlighter", key: "H", icon: Highlighter },
-	{ tool: "text", label: "Text", key: "T", icon: Type },
-	{ tool: "step", label: "Numbered step", key: "N", icon: Hash },
-	{ tool: "spotlight", label: "Spotlight", key: "S", icon: Focus },
-	{ tool: "blur", label: "Blur", key: "B", icon: Grid3x3 },
-	{ tool: "redact", label: "Solid cover, for passwords", key: "X", icon: RectangleHorizontal },
+const TOOLS: Array<{ tool: Tool; key: string; icon: LucideIcon }> = [
+	{ tool: "select", key: "V", icon: MousePointer2 },
+	{ tool: "crop", key: "C", icon: Crop },
+	{ tool: "arrow", key: "A", icon: ArrowUpRight },
+	{ tool: "line", key: "L", icon: Minus },
+	{ tool: "rect", key: "R", icon: Square },
+	{ tool: "ellipse", key: "O", icon: Circle },
+	{ tool: "pen", key: "P", icon: Pencil },
+	{ tool: "highlighter", key: "H", icon: Highlighter },
+	{ tool: "text", key: "T", icon: Type },
+	{ tool: "step", key: "N", icon: Hash },
+	{ tool: "spotlight", key: "S", icon: Focus },
+	{ tool: "blur", key: "B", icon: Grid3x3 },
+	{ tool: "redact", key: "X", icon: RectangleHorizontal },
 ];
 
 const COLORS = [
@@ -91,9 +92,9 @@ const COLORS = [
 	"#111318",
 ];
 const SIZES = [
-	{ label: "Small", factor: 0.65 },
-	{ label: "Medium", factor: 1 },
-	{ label: "Large", factor: 1.7 },
+	{ name: "small", factor: 0.65 },
+	{ name: "medium", factor: 1 },
+	{ name: "large", factor: 1.7 },
 ];
 const STAGE_PADDING = 28;
 
@@ -122,6 +123,8 @@ const measureText: MeasureText = (line, fontSize) => {
 };
 
 export default function Annotator() {
+	const t = useScopedT("clipkeep");
+	const tc = useScopedT("common");
 	const [failed, setFailed] = useState(false);
 	const [history, setHistory] = useState(newHistory);
 	const [savedDoc, setSavedDoc] = useState<AnnotationDoc>(history.present);
@@ -351,20 +354,20 @@ export default function Annotator() {
 				if (tool === "crop") setTool("select");
 				const result = await work(await renderPng(finalDoc));
 				if (!result.success) {
-					toast.error(result.error ?? "That didn't work");
+					toast.error(result.error ?? t("annotate.failed"));
 					return;
 				}
 				// Anything changed while it was being saved is still unsaved.
 				if (marksSaved) setSavedDoc(finalDoc);
 				if (result.warning) toast.warning(result.warning, { duration: 15_000 });
-				toast.success(result.copied ? `${done} and copied, ready to paste` : done);
+				toast.success(t(result.copied ? `${done}Copied` : done));
 			} catch (error) {
-				toast.error(error instanceof Error ? error.message : "That didn't work");
+				toast.error(error instanceof Error ? error.message : t("annotate.failed"));
 			} finally {
 				setBusy(false);
 			}
 		},
-		[image, busy, asShown, tool],
+		[image, busy, asShown, tool, t],
 	);
 
 	const addScreenshot = useCallback(async () => {
@@ -377,7 +380,7 @@ export default function Annotator() {
 			const before = asShown();
 			const after = addBelow(before, await createImageBitmap(new Blob([data])), measureText);
 			if (!after) {
-				toast.error("The picture is too tall for another screenshot. Save it and start a new one.");
+				toast.error(t("annotate.tooTall"));
 				return;
 			}
 			setHistory((current) => commit(commit(current, before), after));
@@ -386,20 +389,20 @@ export default function Annotator() {
 			// Once it is drawn, show the one that was just added.
 			setTimeout(() => stageRef.current?.scrollTo({ top: stageRef.current.scrollHeight }), 50);
 		} catch (error) {
-			toast.error(error instanceof Error ? error.message : "That didn't work");
+			toast.error(error instanceof Error ? error.message : t("annotate.failed"));
 		} finally {
 			setBusy(false);
 		}
-	}, [image, busy, asShown]);
+	}, [image, busy, asShown, t]);
 
 	const save = useCallback(
-		() => run((png) => window.clipkeep.saveImage(png, false), "Saved", true),
+		() => run((png) => window.clipkeep.saveImage(png, false), "annotate.saved", true),
 		[run],
 	);
 	const saveCopy = () =>
-		run((png) => window.clipkeep.saveImage(png, true), "Saved as a copy", true);
+		run((png) => window.clipkeep.saveImage(png, true), "annotate.savedAsCopy", true);
 	const copy = useCallback(
-		() => run((png) => window.clipkeep.copyImage(png), "Copied, ready to paste", false),
+		() => run((png) => window.clipkeep.copyImage(png), "library.copied", false),
 		[run],
 	);
 
@@ -626,12 +629,12 @@ export default function Annotator() {
 	return (
 		<div className="flex h-screen flex-col bg-[#111318] text-white">
 			<header className="flex flex-wrap items-center gap-1 border-b border-white/10 px-3 py-2">
-				{TOOLS.map(({ tool: id, label, key, icon: Icon }) => (
+				{TOOLS.map(({ tool: id, key, icon: Icon }) => (
 					<button
 						key={id}
 						type="button"
-						title={`${label} (${key})`}
-						aria-label={label}
+						title={`${t(`annotate.${id}`)} (${key})`}
+						aria-label={t(`annotate.${id}`)}
 						aria-pressed={tool === id}
 						data-testid={`tool-${id}`}
 						className={iconButton(tool === id)}
@@ -645,7 +648,7 @@ export default function Annotator() {
 					<button
 						key={value}
 						type="button"
-						aria-label={`Colour ${value}`}
+						aria-label={`${t("annotate.colour")} ${value}`}
 						aria-pressed={color === value}
 						className={`h-5 w-5 rounded-full border border-white/40 ${
 							color === value ? "ring-2 ring-white ring-offset-2 ring-offset-[#111318]" : ""
@@ -655,12 +658,12 @@ export default function Annotator() {
 					/>
 				))}
 				<div className="mx-1.5 h-6 w-px bg-white/15" />
-				{SIZES.map(({ label }, index) => (
+				{SIZES.map(({ name }, index) => (
 					<button
-						key={label}
+						key={name}
 						type="button"
-						title={label}
-						aria-label={`${label} size`}
+						title={t(`annotate.${name}`)}
+						aria-label={t(`annotate.${name}`)}
 						aria-pressed={sizeIndex === index}
 						className={`flex h-9 w-7 items-center justify-center rounded-lg ${
 							sizeIndex === index ? "bg-white/15" : "hover:bg-white/10"
@@ -676,8 +679,8 @@ export default function Annotator() {
 				<div className="mx-1.5 h-6 w-px bg-white/15" />
 				<button
 					type="button"
-					aria-label="Undo"
-					title="Undo"
+					aria-label={tc("actions.undo")}
+					title={tc("actions.undo")}
 					className={iconButton(false)}
 					disabled={history.past.length === 0}
 					onClick={() => step(undo)}
@@ -686,8 +689,8 @@ export default function Annotator() {
 				</button>
 				<button
 					type="button"
-					aria-label="Redo"
-					title="Redo"
+					aria-label={tc("actions.redo")}
+					title={tc("actions.redo")}
 					className={iconButton(false)}
 					disabled={history.future.length === 0}
 					onClick={() => step(redo)}
@@ -696,8 +699,8 @@ export default function Annotator() {
 				</button>
 				<button
 					type="button"
-					aria-label="Delete selected"
-					title="Delete selected"
+					aria-label={t("annotate.deleteSelected")}
+					title={t("annotate.deleteSelected")}
 					className={iconButton(false)}
 					disabled={!selected}
 					onClick={deleteSelected}
@@ -707,8 +710,8 @@ export default function Annotator() {
 				<div className="mx-1.5 h-6 w-px bg-white/15" />
 				<button
 					type="button"
-					aria-label="Add another screenshot below"
-					title="Add another screenshot below"
+					aria-label={t("annotate.add")}
+					title={t("annotate.add")}
 					data-testid="annotate-add"
 					className={iconButton(false)}
 					disabled={!image || busy}
@@ -725,7 +728,7 @@ export default function Annotator() {
 							className={`${textButton} bg-[#34B27B] text-[#06150e] hover:bg-[#45c98e]`}
 							onClick={applyCrop}
 						>
-							<Check size={16} /> Apply crop
+							<Check size={16} /> {t("annotate.applyCrop")}
 						</button>
 					) : (
 						<>
@@ -736,7 +739,7 @@ export default function Annotator() {
 								disabled={!image || busy}
 								onClick={() => void copy()}
 							>
-								<Copy size={16} /> Copy
+								<Copy size={16} /> {tc("actions.copy")}
 							</button>
 							<button
 								type="button"
@@ -745,17 +748,17 @@ export default function Annotator() {
 								disabled={!image || busy}
 								onClick={() => void saveCopy()}
 							>
-								Save as copy
+								{t("annotate.saveAsCopy")}
 							</button>
 							<button
 								type="button"
 								data-testid="annotate-save"
-								title="Replaces the original, so nothing you blurred is left behind"
+								title={t("annotate.saveHint")}
 								className={`${textButton} bg-[#34B27B] text-[#06150e] hover:bg-[#45c98e]`}
 								disabled={!image || busy}
 								onClick={() => void save()}
 							>
-								<Save size={16} /> Save
+								<Save size={16} /> {tc("actions.save")}
 							</button>
 						</>
 					)}
@@ -795,7 +798,7 @@ export default function Annotator() {
 				>
 					{failed && (
 						<p className="absolute inset-0 flex items-center justify-center text-sm text-white/70">
-							This screenshot couldn't be opened. It may have been moved or deleted.
+							{t("annotate.notOpened")}
 						</p>
 					)}
 					<div
@@ -842,7 +845,7 @@ export default function Annotator() {
 						{textDraft && (
 							<textarea
 								autoFocus
-								aria-label="Text"
+								aria-label={t("annotate.text")}
 								data-testid="annotate-text-input"
 								value={textDraft.text}
 								rows={textDraft.text.split("\n").length}

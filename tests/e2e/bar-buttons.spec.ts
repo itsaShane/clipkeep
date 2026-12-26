@@ -67,12 +67,12 @@ test("library and settings have their own buttons, and the language is a setting
 	await expect(hud.getByTestId("launch-minimize-button")).toHaveAttribute("title", "Minimize");
 	await hud.getByTestId("launch-settings-button").click();
 	const library = await windowOf(app, "library");
-	await library.getByLabel("Language").selectOption("es");
+	await library.getByTestId("language").selectOption("es");
 	await expect(hud.getByTestId("launch-minimize-button")).toHaveAttribute("title", "Minimizar");
 	await hud.getByTestId("launch-library-button").click();
-	await expect(library.getByText("Nothing captured yet")).toBeVisible();
+	await expect(library.getByText("Aún no hay nada")).toBeVisible();
 	await hud.getByTestId("launch-settings-button").click();
-	await expect(library.getByLabel("Language")).toHaveValue("es");
+	await expect(library.getByTestId("language")).toHaveValue("es");
 	if (process.env.SHOTS) await hud.screenshot({ path: `${process.env.SHOTS}/bar.png` });
 });
 

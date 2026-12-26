@@ -2,17 +2,21 @@
 	"buttons": {
 		"addZoom": "Agregar zoom (Z)",
 		"suggestZooms": "Sugerir zooms desde el cursor",
+		"autoZoomOn": "Sugerencias de zoom activadas: haz clic para quitar los zooms sugeridos",
+		"autoZoomOff": "Sugerencias de zoom desactivadas: haz clic para sugerir zooms desde el cursor",
+		"autoFocusAllOn": "Enfoque automático activado en todos los zooms: haz clic para pasarlos a manual",
+		"autoFocusAllOff": "Enfoque automático en todos los zooms (la cámara sigue al cursor)",
 		"addTrim": "Agregar recorte (T)",
 		"addAnnotation": "Agregar anotación (A)",
-		"addSpeed": "Agregar velocidad (S)",
-		"addBlur": "Agregar desenfoque (B)"
+		"addBlur": "Agregar desenfoque (B)",
+		"addSpeed": "Agregar velocidad (S)"
 	},
 	"hints": {
 		"pressZoom": "Presiona Z para agregar zoom",
 		"pressTrim": "Presiona T para agregar recorte",
 		"pressAnnotation": "Presiona A para agregar anotación",
-		"pressSpeed": "Presiona S para agregar velocidad",
-		"pressBlur": "Presiona B para agregar una región de desenfoque"
+		"pressBlur": "Presiona B para agregar una región de desenfoque",
+		"pressSpeed": "Presiona S para agregar velocidad"
 	},
 	"labels": {
 		"pan": "Desplazar",
@@ -23,9 +27,9 @@
 		"trimItem": "Recorte {{index}}",
 		"speedItem": "Velocidad {{index}}",
 		"annotationItem": "Anotación",
+		"blurItem": "Desenfoque {{index}}",
 		"imageItem": "Imagen",
-		"emptyText": "Texto vacío",
-		"blurItem": "Desenfoque {{index}}"
+		"emptyText": "Texto vacío"
 	},
 	"emptyState": {
 		"noVideo": "No hay video cargado",

@@ -2,17 +2,21 @@
 	"buttons": {
 		"addZoom": "新增縮放 (Z)",
 		"suggestZooms": "根據游標建議縮放",
+		"autoZoomOn": "縮放建議已開啟：按一下可移除建議的縮放",
+		"autoZoomOff": "縮放建議已關閉：按一下可根據游標建議縮放",
+		"autoFocusAllOn": "所有縮放已自動對焦：按一下可全部切換為手動",
+		"autoFocusAllOff": "所有縮放自動對焦（鏡頭跟隨游標）",
 		"addTrim": "新增剪輯 (T)",
 		"addAnnotation": "新增標註 (A)",
-		"addSpeed": "新增速度 (S)",
-		"addBlur": "新增模糊 (B)"
+		"addBlur": "新增模糊 (B)",
+		"addSpeed": "新增速度 (S)"
 	},
 	"hints": {
 		"pressZoom": "按 Z 新增縮放",
 		"pressTrim": "按 T 新增剪輯",
 		"pressAnnotation": "按 A 新增標註",
-		"pressSpeed": "按 S 新增速度",
-		"pressBlur": "按 B 新增模糊區域"
+		"pressBlur": "按 B 新增模糊區域",
+		"pressSpeed": "按 S 新增速度"
 	},
 	"labels": {
 		"pan": "平移",
@@ -23,9 +27,9 @@
 		"trimItem": "剪輯 {{index}}",
 		"speedItem": "速度 {{index}}",
 		"annotationItem": "標註",
+		"blurItem": "模糊 {{index}}",
 		"imageItem": "圖片",
-		"emptyText": "空文字",
-		"blurItem": "模糊 {{index}}"
+		"emptyText": "空文字"
 	},
 	"emptyState": {
 		"noVideo": "未載入影片",

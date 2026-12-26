@@ -2,6 +2,10 @@
 	"buttons": {
 		"addZoom": "Adicionar Zoom (Z)",
 		"suggestZooms": "Sugerir Zooms a partir do Cursor",
+		"autoZoomOn": "Sugestões de zoom ativadas: clique para remover os zooms sugeridos",
+		"autoZoomOff": "Sugestões de zoom desativadas: clique para sugerir zooms a partir do cursor",
+		"autoFocusAllOn": "Foco automático ativado em todos os zooms: clique para mudar todos para manual",
+		"autoFocusAllOff": "Foco automático em todos os zooms (a câmera segue o cursor)",
 		"addTrim": "Adicionar Recorte (T)",
 		"addAnnotation": "Adicionar Anotação (A)",
 		"addBlur": "Adicionar Desfoque (B)",

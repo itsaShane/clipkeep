@@ -12,6 +12,7 @@ import {
 } from "electron";
 import { stayOnTop } from "./clipkeep/windowsApi";
 import { besideArea, type Insets, placeHud, wholePixels } from "./hudPosition";
+import { say } from "./i18n";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 
@@ -283,7 +284,7 @@ export function createEditorWindow(): BrowserWindow {
 		resizable: true,
 		alwaysOnTop: false,
 		skipTaskbar: false,
-		title: "ClipKeep editor",
+		title: say("editor.windowTitle"),
 		backgroundColor: "#09090b",
 		show: false, // shown via ready-to-show to avoid white flash on first load
 		webPreferences: {
@@ -297,6 +298,8 @@ export function createEditorWindow(): BrowserWindow {
 		},
 	});
 
+	// The page has a title of its own.
+	win.on("page-title-updated", (event) => event.preventDefault());
 	win.maximize();
 
 	// Show only once painted to avoid a white flash on cold Vite start.

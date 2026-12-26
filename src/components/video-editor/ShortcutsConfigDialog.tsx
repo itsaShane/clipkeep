@@ -30,6 +30,7 @@ export function ShortcutsConfigDialog() {
 		useShortcuts();
 	const t = useScopedT("shortcuts");
 	const tc = useScopedT("common");
+	const tk = useScopedT("clipkeep");
 
 	const [draft, setDraft] = useState<ShortcutsConfig>(shortcuts);
 	const [captureFor, setCaptureFor] = useState<ShortcutAction | null>(null);
@@ -72,7 +73,7 @@ export function ShortcutsConfigDialog() {
 			setCaptureFor(null);
 
 			if (found?.type === "fixed") {
-				toast.error(t("reservedShortcut", { label: found.label }));
+				toast.error(t("reservedShortcut", { label: t(`fixedActions.${found.i18nKey}`) }));
 				return;
 			}
 
@@ -166,7 +167,9 @@ export function ShortcutsConfigDialog() {
 														: "bg-white/5 border-white/10 text-slate-200 hover:border-[#34B27B]/50 hover:text-[#34B27B] cursor-pointer",
 											].join(" ")}
 										>
-											{isCapturing ? t("pressKey") : formatBinding(draft[action], isMac)}
+											{isCapturing
+												? t("pressKey")
+												: formatBinding(draft[action], isMac, tk("editor.space"))}
 										</button>
 									</div>
 									{hasConflict && conflict?.conflictWith.type === "configurable" && (
@@ -213,7 +216,7 @@ export function ShortcutsConfigDialog() {
 									{t(`fixedActions.${i18nKey}`, { defaultValue: label })}
 								</span>
 								<kbd className="px-2 py-1 bg-white/5 border border-white/10 rounded text-xs font-mono text-slate-400 min-w-[90px] text-center">
-									{display}
+									{display.replace("Scroll", tk("editor.scroll"))}
 								</kbd>
 							</div>
 						))}

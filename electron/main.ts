@@ -16,6 +16,7 @@ import {
 } from "electron";
 import { ShortcutBinding } from "../src/lib/shortcuts";
 import {
+	languageChanged,
 	listenToBrowsers,
 	onRecordingStateChanged,
 	openLibrary,
@@ -25,14 +26,15 @@ import {
 } from "./clipkeep";
 // Next, so that it also guards every request answered below.
 import { guardRequests } from "./clipkeep/guard";
-import { openLog, startLogSession } from "./clipkeep/log";
+import { log, openLog, startLogSession } from "./clipkeep/log";
+import { getSettings } from "./clipkeep/settings";
 import { forgetInstall } from "./clipkeep/updates";
 import {
 	loadAndRegisterGlobalShortcut,
 	registerOpenAppShortcut,
 	unregisterAllGlobalShortcuts,
 } from "./globalShortcut";
-import { mainT, setMainLocale } from "./i18n";
+import { mainT, say, setMainLocale } from "./i18n";
 import {
 	adoptFinishedRecording,
 	getSelectedDesktopSource,
@@ -382,9 +384,9 @@ function setupApplicationMenu() {
 							role: "minimize",
 							label: mainT("common", "actions.minimize") || "Minimize",
 						},
-						{ role: "zoom" },
+						{ role: "zoom", label: say("tray.zoomWindow") },
 						{ type: "separator" },
-						{ role: "front" },
+						{ role: "front", label: say("tray.bringToFront") },
 					]
 				: [
 						{
@@ -423,7 +425,10 @@ function getTrayIcon(filename: string, size: number) {
 		});
 }
 
+let trayShowsRecording = false;
+
 function updateTrayMenu(recording: boolean = false) {
+	trayShowsRecording = recording;
 	if (!tray) return;
 	const trayIcon = recording ? recordingTrayIcon : defaultTrayIcon;
 	const trayToolTip = recording
@@ -443,16 +448,16 @@ function updateTrayMenu(recording: boolean = false) {
 				},
 			]
 		: [
-				{ label: "Record area", click: () => runCapture("recordArea") },
-				{ label: "Record screen", click: () => runCapture("recordScreen") },
-				{ label: "Screenshot area", click: () => runCapture("screenshotArea") },
-				{ label: "Screenshot screen", click: () => runCapture("screenshotScreen") },
+				{ label: say("tray.recordArea"), click: () => runCapture("recordArea") },
+				{ label: say("tray.recordScreen"), click: () => runCapture("recordScreen") },
+				{ label: say("tray.screenshotArea"), click: () => runCapture("screenshotArea") },
+				{ label: say("tray.screenshotScreen"), click: () => runCapture("screenshotScreen") },
 				{ type: "separator" },
-				{ label: "Library", click: () => openLibrary("captures") },
-				{ label: "Settings", click: () => openLibrary("settings") },
-				{ label: "Open problem log", click: () => void openLog() },
+				{ label: say("library.title"), click: () => openLibrary("captures") },
+				{ label: say("library.settings"), click: () => openLibrary("settings") },
+				{ label: say("tray.openLog"), click: () => void openLog() },
 				{
-					label: "Show recorder bar",
+					label: say("tray.showBar"),
 					click: () => {
 						showMainWindow();
 					},
@@ -507,9 +512,9 @@ async function mayReplaceEditor(): Promise<boolean> {
 	if (!editorWindow || editorWindow.isDestroyed() || !editorHasUnsavedChanges) return true;
 	const { response } = await dialog.showMessageBox(editorWindow, {
 		type: "question",
-		message: "Open this and lose your unsaved edits?",
-		detail: "Another recording is open in the editor with changes you haven't saved.",
-		buttons: ["Keep editing", "Discard and open"],
+		message: say("editor.replace"),
+		detail: say("editor.replaceHint"),
+		buttons: [say("annotate.keepEditing"), say("editor.discardAndOpen")],
 		defaultId: 0,
 		cancelId: 0,
 	});
@@ -608,9 +613,9 @@ function createEditorWindowWrapper() {
 		void dialog
 			.showMessageBox({
 				type: "question",
-				message: "The editor isn't responding. Close it and lose your unsaved edits?",
-				detail: "It may only be busy, for example with an export.",
-				buttons: ["Wait", "Close without saving"],
+				message: say("editor.stuck"),
+				detail: say("editor.stuckHint"),
+				buttons: [say("editor.wait"), say("annotate.closeAnyway")],
 				defaultId: 0,
 				cancelId: 0,
 			})
@@ -760,9 +765,15 @@ app.whenReady().then(async () => {
 	}
 
 	ipcMain.handle("set-locale", (_, locale: string) => {
-		setMainLocale(locale);
+		// Every window passes it on when it opens.
+		if (!setMainLocale(locale)) return;
+		log("INFO", "app", `The language is ${locale}`);
 		setupApplicationMenu();
-		updateTrayMenu();
+		updateTrayMenu(trayShowsRecording);
+		languageChanged(locale);
+		if (editorWindow && !editorWindow.isDestroyed()) {
+			editorWindow.setTitle(say("editor.windowTitle"));
+		}
 	});
 
 	ipcMain.handle("update-global-shortcut", (_, binding: ShortcutBinding) => {
@@ -770,6 +781,7 @@ app.whenReady().then(async () => {
 		return { success };
 	});
 
+	setMainLocale(getSettings().language);
 	createTray();
 	updateTrayMenu();
 	setupApplicationMenu();

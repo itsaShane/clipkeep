@@ -1,3 +1,4 @@
+import { say } from "@/i18n/loader";
 import "pixi.js/unsafe-eval";
 import {
 	Application,
@@ -2018,7 +2019,7 @@ const VideoPlayback = forwardRef<VideoPlaybackRef, VideoPlaybackProps>(
 							forceResolveDuration(e.currentTarget);
 						}
 					}}
-					onError={() => onError("Failed to load video")}
+					onError={() => onError(say("editor.videoNotLoaded"))}
 				/>
 				{supplementalAudioPath && (
 					<audio ref={supplementalAudioRef} src={supplementalAudioPath} preload="auto" />

@@ -7,7 +7,8 @@
 		"openVideoFile": "Abrir archivo de video",
 		"openProject": "Abrir proyecto",
 		"useVerticalTray": "Usar bandeja vertical",
-		"useHorizontalTray": "Usar bandeja horizontal"
+		"useHorizontalTray": "Usar bandeja horizontal",
+		"openStudio": "Abrir el editor"
 	},
 	"audio": {
 		"enableSystemAudio": "Activar audio del sistema",
@@ -32,6 +33,9 @@
 		"loading": "Cargando fuentes...",
 		"screens": "Pantallas ({{count}})",
 		"windows": "Ventanas ({{count}})",
+		"emptyTitle": "No se encontraron pantallas ni ventanas",
+		"emptyDescription": "Si acabas de dar permiso para grabar la pantalla, recarga este selector. En macOS quizá tengas que volver a abrir ClipKeep.",
+		"loadFailedDescription": "ClipKeep no pudo cargar las fuentes de captura. Recarga este selector e inténtalo de nuevo.",
 		"defaultSourceName": "Pantalla"
 	},
 	"recording": {

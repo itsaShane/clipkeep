@@ -7,7 +7,8 @@
 		"openVideoFile": "فتح ملف فيديو",
 		"openProject": "فتح مشروع",
 		"useVerticalTray": "استخدام الشريط العمودي",
-		"useHorizontalTray": "استخدام الشريط الأفقي"
+		"useHorizontalTray": "استخدام الشريط الأفقي",
+		"openStudio": "فتح المحرر"
 	},
 	"audio": {
 		"enableSystemAudio": "تفعيل صوت النظام",
@@ -24,10 +25,17 @@
 		"noneFound": "لم يتم العثور على كاميرا",
 		"unavailable": "الكاميرا غير متوفرة"
 	},
+	"cursor": {
+		"useEditableCursor": "استخدام مؤشر قابل للتحرير",
+		"useSystemCursor": "استخدام مؤشر النظام"
+	},
 	"sourceSelector": {
 		"loading": "جاري تحميل المصادر...",
 		"screens": "الشاشات ({{count}})",
 		"windows": "النوافذ ({{count}})",
+		"emptyTitle": "لم يتم العثور على شاشات أو نوافذ",
+		"emptyDescription": "إذا منحت إذن تسجيل الشاشة للتو، فأعد تحميل هذه القائمة. على macOS قد تحتاج إلى إعادة فتح ClipKeep.",
+		"loadFailedDescription": "لم يتمكن ClipKeep من تحميل مصادر الالتقاط. أعد تحميل هذه القائمة وحاول مرة أخرى.",
 		"defaultSourceName": "الشاشة"
 	},
 	"recording": {
@@ -38,9 +46,5 @@
 		"description": "اكتشفنا أن {{language}} هي لغة نظامك. هل تريد تبديل ClipKeep إلى {{language}}؟",
 		"switch": "التبديل إلى {{language}}",
 		"keepDefault": "الاحتفاظ باللغة الحالية"
-	},
-	"cursor": {
-		"useEditableCursor": "استخدام مؤشر قابل للتحرير",
-		"useSystemCursor": "استخدام مؤشر النظام"
 	}
 }

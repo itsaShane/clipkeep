@@ -93,13 +93,13 @@ const FONT_FAMILIES: Array<
 
 const FONT_SIZES = [12, 14, 16, 18, 20, 24, 28, 32, 36, 40, 48, 56, 64, 72, 80, 96, 128];
 
-const FIGURE_OPTIONS: Record<FigureKind, { label: string; icon: ReactNode }> = {
-	arrow: { label: "Arrow", icon: <ArrowUpRight className="h-4 w-4" /> },
-	rectangle: { label: "Box", icon: <Square className="h-4 w-4" /> },
-	ellipse: { label: "Circle", icon: <Circle className="h-4 w-4" /> },
-	highlight: { label: "Highlight", icon: <Highlighter className="h-4 w-4" /> },
-	step: { label: "Step", icon: <Hash className="h-4 w-4" /> },
-	spotlight: { label: "Spotlight", icon: <Focus className="h-4 w-4" /> },
+const FIGURE_OPTIONS: Record<FigureKind, { labelKey: string; icon: ReactNode }> = {
+	arrow: { labelKey: "annotate.arrow", icon: <ArrowUpRight className="h-4 w-4" /> },
+	rectangle: { labelKey: "editor.box", icon: <Square className="h-4 w-4" /> },
+	ellipse: { labelKey: "annotate.ellipse", icon: <Circle className="h-4 w-4" /> },
+	highlight: { labelKey: "editor.highlight", icon: <Highlighter className="h-4 w-4" /> },
+	step: { labelKey: "editor.step", icon: <Hash className="h-4 w-4" /> },
+	spotlight: { labelKey: "annotate.spotlight", icon: <Focus className="h-4 w-4" /> },
 };
 
 export function AnnotationSettingsPanel({
@@ -113,6 +113,7 @@ export function AnnotationSettingsPanel({
 	onDelete,
 }: AnnotationSettingsPanelProps) {
 	const t = useScopedT("settings");
+	const tk = useScopedT("clipkeep");
 	const figureKind = annotation.figureData?.kind ?? "arrow";
 	const fileInputRef = useRef<HTMLInputElement>(null);
 	const fontStyleLabels: Record<string, string> = {
@@ -174,7 +175,7 @@ export function AnnotationSettingsPanel({
 
 		reader.onerror = () => {
 			toast.error(t("annotation.failedImageUpload"), {
-				description: "There was an error reading the file.",
+				description: t("imageUpload.errorReading"),
 			});
 		};
 
@@ -226,7 +227,7 @@ export function AnnotationSettingsPanel({
 							>
 								<path d="M4 12h16m0 0l-6-6m6 6l-6 6" strokeLinecap="round" strokeLinejoin="round" />
 							</svg>
-							Shape
+							{tk("editor.shape")}
 						</TabsTrigger>
 					</TabsList>
 
@@ -297,7 +298,7 @@ export function AnnotationSettingsPanel({
 
 							<div>
 								<label className="mb-2 block text-xs font-medium text-slate-200">
-									{t("annotation.textAnimation")}
+									{t("textAnimation.title")}
 								</label>
 								<Select
 									value={normalizeTextAnimation(annotation.style.textAnimation)}
@@ -306,7 +307,7 @@ export function AnnotationSettingsPanel({
 									}
 								>
 									<SelectTrigger className="h-9 w-full border-white/10 bg-white/5 text-xs text-slate-200">
-										<SelectValue placeholder={t("annotation.selectAnimation")} />
+										<SelectValue placeholder={t("textAnimation.selectAnimation")} />
 									</SelectTrigger>
 									<SelectContent className="max-h-[240px] border-white/10 bg-[#1a1a1c] text-slate-200">
 										{TEXT_ANIMATION_OPTIONS.map((option) => (
@@ -326,7 +327,7 @@ export function AnnotationSettingsPanel({
 								>
 									<ToggleGroupItem
 										value="bold"
-										aria-label="Toggle bold"
+										aria-label={tk("editor.bold")}
 										data-state={annotation.style.fontWeight === "bold" ? "on" : "off"}
 										onClick={() =>
 											onStyleChange({
@@ -339,7 +340,7 @@ export function AnnotationSettingsPanel({
 									</ToggleGroupItem>
 									<ToggleGroupItem
 										value="italic"
-										aria-label="Toggle italic"
+										aria-label={tk("editor.italic")}
 										data-state={annotation.style.fontStyle === "italic" ? "on" : "off"}
 										onClick={() =>
 											onStyleChange({
@@ -352,7 +353,7 @@ export function AnnotationSettingsPanel({
 									</ToggleGroupItem>
 									<ToggleGroupItem
 										value="underline"
-										aria-label="Toggle underline"
+										aria-label={tk("editor.underline")}
 										data-state={annotation.style.textDecoration === "underline" ? "on" : "off"}
 										onClick={() =>
 											onStyleChange({
@@ -373,7 +374,7 @@ export function AnnotationSettingsPanel({
 								>
 									<ToggleGroupItem
 										value="left"
-										aria-label="Align left"
+										aria-label={tk("editor.alignLeft")}
 										onClick={() => onStyleChange({ textAlign: "left" })}
 										className="h-8 w-8 data-[state=on]:bg-[#34B27B] data-[state=on]:text-white text-slate-400 hover:bg-white/5 hover:text-slate-200"
 									>
@@ -381,7 +382,7 @@ export function AnnotationSettingsPanel({
 									</ToggleGroupItem>
 									<ToggleGroupItem
 										value="center"
-										aria-label="Align center"
+										aria-label={tk("editor.alignCenter")}
 										onClick={() => onStyleChange({ textAlign: "center" })}
 										className="h-8 w-8 data-[state=on]:bg-[#34B27B] data-[state=on]:text-white text-slate-400 hover:bg-white/5 hover:text-slate-200"
 									>
@@ -389,7 +390,7 @@ export function AnnotationSettingsPanel({
 									</ToggleGroupItem>
 									<ToggleGroupItem
 										value="right"
-										aria-label="Align right"
+										aria-label={tk("editor.alignRight")}
 										onClick={() => onStyleChange({ textAlign: "right" })}
 										className="h-8 w-8 data-[state=on]:bg-[#34B27B] data-[state=on]:text-white text-slate-400 hover:bg-white/5 hover:text-slate-200"
 									>
@@ -507,11 +508,7 @@ export function AnnotationSettingsPanel({
 
 						{annotation.content && annotation.content.startsWith("data:image") && (
 							<div className="rounded-lg border border-white/10 overflow-hidden bg-white/5 p-2">
-								<img
-									src={annotation.content}
-									alt="Uploaded annotation"
-									className="w-full h-auto rounded-md"
-								/>
+								<img src={annotation.content} alt="" className="w-full h-auto rounded-md" />
 							</div>
 						)}
 
@@ -545,7 +542,7 @@ export function AnnotationSettingsPanel({
 										)}
 									>
 										{FIGURE_OPTIONS[kind].icon}
-										{FIGURE_OPTIONS[kind].label}
+										{tk(FIGURE_OPTIONS[kind].labelKey)}
 									</button>
 								);
 							})}
@@ -553,7 +550,7 @@ export function AnnotationSettingsPanel({
 
 						{figureKind === "step" && (
 							<label className="flex items-center justify-between gap-3 text-xs font-medium text-slate-200">
-								Number
+								{tk("editor.number")}
 								<input
 									type="number"
 									min={1}
@@ -648,7 +645,9 @@ export function AnnotationSettingsPanel({
 
 						{figureKind !== "spotlight" && (
 							<div>
-								<label className="text-xs font-medium text-slate-200 mb-2 block">Colour</label>
+								<label className="text-xs font-medium text-slate-200 mb-2 block">
+									{tk("annotate.colour")}
+								</label>
 								<Popover>
 									<PopoverTrigger asChild>
 										<Button
@@ -689,7 +688,7 @@ export function AnnotationSettingsPanel({
 
 				<div className="flex items-center justify-between gap-3">
 					<label htmlFor="annotation-pinned" className="text-xs font-medium text-slate-200">
-						Move with zooms
+						{tk("editor.moveWithZooms")}
 					</label>
 					<Switch
 						id="annotation-pinned"
@@ -707,7 +706,7 @@ export function AnnotationSettingsPanel({
 						className="w-full gap-2 bg-white/5 text-slate-200 border border-white/10 hover:bg-white/10 hover:border-white/20 transition-all"
 					>
 						<Copy className="w-4 h-4" />
-						Duplicate
+						{tk("editor.duplicate")}
 					</Button>
 
 					<Button

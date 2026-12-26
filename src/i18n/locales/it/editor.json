@@ -3,6 +3,7 @@
 		"title": "Torna al registratore"
 	},
 	"loadingVideo": "Caricamento video...",
+	"loadingEditor": "Caricamento dell'editor...",
 	"errors": {
 		"noVideoLoaded": "Nessun video caricato",
 		"videoNotReady": "Video non pronto",
@@ -58,5 +59,20 @@
 		"noAudio": "Questo video non contiene audio utilizzabile per la trascrizione.",
 		"failed": "Impossibile generare i sottotitoli.",
 		"truncated": "Sono stati trascritti solo i primi {{minutes}} minuti."
+	},
+	"emptyState": {
+		"title": "Nessun progetto aperto",
+		"description": "Importa un video per iniziare, o carica un progetto ClipKeep esistente.",
+		"importVideoButton": "Importa file video…",
+		"loadProjectButton": "Carica progetto…",
+		"supportedFormats": "Formati supportati: MP4, MOV, WebM, MKV, AVI, M4V, WMV",
+		"dragDropHint": "oppure trascina qui un file di progetto .openscreen",
+		"dropOverlay": "Rilascia il file di progetto per aprirlo",
+		"dropErrors": {
+			"unsupportedFormatTitle": "Formato non supportato",
+			"unsupportedFormatMessage": "Qui si possono rilasciare solo file di progetto .openscreen. Per importare un video, usa il pulsante \"Importa file video…\" in questa schermata.",
+			"couldNotOpenTitle": "Impossibile aprire il file",
+			"couldNotOpenMessage": "Impossibile aprire il file di progetto. Il video a cui fa riferimento potrebbe essere stato spostato o eliminato."
+		}
 	}
 }

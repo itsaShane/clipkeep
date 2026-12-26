@@ -28,7 +28,6 @@ import { useAudioPeaks } from "@/hooks/useAudioPeaks";
 import { matchesShortcut } from "@/lib/shortcuts";
 import { cn } from "@/lib/utils";
 import { ASPECT_RATIOS, type AspectRatio, getAspectRatioLabel } from "@/utils/aspectRatioUtils";
-import { formatShortcut } from "@/utils/platformUtils";
 import type { AnnotationRegion, SpeedRegion, TrimRegion, ZoomRegion } from "../types";
 import BackgroundWaveform from "./BackgroundWaveform";
 import Item from "./Item";
@@ -928,6 +927,7 @@ export default function TimelineEditor({
 	captionsLabel,
 }: TimelineEditorProps) {
 	const t = useScopedT("timeline");
+	const tk = useScopedT("clipkeep");
 	const totalMs = useMemo(() => Math.max(0, Math.round(videoDuration * 1000)), [videoDuration]);
 	const currentTimeMs = useMemo(() => Math.round(currentTime * 1000), [currentTime]);
 	const timelineScale = useMemo(() => calculateTimelineScale(videoDuration), [videoDuration]);
@@ -942,18 +942,8 @@ export default function TimelineEditor({
 	const [range, setRange] = useState<Range>(() => createInitialRange(totalMs));
 	const [keyframes, setKeyframes] = useState<{ id: string; time: number }[]>([]);
 	const [selectedKeyframeId, setSelectedKeyframeId] = useState<string | null>(null);
-	const [scrollLabels, setScrollLabels] = useState({
-		pan: "Scroll",
-		zoom: "Ctrl + Scroll",
-	});
 	const timelineContainerRef = useRef<HTMLDivElement>(null);
 	const { shortcuts: keyShortcuts, isMac } = useShortcuts();
-
-	useEffect(() => {
-		formatShortcut(["mod", "Scroll"]).then((zoom) => {
-			setScrollLabels({ pan: "Scroll", zoom });
-		});
-	}, []);
 
 	const addKeyframe = useCallback(() => {
 		if (totalMs === 0) return;
@@ -1455,12 +1445,10 @@ export default function TimelineEditor({
 				</div>
 				<div className="text-center">
 					<p className="text-sm font-medium text-slate-300">
-						{hasVideoSource ? "Loading Timeline" : "No Video Loaded"}
+						{hasVideoSource ? tk("editor.loadingTimeline") : t("emptyState.noVideo")}
 					</p>
 					<p className="text-xs text-slate-500 mt-1">
-						{hasVideoSource
-							? "Video opened, waiting for duration metadata"
-							: "Drag and drop a video to start editing"}
+						{hasVideoSource ? tk("editor.waitingForLength") : t("emptyState.dragAndDrop")}
 					</p>
 				</div>
 			</div>
@@ -1573,7 +1561,9 @@ export default function TimelineEditor({
 								size="sm"
 								className="h-7 px-2 rounded-lg text-[11px] text-slate-400 hover:text-slate-200 hover:bg-white/[0.07] transition-all gap-1"
 							>
-								<span className="font-medium">{getAspectRatioLabel(aspectRatio)}</span>
+								<span className="font-medium">
+									{getAspectRatioLabel(aspectRatio, tk("editor.original"))}
+								</span>
 								<ChevronDown className="w-3 h-3" />
 							</Button>
 						</DropdownMenuTrigger>
@@ -1584,7 +1574,7 @@ export default function TimelineEditor({
 									onClick={() => onAspectRatioChange(ratio)}
 									className="text-slate-300 hover:text-white hover:bg-white/10 cursor-pointer flex items-center justify-between gap-3"
 								>
-									<span>{getAspectRatioLabel(ratio)}</span>
+									<span>{getAspectRatioLabel(ratio, tk("editor.original"))}</span>
 									{aspectRatio === ratio && <Check className="w-3 h-3 text-[#34B27B]" />}
 								</DropdownMenuItem>
 							))}
@@ -1595,13 +1585,13 @@ export default function TimelineEditor({
 				<div className="hidden md:flex items-center gap-3 text-[10px] text-slate-500 font-medium">
 					<span className="flex items-center gap-1.5">
 						<kbd className="px-1.5 py-0.5 bg-white/5 border border-white/10 rounded text-[#34B27B] font-sans">
-							{scrollLabels.pan}
+							{tk("editor.scroll")}
 						</kbd>
 						<span>{t("labels.pan")}</span>
 					</span>
 					<span className="flex items-center gap-1.5">
 						<kbd className="px-1.5 py-0.5 bg-white/5 border border-white/10 rounded text-[#34B27B] font-sans">
-							{scrollLabels.zoom}
+							{isMac ? "⌘" : "Ctrl"} + {tk("editor.scroll")}
 						</kbd>
 						<span>{t("labels.zoom")}</span>
 					</span>

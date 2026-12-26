@@ -2,20 +2,15 @@
 	"zoom": {
 		"previewHold": "اضغط مع الاستمرار لمعاينة تأثير التكبير",
 		"level": "مستوى التكبير",
+		"customScale": "تكبير مخصص",
 		"selectRegion": "حدد منطقة التكبير للتعديل",
 		"deleteZoom": "حذف التكبير",
 		"focusMode": {
 			"title": "وضع التركيز",
 			"manual": "يدوي",
 			"auto": "تلقائي",
-			"autoDescription": "الكاميرا تتبع موضع المؤشر المسجل"
-		},
-		"customScale": "تكبير مخصص",
-		"position": {
-			"title": "موضع التركيز",
-			"x": "X (%)",
-			"y": "Y (%)",
-			"hint": "0 = أقصى اليسار / الأعلى، 100 = أقصى اليمين / الأسفل"
+			"autoDescription": "الكاميرا تتبع موضع المؤشر المسجل",
+			"lockedDisclaimer": "يتحكم فيه التركيز التلقائي العام في المخطط الزمني. أوقفه لضبط كل تكبير على حدة."
 		},
 		"threeD": {
 			"title": "دوران ثلاثي الأبعاد",
@@ -24,6 +19,12 @@
 				"left": "يسار",
 				"right": "يمين"
 			}
+		},
+		"position": {
+			"title": "موضع التركيز",
+			"x": "X (%)",
+			"y": "Y (%)",
+			"hint": "0 = أقصى اليسار / الأعلى، 100 = أقصى اليمين / الأسفل"
 		}
 	},
 	"speed": {
@@ -43,9 +44,9 @@
 		"pictureInPicture": "صورة داخل صورة",
 		"verticalStack": "تكدس عمودي",
 		"dualFrame": "إطار مزدوج",
+		"noWebcam": "بدون كاميرا",
 		"webcamShape": "شكل الكاميرا",
 		"webcamSize": "حجم كاميرا الويب",
-		"noWebcam": "بدون كاميرا",
 		"mirrorWebcam": "عكس كاميرا الويب",
 		"reactiveWebcam": "تصغير عند التكبير",
 		"reactiveWebcamDescription": "تتقلص الكاميرا بسلاسة أثناء تكبير الفيديو حتى لا تعيق الرؤية."
@@ -92,7 +93,7 @@
 		"title": "دقة التصدير",
 		"low": "720p",
 		"medium": "1080p",
-		"high": "Source"
+		"high": "المصدر"
 	},
 	"gifSettings": {
 		"frameRate": "معدل إطارات GIF",
@@ -132,8 +133,6 @@
 		"textPlaceholder": "أدخل النص هنا...",
 		"fontStyle": "نمط الخط",
 		"selectStyle": "حدد النمط",
-		"textAnimation": "تحريك النص",
-		"selectAnimation": "حدد الحركة",
 		"size": "الحجم",
 		"customFonts": "خطوط مخصصة",
 		"textColor": "لون النص",
@@ -180,6 +179,17 @@
 		"modern": "حديث",
 		"clean": "نظيف"
 	},
+	"textAnimation": {
+		"title": "تحريك النص",
+		"selectAnimation": "حدد الحركة",
+		"none": "بدون",
+		"fade": "تلاشٍ",
+		"rise": "صعود",
+		"pop": "ظهور مفاجئ",
+		"slideLeft": "انزلاق لليسار",
+		"typewriter": "آلة كاتبة",
+		"pulse": "نبض"
+	},
 	"customFont": {
 		"dialogTitle": "إضافة خط Google",
 		"urlLabel": "رابط استيراد خطوط Google",
@@ -205,7 +215,8 @@
 		"smoothing": "التنعيم",
 		"motionBlur": "ضبابية الحركة",
 		"clickBounce": "ارتداد النقر",
-		"clipToBounds": "القص ضمن اللوحة"
+		"clipToBounds": "القص ضمن اللوحة",
+		"clipToBoundsDescription": "يُبقي المؤشر داخل إطار الفيديو. أوقفه ليتمكن المؤشر من تجاوز الحواف، وهذا مفيد عند التكبير أو التحريك."
 	},
 	"language": {
 		"title": "اللغة"

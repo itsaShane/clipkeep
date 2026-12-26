@@ -3,6 +3,7 @@ import os from "node:os";
 import path from "node:path";
 import { inspect } from "node:util";
 import { app, crashReporter, dialog, ipcMain, shell, type WebContents } from "electron";
+import { inEnglish, say } from "../i18n";
 import { cleanLogText, failureReason, formatLogEntry, type LogLevel } from "./logText";
 
 /**
@@ -106,7 +107,7 @@ function captureFailedRequests() {
 					log("DEBUG", "request", `${channel} took ${took} ms`);
 				}
 				const reason = failureReason(result);
-				if (reason) log("WARN", "request", `${channel} failed: ${reason}`);
+				if (reason) log("WARN", "request", `${channel} failed: ${inEnglish(reason)}`);
 				return result;
 			} catch (error) {
 				log("ERROR", "request", `${channel} threw:`, error);
@@ -278,9 +279,9 @@ export async function openLog(): Promise<string> {
 export async function saveLogCopy(): Promise<string | null> {
 	const day = new Date().toLocaleDateString("sv-SE");
 	const { canceled, filePath } = await dialog.showSaveDialog({
-		title: "Save a copy of the problem log",
+		title: say("capture.saveLog"),
 		defaultPath: path.join(app.getPath("downloads"), `ClipKeep log ${day}.txt`),
-		filters: [{ name: "Text", extensions: ["txt"] }],
+		filters: [{ name: say("capture.textFile"), extensions: ["txt"] }],
 	});
 	if (canceled || !filePath) return null;
 	await fs.promises.writeFile(filePath, readLog(), "utf-8");

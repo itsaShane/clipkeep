@@ -7,7 +7,8 @@
 		"openVideoFile": "Открыть видеофайл",
 		"openProject": "Открыть проект",
 		"useVerticalTray": "Использовать вертикальную панель",
-		"useHorizontalTray": "Использовать горизонтальную панель"
+		"useHorizontalTray": "Использовать горизонтальную панель",
+		"openStudio": "Открыть редактор"
 	},
 	"audio": {
 		"enableSystemAudio": "Включить системное аудио",
@@ -24,10 +25,17 @@
 		"noneFound": "Камера не найдена",
 		"unavailable": "Камера недоступна"
 	},
+	"cursor": {
+		"useEditableCursor": "Использовать редактируемый курсор",
+		"useSystemCursor": "Использовать системный курсор"
+	},
 	"sourceSelector": {
 		"loading": "Загрузка источников...",
 		"screens": "Экраны ({{count}})",
 		"windows": "Окна ({{count}})",
+		"emptyTitle": "Экраны и окна не найдены",
+		"emptyDescription": "Если вы только что разрешили запись экрана, обновите этот список. На macOS может понадобиться открыть ClipKeep заново.",
+		"loadFailedDescription": "ClipKeep не удалось загрузить источники. Обновите этот список и попробуйте снова.",
 		"defaultSourceName": "Экран"
 	},
 	"recording": {
@@ -38,9 +46,5 @@
 		"description": "Мы обнаружили {{language}} как системный язык. Хотите переключить ClipKeep на {{language}}?",
 		"switch": "Переключить на {{language}}",
 		"keepDefault": "Оставить текущий язык"
-	},
-	"cursor": {
-		"useEditableCursor": "Использовать редактируемый курсор",
-		"useSystemCursor": "Использовать системный курсор"
 	}
 }

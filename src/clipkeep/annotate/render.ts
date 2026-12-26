@@ -1,3 +1,4 @@
+import { say } from "@/i18n/loader";
 import type { Rect } from "../types";
 import {
 	type AnnotationDoc,
@@ -252,7 +253,7 @@ export function addBelow(
 	joined.height = kept.height + added.height;
 	if (joined.height > MAX_HEIGHT) return null;
 	const ctx = joined.getContext("2d");
-	if (!ctx) throw new Error("The image couldn't be drawn");
+	if (!ctx) throw new Error(say("annotate.imageNotDrawn"));
 	// Beside the narrower of the two. See-through would turn black in many programs.
 	ctx.fillStyle = "#ffffff";
 	if (kept.width < joined.width) {
@@ -278,7 +279,7 @@ export function addBelow(
 export async function renderPng(doc: AnnotationDoc): Promise<ArrayBuffer> {
 	const full = document.createElement("canvas");
 	const ctx = full.getContext("2d");
-	if (!ctx || !doc.sheet) throw new Error("The image couldn't be drawn");
+	if (!ctx || !doc.sheet) throw new Error(say("annotate.imageNotDrawn"));
 	full.width = doc.sheet.picture.width;
 	full.height = doc.sheet.picture.height;
 	drawDoc(ctx, doc);
@@ -291,6 +292,6 @@ export async function renderPng(doc: AnnotationDoc): Promise<ArrayBuffer> {
 		output.getContext("2d")?.drawImage(full, -doc.crop.x, -doc.crop.y);
 	}
 	const blob = await new Promise<Blob | null>((resolve) => output.toBlob(resolve, "image/png"));
-	if (!blob) throw new Error("The image couldn't be saved");
+	if (!blob) throw new Error(say("annotate.imageNotSaved"));
 	return blob.arrayBuffer();
 }

@@ -3,6 +3,7 @@ import { fileURLToPath } from "node:url";
 import { BrowserWindow, type Display, screen } from "electron";
 import type { LibraryView, Rect } from "../../src/clipkeep/types";
 import { wholePixels } from "../hudPosition";
+import { say } from "../i18n";
 import { stayOnTop } from "./windowsApi";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
@@ -164,7 +165,7 @@ function createAppWindow(
 }
 
 export const createLibraryWindow = (view: LibraryView) =>
-	createAppWindow("library", "ClipKeep library", 1080, 740, view);
+	createAppWindow("library", say("library.windowTitle"), 1080, 740, view);
 
 export const createAnnotateWindow = (name: string) =>
 	createAppWindow("annotate", `${name} - ClipKeep`, 1320, 820);

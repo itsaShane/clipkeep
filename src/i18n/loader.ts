@@ -1,4 +1,10 @@
-import { DEFAULT_LOCALE, I18N_NAMESPACES, type I18nNamespace, type Locale } from "./config";
+import {
+	DEFAULT_LOCALE,
+	I18N_NAMESPACES,
+	type I18nNamespace,
+	LOCALE_STORAGE_KEY,
+	type Locale,
+} from "./config";
 
 type MessageMap = Record<string, unknown>;
 type LocaleValidationError = {
@@ -123,3 +129,21 @@ export function translate(
 	if (value == null) return `${namespace}.${key}`;
 	return interpolate(value, vars);
 }
+
+/** The language that was chosen. Every window reads the same one. */
+export function getStoredLocale(): Locale {
+	try {
+		const stored = localStorage.getItem(LOCALE_STORAGE_KEY);
+		if (stored && isAvailableLocale(stored)) return stored;
+	} catch {
+		// localStorage may be unavailable
+	}
+	return DEFAULT_LOCALE;
+}
+
+/** ClipKeep's own texts, for code that isn't part of a React component. */
+export const say = (key: string, vars?: Record<string, string | number>) =>
+	translate(getStoredLocale(), "clipkeep", key, vars);
+
+/** For windows that are mostly text. The editor's timeline always runs from left to right. */
+export const directionOf = (locale: Locale) => (locale === "ar" ? "rtl" : "ltr");

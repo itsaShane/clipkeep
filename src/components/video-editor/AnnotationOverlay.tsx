@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { Rnd } from "react-rnd";
+import { useScopedT } from "@/contexts/I18nContext";
 import { getTextAnimationState } from "@/lib/annotationTextAnimation";
 import { figureOpacity } from "@/lib/figureStyle";
 import { cn } from "@/lib/utils";
@@ -57,6 +58,7 @@ export function AnnotationOverlay({
 		});
 	}, [committedHeight, committedWidth, committedX, committedY]);
 
+	const t = useScopedT("clipkeep");
 	const { x, y, width, height } = liveRect;
 
 	const renderContent = () => {
@@ -115,7 +117,7 @@ export function AnnotationOverlay({
 					return (
 						<img
 							src={annotation.content}
-							alt="Annotation"
+							alt=""
 							className="w-full h-full object-contain"
 							draggable={false}
 						/>
@@ -123,7 +125,7 @@ export function AnnotationOverlay({
 				}
 				return (
 					<div className="w-full h-full flex items-center justify-center text-slate-400 text-sm">
-						No image
+						{t("editor.noImage")}
 					</div>
 				);
 

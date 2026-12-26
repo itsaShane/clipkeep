@@ -64,7 +64,7 @@ test("only old captures that ClipKeep named go, after a question", async () => {
 	await answer(1);
 	await choice.selectOption("30");
 	await expect.poll(asked).toHaveLength(1);
-	expect((await asked())[0]).toContain("Remove 2 screenshots now?");
+	expect((await asked())[0]).toContain("recordings: 0, screenshots: 2");
 	await expect(choice).toHaveValue("0");
 	expect(left()).toHaveLength(6);
 
@@ -110,7 +110,7 @@ test("pinned, renamed and used recordings stay, and the webcam video goes along"
 	await library.getByLabel("Remove recordings").selectOption("60");
 	await expect.poll(() => fs.existsSync(old)).toBe(false);
 	await expect.poll(() => [webcam, session].some((file) => fs.existsSync(file))).toBe(false);
-	expect((await asked())[0]).toContain("Remove 1 recording now?");
+	expect((await asked())[0]).toContain("recordings: 1, screenshots: 0");
 	expect((await asked())[0]).toContain("can't be brought back");
 	expect(left()).toEqual(["Demo", name("Recording", 3), name("Recording", 4)]);
 

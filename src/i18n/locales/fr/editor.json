@@ -2,6 +2,8 @@
 	"newRecording": {
 		"title": "Retour à l'enregistreur"
 	},
+	"loadingVideo": "Chargement de la vidéo...",
+	"loadingEditor": "Chargement de l'éditeur...",
 	"errors": {
 		"noVideoLoaded": "Aucune vidéo chargée",
 		"videoNotReady": "Vidéo non prête",
@@ -39,8 +41,6 @@
 		"permissionDenied": "Permission d'enregistrement refusée. Veuillez autoriser l'enregistrement d'écran.",
 		"accessibilityAllowAndRetry": "Autorisez l'accès Accessibilité pour ClipKeep, puis appuyez de nouveau sur enregistrer pour lancer le compte à rebours."
 	},
-	"loadingVideo": "Chargement de la vidéo...",
-	"loadingEditor": "Chargement de l'éditeur...",
 	"autoCaptions": {
 		"button": "Sous-titres automatiques",
 		"dialogTitle": "Sous-titres automatiques",

@@ -54,6 +54,7 @@ export default function Item({
 	children,
 }: ItemProps) {
 	const t = useScopedT("timeline");
+	const tk = useScopedT("clipkeep");
 	const { setNodeRef, attributes, listeners, itemStyle, itemContentStyle } = useItem({
 		id,
 		span,
@@ -115,7 +116,7 @@ export default function Item({
 							opacity: 0.9,
 							background: endCapColor,
 						}}
-						title="Resize left"
+						title={tk("editor.resizeStart")}
 					/>
 					<div
 						className={cn(glassStyles.zoomEndCap, glassStyles.right)}
@@ -126,7 +127,7 @@ export default function Item({
 							opacity: 0.9,
 							background: endCapColor,
 						}}
-						title="Resize right"
+						title={tk("editor.resizeEnd")}
 					/>
 					{/* Content */}
 					<div className="relative z-10 flex min-w-0 flex-col items-center justify-center text-white/90 opacity-85 group-hover:opacity-100 transition-opacity select-none overflow-hidden px-3">
@@ -142,7 +143,7 @@ export default function Item({
 									{isAutoFocus && (
 										<MousePointer2
 											className="w-3 h-3 shrink-0 opacity-90"
-											aria-label="Cursor-follow"
+											aria-label={tk("editor.followsCursor")}
 										/>
 									)}
 								</>

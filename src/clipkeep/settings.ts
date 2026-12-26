@@ -6,22 +6,14 @@ export const HOTKEY_ACTIONS = [
 ] as const;
 export type HotkeyAction = (typeof HOTKEY_ACTIONS)[number];
 
-export const HOTKEY_LABELS: Record<HotkeyAction, string> = {
-	screenshotArea: "Screenshot an area",
-	screenshotScreen: "Screenshot the whole screen",
-	recordArea: "Record an area (press again to stop)",
-	recordScreen: "Record the whole screen (press again to stop)",
-};
-
 /** What the Print Screen key does. "windows" leaves it alone. Macs don't have the key. */
-export const PRINT_SCREEN_CHOICES = {
-	windows: "Leave it to Windows",
-	screenshotArea: "Screenshot an area",
-	screenshotScreen: "Screenshot the whole screen",
-	recorder: "Open the recorder bar",
-} as const;
-export type PrintScreenChoice = keyof typeof PRINT_SCREEN_CHOICES;
-export const PRINT_SCREEN_ORDER = Object.keys(PRINT_SCREEN_CHOICES) as PrintScreenChoice[];
+export const PRINT_SCREEN_CHOICES = [
+	"windows",
+	"screenshotArea",
+	"screenshotScreen",
+	"recorder",
+] as const;
+export type PrintScreenChoice = (typeof PRINT_SCREEN_CHOICES)[number];
 
 /** After how many days captures can be removed by themselves. 0 is never. */
 export const REMOVE_AFTER_DAYS = [0, 7, 14, 30, 60, 90, 180, 365];
@@ -45,6 +37,8 @@ export interface ClipKeepSettings {
 	updates: "off" | "tell" | "download";
 	/** The version of the browser extension that last reached the app, or empty if none has. */
 	extensionSeen: string;
+	/** The language of the windows, for what the app says before one is open. Empty until chosen. */
+	language: string;
 }
 
 export const DEFAULT_HOTKEYS: Record<HotkeyAction, string> = {
@@ -71,7 +65,7 @@ export function normalizeSettings(raw: unknown, defaultLibraryDir: string): Clip
 				? value.libraryDir
 				: defaultLibraryDir,
 		hotkeys,
-		printScreen: PRINT_SCREEN_ORDER.find((choice) => choice === value.printScreen) ?? "windows",
+		printScreen: PRINT_SCREEN_CHOICES.find((choice) => choice === value.printScreen) ?? "windows",
 		countdownSeconds: value.countdownSeconds === 3 ? 3 : 0,
 		afterRecording: value.afterRecording === "editor" ? "editor" : "popup",
 		afterScreenshot: value.afterScreenshot === "editor" ? "editor" : "popup",
@@ -82,6 +76,10 @@ export function normalizeSettings(raw: unknown, defaultLibraryDir: string): Clip
 		removeForGood: value.removeForGood === true,
 		updates: value.updates === "tell" || value.updates === "download" ? value.updates : "off",
 		extensionSeen: isVersion(value.extensionSeen) ? value.extensionSeen : "",
+		language:
+			typeof value.language === "string" && /^[a-z]{2}(-[A-Z]{2})?$/.test(value.language)
+				? value.language
+				: "",
 	};
 }
 
@@ -116,8 +114,9 @@ export function acceleratorFromKeyEvent(
 	return [...parts, key].join("+");
 }
 
+/** Empty for a hotkey that is turned off. */
 export function formatAccelerator(accelerator: string, isMac: boolean): string {
-	if (!accelerator) return "Off";
+	if (!accelerator) return "";
 	const names: Record<string, string> = isMac
 		? { CommandOrControl: "⌘", Alt: "⌥", Shift: "⇧", Control: "⌃" }
 		: { CommandOrControl: "Ctrl", Super: "Win" };

@@ -1,4 +1,9 @@
 {
+	"newRecording": {
+		"title": "Volver a la grabadora"
+	},
+	"loadingVideo": "Cargando video...",
+	"loadingEditor": "Cargando editor...",
 	"errors": {
 		"noVideoLoaded": "No hay video cargado",
 		"videoNotReady": "El video no está listo",
@@ -35,11 +40,6 @@
 		"cameraNotFound": "Cámara no encontrada.",
 		"permissionDenied": "Permiso de grabación denegado. Por favor permite la grabación de pantalla.",
 		"accessibilityAllowAndRetry": "Permite el acceso de accesibilidad para ClipKeep y luego pulsa grabar de nuevo para iniciar la cuenta atrás."
-	},
-	"loadingVideo": "Cargando video...",
-	"loadingEditor": "Cargando editor...",
-	"newRecording": {
-		"title": "Volver a la grabadora"
 	},
 	"autoCaptions": {
 		"button": "Subtítulos automáticos",

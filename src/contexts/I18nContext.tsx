@@ -9,7 +9,7 @@ import {
 	useState,
 } from "react";
 import { DEFAULT_LOCALE, type I18nNamespace, LOCALE_STORAGE_KEY, type Locale } from "@/i18n/config";
-import { getAvailableLocales, translate } from "@/i18n/loader";
+import { getAvailableLocales, getStoredLocale, translate } from "@/i18n/loader";
 
 type TranslateVars = Record<string, string | number>;
 
@@ -74,18 +74,8 @@ function getSupportedSystemLocale(): Locale | null {
 	return null;
 }
 
-function getInitialLocale(): Locale {
-	try {
-		const stored = localStorage.getItem(LOCALE_STORAGE_KEY);
-		if (stored && isSupportedLocale(stored)) return stored;
-	} catch {
-		// localStorage may be unavailable
-	}
-	return DEFAULT_LOCALE;
-}
-
 export function I18nProvider({ children }: { children: ReactNode }) {
-	const [locale, setLocaleState] = useState<Locale>(getInitialLocale);
+	const [locale, setLocaleState] = useState<Locale>(getStoredLocale);
 	const [systemLocaleSuggestion, setSystemLocaleSuggestion] = useState<Locale | null>(null);
 	const hasRunSystemLocaleCheckRef = useRef(false);
 
@@ -121,6 +111,8 @@ export function I18nProvider({ children }: { children: ReactNode }) {
 			setSystemLocaleSuggestion(null);
 		};
 		window.addEventListener("storage", follow);
+		// It may have changed while this window was opening.
+		setLocaleState(getStoredLocale());
 		return () => window.removeEventListener("storage", follow);
 	}, []);
 

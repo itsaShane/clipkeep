@@ -1,84 +1,31 @@
 // Lightweight i18n for the Electron main process.
-// Imports the same JSON translation files used by the renderer.
+// Uses the same JSON translation files as the renderer.
 
-import commonAr from "../src/i18n/locales/ar/common.json";
-import dialogsAr from "../src/i18n/locales/ar/dialogs.json";
-import commonEn from "../src/i18n/locales/en/common.json";
-import dialogsEn from "../src/i18n/locales/en/dialogs.json";
-import commonEs from "../src/i18n/locales/es/common.json";
-import dialogsEs from "../src/i18n/locales/es/dialogs.json";
-import commonFr from "../src/i18n/locales/fr/common.json";
-import dialogsFr from "../src/i18n/locales/fr/dialogs.json";
-import commonIt from "../src/i18n/locales/it/common.json";
-import dialogsIt from "../src/i18n/locales/it/dialogs.json";
-import commonJa from "../src/i18n/locales/ja-JP/common.json";
-import dialogsJa from "../src/i18n/locales/ja-JP/dialogs.json";
-import commonKo from "../src/i18n/locales/ko-KR/common.json";
-import dialogsKo from "../src/i18n/locales/ko-KR/dialogs.json";
-import commonRu from "../src/i18n/locales/ru/common.json";
-import dialogsRu from "../src/i18n/locales/ru/dialogs.json";
-import commonTr from "../src/i18n/locales/tr/common.json";
-import dialogsTr from "../src/i18n/locales/tr/dialogs.json";
-import commonVi from "../src/i18n/locales/vi/common.json";
-import dialogsVi from "../src/i18n/locales/vi/dialogs.json";
-import commonZh from "../src/i18n/locales/zh-CN/common.json";
-import dialogsZh from "../src/i18n/locales/zh-CN/dialogs.json";
-import commonZhTw from "../src/i18n/locales/zh-TW/common.json";
-import dialogsZhTw from "../src/i18n/locales/zh-TW/dialogs.json";
-
-type Locale =
-	| "en"
-	| "ar"
-	| "es"
-	| "fr"
-	| "it"
-	| "ja-JP"
-	| "ko-KR"
-	| "ru"
-	| "tr"
-	| "vi"
-	| "zh-CN"
-	| "zh-TW";
-type Namespace = "common" | "dialogs";
+type Namespace = "clipkeep" | "common" | "dialogs" | "editor";
 type MessageMap = Record<string, unknown>;
+type Vars = Record<string, string | number>;
 
-const messages: Record<Locale, Record<Namespace, MessageMap>> = {
-	en: { common: commonEn, dialogs: dialogsEn },
-	ar: { common: commonAr, dialogs: dialogsAr },
-	es: { common: commonEs, dialogs: dialogsEs },
-	fr: { common: commonFr, dialogs: dialogsFr },
-	it: { common: commonIt, dialogs: dialogsIt },
-	"ja-JP": { common: commonJa, dialogs: dialogsJa },
-	"ko-KR": { common: commonKo, dialogs: dialogsKo },
-	ru: { common: commonRu, dialogs: dialogsRu },
-	tr: { common: commonTr, dialogs: dialogsTr },
-	vi: { common: commonVi, dialogs: dialogsVi },
-	"zh-CN": { common: commonZh, dialogs: dialogsZh },
-	"zh-TW": { common: commonZhTw, dialogs: dialogsZhTw },
-};
+const files = import.meta.glob<MessageMap>(
+	"../src/i18n/locales/*/{clipkeep,common,dialogs,editor}.json",
+	{ eager: true, import: "default" },
+);
 
-let currentLocale: Locale = "en";
-
-export function setMainLocale(locale: string) {
-	if (
-		locale === "en" ||
-		locale === "ar" ||
-		locale === "es" ||
-		locale === "fr" ||
-		locale === "it" ||
-		locale === "ja-JP" ||
-		locale === "ko-KR" ||
-		locale === "ru" ||
-		locale === "tr" ||
-		locale === "vi" ||
-		locale === "zh-CN" ||
-		locale === "zh-TW"
-	) {
-		currentLocale = locale;
-	}
+const messages: Record<string, Partial<Record<Namespace, MessageMap>>> = {};
+for (const [path, texts] of Object.entries(files)) {
+	const [locale, file] = path.split("/").slice(-2);
+	messages[locale] = { ...messages[locale], [file.replace(".json", "")]: texts };
 }
 
-export function getMainLocale(): Locale {
+let currentLocale = "en";
+
+/** False when nothing changes. */
+export function setMainLocale(locale: string): boolean {
+	if (!messages[locale] || locale === currentLocale) return false;
+	currentLocale = locale;
+	return true;
+}
+
+export function getMainLocale(): string {
 	return currentLocale;
 }
 
@@ -92,20 +39,51 @@ function getMessageValue(obj: unknown, dotPath: string): string | undefined {
 	return typeof current === "string" ? current : undefined;
 }
 
-function interpolate(str: string, vars?: Record<string, string | number>): string {
+function interpolate(str: string, vars?: Vars): string {
 	if (!vars) return str;
 	return str.replace(/\{\{(\w+)\}\}/g, (_, key: string) => String(vars[key] ?? `{{${key}}}`));
 }
 
-export function mainT(
-	namespace: Namespace,
-	key: string,
-	vars?: Record<string, string | number>,
-): string {
+function translate(locale: string, namespace: Namespace, key: string, vars?: Vars): string {
 	const value =
-		getMessageValue(messages[currentLocale]?.[namespace], key) ??
+		getMessageValue(messages[locale]?.[namespace], key) ??
 		getMessageValue(messages.en?.[namespace], key);
 
 	if (value == null) return `${namespace}.${key}`;
 	return interpolate(value, vars);
+}
+
+/** The English of what was said in another language, because the problem log is in English. */
+const english = new Map<string, string>();
+export const inEnglish = (text: string): string => english.get(text) ?? text;
+
+export function mainT(namespace: Namespace, key: string, vars?: Vars): string {
+	const text = translate(currentLocale, namespace, key, vars);
+	if (currentLocale !== "en") english.set(text, translate("en", namespace, key, vars));
+	return text;
+}
+
+/** ClipKeep's own texts. */
+export const say = (key: string, vars?: Vars): string => mainT("clipkeep", key, vars);
+
+/** An error the person gets to read. The problem log keeps an English text of it, or the detail. */
+export class SaidError extends Error {
+	constructor(
+		private readonly key: string,
+		private readonly vars?: Vars,
+		detail?: string,
+	) {
+		super(detail ?? translate("en", "clipkeep", key, vars));
+	}
+	said() {
+		const text = say(this.key, this.vars);
+		english.set(text, this.message);
+		return text;
+	}
+}
+
+/** What went wrong, in the language of the person where that is possible. */
+export function errorText(error: unknown): string {
+	if (error instanceof SaidError) return error.said();
+	return error instanceof Error ? error.message : String(error);
 }

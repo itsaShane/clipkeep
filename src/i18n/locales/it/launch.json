@@ -7,7 +7,8 @@
 		"openVideoFile": "Apri file video",
 		"openProject": "Apri progetto",
 		"useVerticalTray": "Usa barra verticale",
-		"useHorizontalTray": "Usa barra orizzontale"
+		"useHorizontalTray": "Usa barra orizzontale",
+		"openStudio": "Apri l'editor"
 	},
 	"audio": {
 		"enableSystemAudio": "Abilita audio di sistema",
@@ -32,6 +33,9 @@
 		"loading": "Caricamento sorgenti...",
 		"screens": "Schermi ({{count}})",
 		"windows": "Finestre ({{count}})",
+		"emptyTitle": "Nessuno schermo o finestra",
+		"emptyDescription": "Se hai appena dato il permesso di registrare lo schermo, ricarica questo selettore. Su macOS potresti dover riaprire ClipKeep.",
+		"loadFailedDescription": "ClipKeep non è riuscito a caricare le sorgenti. Ricarica questo selettore e riprova.",
 		"defaultSourceName": "Schermo"
 	},
 	"recording": {

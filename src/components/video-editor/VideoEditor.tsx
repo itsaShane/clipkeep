@@ -26,7 +26,7 @@ import { useI18n, useScopedT } from "@/contexts/I18nContext";
 import { useShortcuts } from "@/contexts/ShortcutsContext";
 import { INITIAL_EDITOR_STATE, useEditorHistory } from "@/hooks/useEditorHistory";
 import { type Locale } from "@/i18n/config";
-import { getAvailableLocales, getLocaleName } from "@/i18n/loader";
+import { getAvailableLocales, getLocaleName, say } from "@/i18n/loader";
 import {
 	type BlurRect,
 	removeBlurKeyframe,
@@ -138,7 +138,7 @@ function isClickInteractionType(interactionType: string | null | undefined) {
 }
 
 interface ExportDiagnostics {
-	formatLabel: "GIF" | "Video";
+	format: ExportFormat;
 	reason?: string;
 	sourcePath?: string | null;
 	width?: number;
@@ -147,6 +147,8 @@ interface ExportDiagnostics {
 	codec?: string;
 	bitrate?: number;
 }
+
+const formatLabel = (format: ExportFormat) => (format === "gif" ? "GIF" : say("library.video"));
 
 function getFileNameForDiagnostics(filePath?: string | null) {
 	if (!filePath) return "unknown";
@@ -165,8 +167,8 @@ function getFileNameForDiagnostics(filePath?: string | null) {
 
 function buildExportDiagnosticMessage(diagnostics: ExportDiagnostics) {
 	const details = [
-		diagnostics.reason ? `Reason: ${diagnostics.reason}` : null,
-		`Source: ${getFileNameForDiagnostics(diagnostics.sourcePath)}`,
+		diagnostics.reason ? say("editor.reason", { reason: diagnostics.reason }) : null,
+		say("editor.source", { name: getFileNameForDiagnostics(diagnostics.sourcePath) }),
 		diagnostics.width && diagnostics.height
 			? `Output: ${diagnostics.width}x${diagnostics.height}${
 					diagnostics.frameRate ? ` @ ${diagnostics.frameRate} fps` : ""
@@ -177,11 +179,13 @@ function buildExportDiagnosticMessage(diagnostics: ExportDiagnostics) {
 		`VideoEncoder: ${"VideoEncoder" in window ? "available" : "unavailable"}`,
 	].filter(Boolean);
 
-	return `${diagnostics.formatLabel} export failed\n${details.join("\n")}`;
+	const headline = say("editor.exportFailed", { format: formatLabel(diagnostics.format) });
+	return `${headline}\n${details.join("\n")}`;
 }
 
-function buildSaveDiagnosticMessage(formatLabel: "GIF" | "Video", reason?: string) {
-	return `${formatLabel} export save failed${reason ? `\nReason: ${reason}` : ""}`;
+function buildSaveDiagnosticMessage(format: ExportFormat, reason: string) {
+	const headline = say("editor.exportNotSaved", { format: formatLabel(format) });
+	return `${headline}\n${say("editor.reason", { reason })}`;
 }
 
 const CAPTION_WORD_CHOICES = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12] as const;
@@ -263,7 +267,7 @@ export default function VideoEditor() {
 	const [unsavedExport, setUnsavedExport] = useState<{
 		arrayBuffer: ArrayBuffer;
 		fileName: string;
-		format: string;
+		format: ExportFormat;
 	} | null>(null);
 	const [isFullscreen, setIsFullscreen] = useState(false);
 	const [showCloseConfirmDialog, setShowCloseConfirmDialog] = useState(false);
@@ -596,7 +600,7 @@ export default function VideoEditor() {
 				// No video/project/session, so leave videoPath null and let the
 				// EditorEmptyState dashboard render instead of an error screen.
 			} catch (err) {
-				setError("Error loading video: " + String(err));
+				setError(`${say("editor.videoNotLoaded")}: ${String(err)}`);
 			} finally {
 				setLoading(false);
 			}
@@ -774,7 +778,7 @@ export default function VideoEditor() {
 		const result = await window.electronAPI.startNewRecording();
 		if (!result.success) {
 			console.error("Failed to start new recording:", result.error);
-			setError("Failed to start new recording: " + (result.error || "Unknown error"));
+			setError(result.error || say("annotate.failed"));
 		}
 	}, []);
 
@@ -1360,7 +1364,7 @@ export default function VideoEditor() {
 				startMs: Math.round(span.start),
 				endMs: Math.round(span.end),
 				type: "text",
-				content: "Enter text...",
+				content: say("editor.enterText"),
 				position: { ...DEFAULT_ANNOTATION_POSITION },
 				size: { ...DEFAULT_ANNOTATION_SIZE },
 				style: { ...DEFAULT_ANNOTATION_STYLE },
@@ -1495,7 +1499,7 @@ export default function VideoEditor() {
 					if (region.id !== id) return region;
 					const updatedRegion = { ...region, type };
 					if (type === "text") {
-						updatedRegion.content = region.textContent || "Enter text...";
+						updatedRegion.content = region.textContent || say("editor.enterText");
 					} else if (type === "image") {
 						updatedRegion.content = region.imageContent || "";
 					} else if (type === "figure") {
@@ -1770,24 +1774,27 @@ export default function VideoEditor() {
 		}
 	}, [selectedSpeedId, speedRegions]);
 
-	const handleShowExportedFile = useCallback(async (filePath: string) => {
-		try {
-			const result = await window.electronAPI.revealInFolder(filePath);
-			if (!result.success) {
-				const errorMessage = result.error || result.message || "Failed to reveal item in folder.";
-				console.error("Failed to reveal in folder:", errorMessage);
-				toast.error(errorMessage);
+	const handleShowExportedFile = useCallback(
+		async (filePath: string) => {
+			try {
+				const result = await window.electronAPI.revealInFolder(filePath);
+				if (!result.success) {
+					const errorMessage = result.error || result.message || say("annotate.failed");
+					console.error("Failed to reveal in folder:", errorMessage);
+					toast.error(errorMessage);
+				}
+			} catch (error) {
+				const errorMessage = String(error);
+				console.error("Error calling revealInFolder IPC:", errorMessage);
+				toast.error(t("errors.failedToRevealInFolder", { error: errorMessage }));
 			}
-		} catch (error) {
-			const errorMessage = String(error);
-			console.error("Error calling revealInFolder IPC:", errorMessage);
-			toast.error(`Error revealing in folder: ${errorMessage}`);
-		}
-	}, []);
+		},
+		[t],
+	);
 
 	const handleExportSaved = useCallback(
-		(formatLabel: "GIF" | "Video", filePath: string) => {
-			console.info(`[export] ${formatLabel} saved`);
+		(format: ExportFormat, filePath: string) => {
+			console.info(`[export] ${format} saved`);
 			setExportedFilePath(filePath);
 			const folder = parentDirectoryOf(filePath);
 			if (folder) {
@@ -1795,7 +1802,7 @@ export default function VideoEditor() {
 			}
 			toast.success(
 				t("export.exportedSuccessfully", {
-					format: formatLabel,
+					format: formatLabel(format),
 				}),
 				{
 					description: filePath,
@@ -1820,7 +1827,7 @@ export default function VideoEditor() {
 				getExportFolder(),
 			);
 			if (pickResult.canceled || !pickResult.success || !pickResult.path) {
-				toast.info("Export canceled");
+				toast.info(t("export.canceled"));
 				return false;
 			}
 			const saveResult = await window.electronAPI.writeExportToPath(
@@ -1829,26 +1836,26 @@ export default function VideoEditor() {
 			);
 			if (saveResult.success && saveResult.path) {
 				setUnsavedExport(null);
-				handleExportSaved(unsavedExport.format === "gif" ? "GIF" : "Video", saveResult.path);
+				handleExportSaved(unsavedExport.format, saveResult.path);
 				return true;
 			}
 			toast.error(
 				buildSaveDiagnosticMessage(
-					unsavedExport.format === "gif" ? "GIF" : "Video",
-					saveResult.message || "Failed to save export",
+					unsavedExport.format,
+					saveResult.message || t("errors.failedToSaveExport"),
 				),
 			);
 		} catch (error) {
 			console.error("Error saving unsaved export:", error);
 			toast.error(
 				buildSaveDiagnosticMessage(
-					unsavedExport.format === "gif" ? "GIF" : "Video",
-					error instanceof Error ? error.message : "Failed to save exported video",
+					unsavedExport.format,
+					error instanceof Error ? error.message : t("errors.failedToSaveVideo"),
 				),
 			);
 		}
 		return false;
-	}, [unsavedExport, handleExportSaved]);
+	}, [unsavedExport, handleExportSaved, t]);
 
 	useEffect(() => {
 		const cleanup = window.electronAPI.onRequestSaveBeforeClose(async () => {
@@ -1861,13 +1868,13 @@ export default function VideoEditor() {
 	const handleExport = useCallback(
 		async (settings: ExportSettings) => {
 			if (!videoPath) {
-				toast.error("No video loaded");
+				toast.error(t("errors.noVideoLoaded"));
 				return;
 			}
 
 			const video = videoPlaybackRef.current?.video;
 			if (!video) {
-				toast.error("Video not ready");
+				toast.error(t("errors.videoNotReady"));
 				return;
 			}
 
@@ -1995,20 +2002,20 @@ export default function VideoEditor() {
 
 						if (saveResult.success && saveResult.path) {
 							setUnsavedExport(null);
-							handleExportSaved("GIF", saveResult.path);
+							handleExportSaved("gif", saveResult.path);
 						} else {
 							setUnsavedExport({ arrayBuffer, fileName: targetFileName, format: "gif" });
 							const message = buildSaveDiagnosticMessage(
-								"GIF",
-								saveResult.message || "Failed to save GIF",
+								"gif",
+								saveResult.message || t("errors.failedToSaveGif"),
 							);
 							setExportError(message);
 							toast.error(message);
 						}
 					} else {
 						const message = buildExportDiagnosticMessage({
-							formatLabel: "GIF",
-							reason: result.error || "GIF export failed",
+							format: "gif",
+							reason: result.error || t("errors.gifExportFailed"),
 							sourcePath: videoSourcePath ?? videoPath,
 							width: settings.gifConfig.width,
 							height: settings.gifConfig.height,
@@ -2090,20 +2097,20 @@ export default function VideoEditor() {
 
 						if (saveResult.success && saveResult.path) {
 							setUnsavedExport(null);
-							handleExportSaved("Video", saveResult.path);
+							handleExportSaved("mp4", saveResult.path);
 						} else {
 							setUnsavedExport({ arrayBuffer, fileName: targetFileName, format: "mp4" });
 							const message = buildSaveDiagnosticMessage(
-								"Video",
-								saveResult.message || "Failed to save video",
+								"mp4",
+								saveResult.message || t("errors.failedToSaveVideo"),
 							);
 							setExportError(message);
 							toast.error(message);
 						}
 					} else {
 						const message = buildExportDiagnosticMessage({
-							formatLabel: "Video",
-							reason: result.error || "Export failed",
+							format: "mp4",
+							reason: result.error || t("errors.exportFailed"),
 							sourcePath: videoSourcePath ?? videoPath,
 							width: exportWidth,
 							height: exportHeight,
@@ -2126,14 +2133,14 @@ export default function VideoEditor() {
 					setExportError(message);
 					toast.error(message);
 				} else {
-					const errorMessage = error instanceof Error ? error.message : "Unknown error";
+					const errorMessage = error instanceof Error ? error.message : say("annotate.failed");
 					const message = buildExportDiagnosticMessage({
-						formatLabel: settings.format === "gif" ? "GIF" : "Video",
+						format: settings.format,
 						reason: errorMessage,
 						sourcePath: videoSourcePath ?? videoPath,
 					});
 					setExportError(message);
-					toast.error(t("errors.exportFailedWithError", { error: message }));
+					toast.error(message);
 				}
 			} finally {
 				window.clipkeep.noteExport(outcome, outcomeDetail);
@@ -2185,13 +2192,13 @@ export default function VideoEditor() {
 
 	const handleOpenExportDialog = useCallback(() => {
 		if (!videoPath) {
-			toast.error("No video loaded");
+			toast.error(t("errors.noVideoLoaded"));
 			return;
 		}
 
 		const video = videoPlaybackRef.current?.video;
 		if (!video) {
-			toast.error("Video not ready");
+			toast.error(t("errors.videoNotReady"));
 			return;
 		}
 
@@ -2246,19 +2253,20 @@ export default function VideoEditor() {
 		aspectRatio,
 		cropRegion,
 		handleExport,
+		t,
 	]);
 
 	const handleCancelExport = useCallback(() => {
 		if (exporterRef.current) {
 			exporterRef.current.cancel();
-			toast.info("Export canceled");
+			toast.info(t("export.canceled"));
 			setShowExportDialog(false);
 			setIsExporting(false);
 			setExportProgress(null);
 			setExportError(null);
 			setExportedFilePath(null);
 		}
-	}, []);
+	}, [t]);
 
 	const generateAutoCaptions = useCallback(
 		async (minWords: number, maxWords: number) => {
@@ -2399,9 +2407,9 @@ export default function VideoEditor() {
 			logs: [],
 		});
 		if (result.success) {
-			toast.success("Diagnostic file saved");
+			toast.success(say("editor.diagnosticSaved"));
 		} else if (!result.canceled) {
-			toast.error("Failed to save diagnostic file");
+			toast.error(say("editor.diagnosticFailed"));
 		}
 	}, [exportError, editorState]);
 

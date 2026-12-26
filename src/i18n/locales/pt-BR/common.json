@@ -7,7 +7,7 @@
 		"share": "Compartilhar",
 		"done": "Concluir",
 		"open": "Abrir",
-		"upload": "Upload",
+		"upload": "Enviar",
 		"export": "Exportar",
 		"showInFolder": "Mostrar na Pasta",
 		"file": "Arquivo",
@@ -38,8 +38,8 @@
 		"unhide": "Mostrar Todos"
 	},
 	"playback": {
-		"play": "Play",
-		"pause": "Pause",
+		"play": "Reproduzir",
+		"pause": "Pausar",
 		"fullscreen": "Tela Cheia",
 		"exitFullscreen": "Sair da Tela Cheia"
 	},
