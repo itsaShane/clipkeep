@@ -112,7 +112,9 @@
 		"afterCapture": "بعد التسجيل أو الالتقاط",
 		"recordingStops": "عند توقف التسجيل",
 		"screenshotTaken": "عند التقاط الشاشة",
-		"showPopup": "حفظ وإظهار النافذة المنبثقة",
+		"copyIt": "نسخها لتكون جاهزة للصق",
+		"justSave": "حفظ على هذا الكمبيوتر فقط",
+		"uploadIt": "رفع إلى Google Drive",
 		"openEditor": "حفظ وفتح المحرر",
 		"openAnnotator": "حفظ وفتح محرر الصور",
 		"copyEach": "نسخ كل ملف ليكون جاهزًا للصق",
@@ -132,7 +134,7 @@
 		"logSaved": "تم الحفظ في {{path}}",
 		"logNotSaved": "تعذّر حفظ النسخة: {{error}}",
 		"saveCopy": "حفظ نسخة",
-		"about": "ليس في ClipKeep حسابات ولا يرفع أي شيء أبدًا. يتصل بالإنترنت للبحث عن التحديثات فقط، وعندما تسمح بذلك أعلاه فقط. وهو مبني على OpenScreen من Siddharth Vaddem، ويُستخدم بموجب رخصة MIT."
+		"about": "ليس لدى ClipKeep حسابات خاصة به. يتصل بالإنترنت للبحث عن التحديثات وللرفع إلى Google Drive الخاص بك فقط، وعندما تسمح بذلك أعلاه فقط. وهو مبني على OpenScreen من Siddharth Vaddem، ويُستخدم بموجب رخصة MIT."
 	},
 	"extension": {
 		"title": "إضافة المتصفح",
@@ -355,5 +357,38 @@
 		"waitingForLength": "فُتح الفيديو، بانتظار معرفة مدته",
 		"scroll": "تمرير",
 		"space": "مسافة"
+	},
+	"drive": {
+		"off": "غير متصل",
+		"offHint": "اربط حساب Google الخاص بك لرفع اللقطات والتسجيلات إلى Drive لديك. لا يرى ClipKeep هناك سوى الملفات التي يضعها بنفسه.",
+		"connect": "ربط",
+		"connecting": "أكمل تسجيل الدخول في المتصفح",
+		"connectingHint": "فُتحت صفحة Google هناك. عُد إلى هنا عندما تُظهر أن ClipKeep متصل.",
+		"connected": "متصل بالحساب {{email}}",
+		"connectedHint": "تُرفع الملفات إلى مجلد ClipKeep في Drive لديك. لا يمكن لأحد غيرك فتحها هناك حتى تشاركها.",
+		"disconnect": "إلغاء الربط",
+		"lost": "سجّلت Google خروج ClipKeep",
+		"lostHint": "اربط الحساب من جديد وستتابَع عمليات الرفع المنتظرة.",
+		"connectAgain": "ربط من جديد",
+		"upload": "رفع إلى Drive",
+		"uploadNoWebcam": "رفع بدون كاميرا الويب",
+		"saveAndUpload": "حفظ ورفع",
+		"savedUploading": "تم الحفظ، وهو في طريقه إلى Drive لديك",
+		"waiting": "في انتظار الرفع",
+		"uploading": "جارٍ الرفع، {{percent}}%",
+		"copyLink": "نسخ الرابط",
+		"linkCopied": "تم نسخ الرابط. لا يمكن لأحد غيرك فتحه حتى تشاركه في Drive.",
+		"openInDrive": "فتح في Drive",
+		"failed": "لم ينجح الرفع",
+		"full": "مساحة تخزين Google لديك ممتلئة",
+		"noInternet": "تعذّر الوصول إلى Google. تحقق من اتصالك بالإنترنت.",
+		"refused": "رفضت Google ذلك (خطأ {{code}})",
+		"notAllowed": "لم يُسمح لتطبيق ClipKeep باستخدام Google Drive",
+		"signInFailed": "لم ينجح تسجيل الدخول إلى Google",
+		"signInTooLong": "استغرق تسجيل الدخول وقتًا طويلًا. حاول مرة أخرى.",
+		"noSafePlace": "لا يوجد في هذا الكمبيوتر مكان آمن لحفظ تسجيل الدخول، لذلك لا يمكن ربط ClipKeep.",
+		"pageDone": "تم ربط Google Drive. يمكنك إغلاق هذه الصفحة والعودة إلى ClipKeep.",
+		"pageFailed": "لم ينجح ذلك. عُد إلى ClipKeep لمعرفة السبب.",
+		"notRemoved": "نسي ClipKeep حسابك، لكنه لم يتمكن من الوصول إلى Google لإنهاء إذن الوصول. يمكنك إزالة ClipKeep من حسابك على Google."
 	}
 }

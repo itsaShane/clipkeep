@@ -19,14 +19,20 @@ export type PrintScreenChoice = (typeof PRINT_SCREEN_CHOICES)[number];
 export const REMOVE_AFTER_DAYS = [0, 7, 14, 30, 60, 90, 180, 365];
 const removeAfter = (value: unknown) => REMOVE_AFTER_DAYS.find((days) => days === value) ?? 0;
 
+/** "upload" shows the popup too, and sends the capture to the person's own Google Drive. */
+const AFTER_CAPTURE = ["popup", "upload", "editor"] as const;
+export type AfterCapture = (typeof AFTER_CAPTURE)[number];
+const afterCapture = (value: unknown) =>
+	AFTER_CAPTURE.find((choice) => choice === value) ?? "popup";
+
 export interface ClipKeepSettings {
 	libraryDir: string;
 	/** Electron accelerators; an empty string turns that hotkey off. */
 	hotkeys: Record<HotkeyAction, string>;
 	printScreen: PrintScreenChoice;
 	countdownSeconds: 0 | 3;
-	afterRecording: "popup" | "editor";
-	afterScreenshot: "popup" | "editor";
+	afterRecording: AfterCapture;
+	afterScreenshot: AfterCapture;
 	copyToClipboard: boolean;
 	openAtLogin: boolean;
 	removeRecordingsAfterDays: number;
@@ -67,8 +73,8 @@ export function normalizeSettings(raw: unknown, defaultLibraryDir: string): Clip
 		hotkeys,
 		printScreen: PRINT_SCREEN_CHOICES.find((choice) => choice === value.printScreen) ?? "windows",
 		countdownSeconds: value.countdownSeconds === 3 ? 3 : 0,
-		afterRecording: value.afterRecording === "editor" ? "editor" : "popup",
-		afterScreenshot: value.afterScreenshot === "editor" ? "editor" : "popup",
+		afterRecording: afterCapture(value.afterRecording),
+		afterScreenshot: afterCapture(value.afterScreenshot),
 		copyToClipboard: value.copyToClipboard !== false,
 		openAtLogin: value.openAtLogin === true,
 		removeRecordingsAfterDays: removeAfter(value.removeRecordingsAfterDays),

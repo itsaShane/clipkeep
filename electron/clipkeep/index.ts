@@ -29,6 +29,7 @@ import type {
 	ActionResult,
 	AddedScreenshot,
 	CaptureMode,
+	DriveStep,
 	ExportStep,
 	ExtensionSetupStep,
 	LibraryView,
@@ -40,6 +41,7 @@ import type {
 	SettingsPayload,
 	StartRecordingCommand,
 	UpdateStep,
+	UploadStep,
 } from "../../src/clipkeep/types";
 import { errorText, inEnglish, mainT, SaidError, say } from "../i18n";
 import { showHudBeside } from "../windows";
@@ -52,6 +54,19 @@ import {
 } from "./browser";
 import { isKept, keepCapture, noteCapture } from "./captures";
 import { type CleanupHost, findOld, removeOldCaptures, startCleanup } from "./cleanup";
+import {
+	connect,
+	disconnect,
+	driveState,
+	forgetUpload,
+	isConnected,
+	isUploading,
+	moveUpload,
+	startDrive,
+	stopConnecting,
+	upload,
+	uploadedLink,
+} from "./drive";
 import {
 	copyFileToClipboard,
 	copyPicture,
@@ -461,6 +476,7 @@ async function saveScreenshot(image: NativeImage): Promise<void> {
 		openAnnotator(filePath);
 		return;
 	}
+	if (settings.afterScreenshot === "upload") uploadByItself(filePath);
 	showPopup({
 		path: filePath,
 		name: path.parse(filePath).name,
@@ -469,6 +485,12 @@ async function saveScreenshot(image: NativeImage): Promise<void> {
 		copied,
 		hasWebcam: false,
 	});
+}
+
+/** The capture is safe on this computer already, so this never gets in its way. */
+function uploadByItself(filePath: string) {
+	if (!isConnected()) return;
+	upload(filePath).catch(() => log("WARN", "drive", "A new capture couldn't be uploaded"));
 }
 
 /** One picture of the screen, or of the area the person chooses. Neither image nor error: called off. */
@@ -727,6 +749,8 @@ async function finishRecording(): Promise<ActionResult> {
 	if (settings.afterRecording === "editor" && (await host.openInEditor(finalPath))) {
 		return { success: true, path: finalPath };
 	}
+	// With a webcam there are two videos, so the person chooses: put them together first, or not.
+	if (settings.afterRecording === "upload" && !stored.hasWebcam) uploadByItself(finalPath);
 	showPopup({
 		path: finalPath,
 		name: path.parse(finalPath).name,
@@ -749,7 +773,7 @@ function closePopup() {
 function showPopup(data: PopupData) {
 	closePopup();
 	popupData = data;
-	const win = createSavedPopup();
+	const win = createSavedPopup(isConnected());
 	popup = win;
 	win.on("closed", () => {
 		if (popup === win) {
@@ -1026,6 +1050,7 @@ async function applySettings(patch: Partial<ClipKeepSettings>): Promise<Settings
 const cleanupHost: CleanupHost = {
 	isBusy: () => recording || isSaving() || isStarting() || finishPicking !== null,
 	isOpen: (filePath) =>
+		isUploading(filePath) ||
 		[...annotators.values()].some((entry) => path.resolve(entry.path) === path.resolve(filePath)),
 	changed: notifyLibrary,
 };
@@ -1273,6 +1298,7 @@ export function registerClipKeep(clipKeepHost: ClipKeepHost) {
 	});
 	handleFile("clipkeep:trash-item", async (filePath) => {
 		const result = await trashItem(filePath);
+		if (result.success) forgetUpload(filePath);
 		notifyLibrary();
 		return result;
 	});
@@ -1285,6 +1311,7 @@ export function registerClipKeep(clipKeepHost: ClipKeepHost) {
 	ipcMain.handle("clipkeep:rename-item", async (_event, filePath: string, name: string) => {
 		try {
 			const result = await renameItem(filePath, name);
+			if (result.path) moveUpload(filePath, result.path);
 			// A window it is open in follows, or saving there would leave this file as it was.
 			for (const entry of annotators.values()) {
 				if (result.path && path.resolve(entry.path) === path.resolve(filePath)) {
@@ -1295,6 +1322,37 @@ export function registerClipKeep(clipKeepHost: ClipKeepHost) {
 			return result;
 		} catch (error) {
 			return { success: false, error: errorText(error) };
+		}
+	});
+	handleFile("clipkeep:upload-step", async (filePath, step) => {
+		const wanted = step as UploadStep;
+		if (wanted === "upload") {
+			if (!isConnected()) return { success: false, error: say("drive.off") };
+			await upload(filePath);
+			return { success: true };
+		}
+		if (wanted === "cancel") {
+			forgetUpload(filePath);
+			return { success: true };
+		}
+		const link = uploadedLink(filePath);
+		if (!link) return { success: false, error: say("drive.failed") };
+		if (wanted === "open") await shell.openExternal(link);
+		else await clipboard.writeText(link);
+		return { success: true };
+	});
+	ipcMain.handle("clipkeep:drive-state", () => driveState());
+	ipcMain.handle("clipkeep:drive-step", async (_event, step: DriveStep) => {
+		if (step === "connect") await connect();
+		else if (step === "cancel") stopConnecting();
+		else if (step === "disconnect") {
+			const { afterRecording, afterScreenshot } = getSettings();
+			await applySettings({
+				...(afterRecording === "upload" ? { afterRecording: "popup" } : {}),
+				...(afterScreenshot === "upload" ? { afterScreenshot: "popup" } : {}),
+			});
+			settingsChanged();
+			await disconnect();
 		}
 	});
 	ipcMain.on("clipkeep:drag-item", (event, filePath: unknown) => {
@@ -1337,6 +1395,8 @@ export function registerClipKeep(clipKeepHost: ClipKeepHost) {
 					if (!there) {
 						warning = say("annotate.originalGone");
 					}
+					// What is in Drive, or on its way there, is the picture from before.
+					forgetUpload(entry.path);
 					await writeWhole(entry.path, ext.toLowerCase() === ".png" ? data : toJpeg(data));
 				}
 				notifyLibrary();
@@ -1449,6 +1509,11 @@ export function registerClipKeep(clipKeepHost: ClipKeepHost) {
 		changed: settingsChanged,
 		isBusy: () => recording || isSaving(),
 		show: () => openLibrary("settings"),
+	});
+	startDrive(() => {
+		for (const win of BrowserWindow.getAllWindows()) {
+			if (alive(win)) win.webContents.send("clipkeep:drive-changed");
+		}
 	});
 	void recoverEarlierRecordings();
 	startCleanup(cleanupHost);

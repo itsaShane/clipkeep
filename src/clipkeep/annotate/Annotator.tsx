@@ -2,6 +2,7 @@ import {
 	ArrowUpRight,
 	Check,
 	Circle,
+	CloudUpload,
 	Copy,
 	Crop,
 	Focus,
@@ -32,6 +33,7 @@ import {
 } from "react";
 import { toast } from "sonner";
 import { useScopedT } from "@/contexts/I18nContext";
+import { useDriveIsOn } from "../DriveButtons";
 import { sayOpen } from "../sayOpen";
 import type { ActionResult, Rect } from "../types";
 import {
@@ -125,6 +127,7 @@ const measureText: MeasureText = (line, fontSize) => {
 export default function Annotator() {
 	const t = useScopedT("clipkeep");
 	const tc = useScopedT("common");
+	const canUpload = useDriveIsOn();
 	const [failed, setFailed] = useState(false);
 	const [history, setHistory] = useState(newHistory);
 	const [savedDoc, setSavedDoc] = useState<AnnotationDoc>(history.present);
@@ -399,6 +402,18 @@ export default function Annotator() {
 		() => run((png) => window.clipkeep.saveImage(png, false), "annotate.saved", true),
 		[run],
 	);
+	const saveAndUpload = () =>
+		run(
+			async (png) => {
+				const saved = await window.clipkeep.saveImage(png, false);
+				if (!saved.success || !saved.path) return saved;
+				const sent = await window.clipkeep.uploadStep(saved.path, "upload");
+				// It is saved either way, so this is no reason to say that it isn't.
+				return { ...saved, copied: false, warning: saved.warning ?? sent.error };
+			},
+			"drive.savedUploading",
+			true,
+		);
 	const saveCopy = () =>
 		run((png) => window.clipkeep.saveImage(png, true), "annotate.savedAsCopy", true);
 	const copy = useCallback(
@@ -760,6 +775,17 @@ export default function Annotator() {
 							>
 								<Save size={16} /> {tc("actions.save")}
 							</button>
+							{canUpload && (
+								<button
+									type="button"
+									data-testid="annotate-upload"
+									className={`${textButton} bg-white/10 hover:bg-white/20`}
+									disabled={!image || busy}
+									onClick={() => void saveAndUpload()}
+								>
+									<CloudUpload size={16} /> {t("drive.saveAndUpload")}
+								</button>
+							)}
 						</>
 					)}
 				</div>

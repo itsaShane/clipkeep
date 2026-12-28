@@ -42,6 +42,10 @@ release/**
 .claude/
 # npx electron-builder --mac --win
 
+# The key that Google knows ClipKeep by. It goes into the builds, not into the code.
+client_secret*.json
+google-client*.json
+
 # Playwright
 test-results
 playwright-report/

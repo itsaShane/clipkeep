@@ -2,6 +2,7 @@ import { type ReactNode, useEffect, useState } from "react";
 import { useI18n, useScopedT } from "@/contexts/I18nContext";
 import { getAvailableLocales, getLocaleName } from "@/i18n/loader";
 import {
+	type AfterCapture,
 	acceleratorFromKeyEvent,
 	type ClipKeepSettings,
 	formatAccelerator,
@@ -11,7 +12,7 @@ import {
 	type PrintScreenChoice,
 	REMOVE_AFTER_DAYS,
 } from "./settings";
-import type { ExtensionSetupStep, SettingsPayload, UpdateStep } from "./types";
+import type { DriveState, ExtensionSetupStep, SettingsPayload, UpdateStep } from "./types";
 
 function Section({ title, children }: { title: string; children: ReactNode }) {
 	return (
@@ -131,6 +132,47 @@ function ExtensionSection({ payload }: { payload: SettingsPayload }) {
 	);
 }
 
+/** The person's own Google Drive. Until it is connected, ClipKeep has nothing to do with Google. */
+function DriveSection({ drive }: { drive: DriveState }) {
+	const t = useScopedT("clipkeep");
+	const tc = useScopedT("common");
+	if (drive.status === "none") return null;
+	const label = {
+		off: t("drive.off"),
+		connecting: t("drive.connecting"),
+		on: t("drive.connected", { email: drive.email }),
+		lost: t("drive.lost"),
+	}[drive.status];
+	const hint =
+		drive.error ??
+		{
+			off: t("drive.offHint"),
+			connecting: t("drive.connectingHint"),
+			on: t("drive.connectedHint"),
+			lost: t("drive.lostHint"),
+		}[drive.status];
+	const step = (name: "connect" | "cancel" | "disconnect", text: string) => (
+		<button
+			type="button"
+			className={buttonClass}
+			onClick={() => void window.clipkeep.driveStep(name)}
+		>
+			{text}
+		</button>
+	);
+	return (
+		<Section title="Google Drive">
+			<Row label={label} hint={hint}>
+				{drive.status === "off" && step("connect", t("drive.connect"))}
+				{drive.status === "connecting" && step("cancel", tc("actions.cancel"))}
+				{drive.status === "lost" && step("connect", t("drive.connectAgain"))}
+				{(drive.status === "on" || drive.status === "lost") &&
+					step("disconnect", t("drive.disconnect"))}
+			</Row>
+		</Section>
+	);
+}
+
 function UpdateSection({
 	payload: { version, platform, update, settings },
 	onChoose,
@@ -202,9 +244,11 @@ function UpdateSection({
 
 export function SettingsView({
 	payload,
+	drive,
 	onChange,
 }: {
 	payload: SettingsPayload;
+	drive: DriveState | null;
 	onChange: (payload: SettingsPayload) => void;
 }) {
 	const { settings, platform, libraryIsSynced, failedHotkeys, windowsWantsPrintScreen } = payload;
@@ -215,6 +259,13 @@ export function SettingsView({
 	const [listeningFor, setListeningFor] = useState<HotkeyAction | null>(null);
 	const [logStatus, setLogStatus] = useState<string | null>(null);
 	const [hotkeyError, setHotkeyError] = useState<string | null>(null);
+
+	const canUpload = drive?.status === "on" || drive?.status === "lost";
+	const uploadChoice = drive && drive.status !== "none" && (
+		<option value="upload" disabled={!canUpload}>
+			{t("settings.uploadIt")}
+		</option>
+	);
 
 	const update = async (patch: Partial<ClipKeepSettings>) =>
 		onChange(await window.clipkeep.updateSettings(patch));
@@ -392,6 +443,8 @@ export function SettingsView({
 
 			<ExtensionSection payload={payload} />
 
+			{drive && <DriveSection drive={drive} />}
+
 			<Section title={t("settings.afterCapture")}>
 				<Row label={t("settings.recordingStops")}>
 					<select
@@ -399,10 +452,11 @@ export function SettingsView({
 						className={selectClass}
 						value={settings.afterRecording}
 						onChange={(event) =>
-							void update({ afterRecording: event.target.value as "popup" | "editor" })
+							void update({ afterRecording: event.target.value as AfterCapture })
 						}
 					>
-						<option value="popup">{t("settings.showPopup")}</option>
+						<option value="popup">{t("settings.justSave")}</option>
+						{uploadChoice}
 						<option value="editor">{t("settings.openEditor")}</option>
 					</select>
 				</Row>
@@ -412,10 +466,13 @@ export function SettingsView({
 						className={selectClass}
 						value={settings.afterScreenshot}
 						onChange={(event) =>
-							void update({ afterScreenshot: event.target.value as "popup" | "editor" })
+							void update({ afterScreenshot: event.target.value as AfterCapture })
 						}
 					>
-						<option value="popup">{t("settings.showPopup")}</option>
+						<option value="popup">
+							{t(settings.copyToClipboard ? "settings.copyIt" : "settings.justSave")}
+						</option>
+						{uploadChoice}
 						<option value="editor">{t("settings.openAnnotator")}</option>
 					</select>
 				</Row>

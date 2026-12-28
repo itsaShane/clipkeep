@@ -112,7 +112,9 @@
 		"afterCapture": "Sau khi ghi hoặc chụp",
 		"recordingStops": "Khi dừng ghi hình",
 		"screenshotTaken": "Khi chụp màn hình",
-		"showPopup": "Lưu và hiện cửa sổ nhỏ",
+		"copyIt": "Sao chép để sẵn sàng dán",
+		"justSave": "Chỉ lưu trên máy tính này",
+		"uploadIt": "Tải lên Google Drive",
 		"openEditor": "Lưu và mở trình chỉnh sửa",
 		"openAnnotator": "Lưu và mở trình chỉnh sửa ảnh",
 		"copyEach": "Sao chép mỗi mục để sẵn sàng dán",
@@ -132,7 +134,7 @@
 		"logSaved": "Đã lưu vào {{path}}",
 		"logNotSaved": "Không lưu được bản sao: {{error}}",
 		"saveCopy": "Lưu bản sao",
-		"about": "ClipKeep không cần tài khoản và không bao giờ tải gì lên. Ứng dụng chỉ kết nối mạng để tìm bản cập nhật, và chỉ khi bạn cho phép ở trên. Ứng dụng dựa trên OpenScreen của Siddharth Vaddem, dùng theo giấy phép MIT."
+		"about": "ClipKeep không có tài khoản riêng. Ứng dụng chỉ kết nối mạng để tìm bản cập nhật và để tải lên Google Drive của chính bạn, và chỉ khi bạn cho phép ở trên. Ứng dụng dựa trên OpenScreen của Siddharth Vaddem, dùng theo giấy phép MIT."
 	},
 	"extension": {
 		"title": "Tiện ích trình duyệt",
@@ -355,5 +357,38 @@
 		"waitingForLength": "Đã mở video, đang chờ thời lượng",
 		"scroll": "Cuộn",
 		"space": "Phím cách"
+	},
+	"drive": {
+		"off": "Chưa kết nối",
+		"offHint": "Kết nối tài khoản Google của chính bạn để tải ảnh và video lên Drive. ClipKeep chỉ thấy được những tệp do chính nó đưa lên đó.",
+		"connect": "Kết nối",
+		"connecting": "Hoàn tất đăng nhập trong trình duyệt",
+		"connectingHint": "Trang của Google đã mở ở đó. Hãy quay lại đây khi trang báo ClipKeep đã kết nối.",
+		"connected": "Đã kết nối với {{email}}",
+		"connectedHint": "Tệp được tải lên thư mục ClipKeep trong Drive của bạn. Chỉ bạn mở được cho đến khi bạn chia sẻ.",
+		"disconnect": "Ngắt kết nối",
+		"lost": "Google đã đăng xuất ClipKeep",
+		"lostHint": "Hãy kết nối lại, các tệp đang chờ sẽ được tải lên tiếp.",
+		"connectAgain": "Kết nối lại",
+		"upload": "Tải lên Drive",
+		"uploadNoWebcam": "Tải lên không kèm webcam",
+		"saveAndUpload": "Lưu và tải lên",
+		"savedUploading": "Đã lưu và đang chuyển lên Drive của bạn",
+		"waiting": "Đang chờ tải lên",
+		"uploading": "Đang tải lên, {{percent}}%",
+		"copyLink": "Sao chép liên kết",
+		"linkCopied": "Đã sao chép liên kết. Chỉ bạn mở được cho đến khi bạn chia sẻ trong Drive.",
+		"openInDrive": "Mở trong Drive",
+		"failed": "Tải lên không thành công",
+		"full": "Bộ nhớ Google của bạn đã đầy",
+		"noInternet": "Không thể kết nối với Google. Hãy kiểm tra kết nối mạng.",
+		"refused": "Google đã từ chối (lỗi {{code}})",
+		"notAllowed": "ClipKeep không được cấp quyền dùng Google Drive",
+		"signInFailed": "Đăng nhập Google không thành công",
+		"signInTooLong": "Đăng nhập mất quá nhiều thời gian. Vui lòng thử lại.",
+		"noSafePlace": "Máy tính này không có nơi an toàn để giữ thông tin đăng nhập, nên ClipKeep không thể kết nối.",
+		"pageDone": "Google Drive đã được kết nối. Bạn có thể đóng trang này và quay lại ClipKeep.",
+		"pageFailed": "Không thành công. Hãy quay lại ClipKeep để xem lý do.",
+		"notRemoved": "ClipKeep đã quên tài khoản của bạn nhưng không liên lạc được với Google để chấm dứt quyền truy cập. Bạn có thể gỡ ClipKeep trong tài khoản Google."
 	}
 }

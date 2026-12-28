@@ -112,7 +112,9 @@
 		"afterCapture": "녹화 또는 캡처 후",
 		"recordingStops": "녹화가 끝났을 때",
 		"screenshotTaken": "스크린샷을 찍었을 때",
-		"showPopup": "저장하고 팝업 표시",
+		"copyIt": "바로 붙여넣을 수 있도록 복사",
+		"justSave": "이 컴퓨터에 저장만 하기",
+		"uploadIt": "Google 드라이브에 업로드",
 		"openEditor": "저장하고 편집기 열기",
 		"openAnnotator": "저장하고 이미지 편집기 열기",
 		"copyEach": "바로 붙여넣을 수 있도록 매번 복사",
@@ -132,7 +134,7 @@
 		"logSaved": "{{path}}에 저장했습니다",
 		"logNotSaved": "사본을 저장할 수 없습니다: {{error}}",
 		"saveCopy": "사본 저장",
-		"about": "ClipKeep에는 계정이 없으며 아무것도 업로드하지 않습니다. 업데이트를 찾을 때만, 그것도 위에서 허용한 경우에만 인터넷에 연결합니다. Siddharth Vaddem의 OpenScreen을 기반으로 하며 MIT 라이선스에 따라 사용합니다."
+		"about": "ClipKeep에는 자체 계정이 없습니다. 업데이트를 찾거나 본인의 Google 드라이브에 업로드할 때만, 그것도 위에서 허용한 경우에만 인터넷에 연결합니다. Siddharth Vaddem의 OpenScreen을 기반으로 하며 MIT 라이선스에 따라 사용합니다."
 	},
 	"extension": {
 		"title": "브라우저 확장 프로그램",
@@ -355,5 +357,38 @@
 		"waitingForLength": "동영상을 열었습니다. 길이를 확인하는 중입니다",
 		"scroll": "스크롤",
 		"space": "스페이스"
+	},
+	"drive": {
+		"off": "연결되지 않음",
+		"offHint": "본인의 Google 계정을 연결하면 캡처를 내 드라이브에 업로드할 수 있습니다. ClipKeep은 직접 올린 파일만 볼 수 있습니다.",
+		"connect": "연결",
+		"connecting": "브라우저에서 로그인을 완료하세요",
+		"connectingHint": "브라우저에 Google 페이지가 열렸습니다. ClipKeep이 연결되었다고 표시되면 여기로 돌아오세요.",
+		"connected": "{{email}}에 연결됨",
+		"connectedHint": "업로드한 파일은 드라이브의 ClipKeep 폴더에 저장됩니다. 공유하기 전까지는 본인만 열 수 있습니다.",
+		"disconnect": "연결 해제",
+		"lost": "Google에서 ClipKeep이 로그아웃되었습니다",
+		"lostHint": "다시 연결하면 대기 중인 업로드가 계속됩니다.",
+		"connectAgain": "다시 연결",
+		"upload": "드라이브에 업로드",
+		"uploadNoWebcam": "웹캠 없이 업로드",
+		"saveAndUpload": "저장하고 업로드",
+		"savedUploading": "저장했으며 드라이브로 보내는 중입니다",
+		"waiting": "업로드 대기 중",
+		"uploading": "업로드 중, {{percent}}%",
+		"copyLink": "링크 복사",
+		"linkCopied": "링크를 복사했습니다. 드라이브에서 공유하기 전까지는 본인만 열 수 있습니다.",
+		"openInDrive": "드라이브에서 열기",
+		"failed": "업로드하지 못했습니다",
+		"full": "Google 저장용량이 가득 찼습니다",
+		"noInternet": "Google에 연결할 수 없습니다. 인터넷 연결을 확인하세요.",
+		"refused": "Google에서 거부했습니다(오류 {{code}})",
+		"notAllowed": "ClipKeep에 Google 드라이브 사용 권한이 허용되지 않았습니다",
+		"signInFailed": "Google에 로그인하지 못했습니다",
+		"signInTooLong": "로그인이 너무 오래 걸렸습니다. 다시 시도하세요.",
+		"noSafePlace": "이 컴퓨터에는 로그인 정보를 안전하게 보관할 곳이 없어 ClipKeep을 연결할 수 없습니다.",
+		"pageDone": "Google 드라이브가 연결되었습니다. 이 페이지를 닫고 ClipKeep으로 돌아가세요.",
+		"pageFailed": "작동하지 않았습니다. ClipKeep으로 돌아가 이유를 확인하세요.",
+		"notRemoved": "ClipKeep에서 계정 정보를 지웠지만 Google에 연결할 수 없어 액세스 권한을 해제하지 못했습니다. Google 계정에서 ClipKeep을 삭제할 수 있습니다."
 	}
 }

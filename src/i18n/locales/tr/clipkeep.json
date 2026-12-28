@@ -112,7 +112,9 @@
 		"afterCapture": "Kayıt veya görüntüden sonra",
 		"recordingStops": "Bir kayıt durduğunda",
 		"screenshotTaken": "Bir ekran görüntüsü alındığında",
-		"showPopup": "Kaydet ve küçük pencereyi göster",
+		"copyIt": "Kopyala, yapıştırmaya hazır olsun",
+		"justSave": "Yalnızca bu bilgisayara kaydet",
+		"uploadIt": "Google Drive'a yükle",
 		"openEditor": "Kaydet ve düzenleyiciyi aç",
 		"openAnnotator": "Kaydet ve resim düzenleyiciyi aç",
 		"copyEach": "Yapıştırmaya hazır olması için her birini kopyala",
@@ -132,7 +134,7 @@
 		"logSaved": "Şuraya kaydedildi: {{path}}",
 		"logNotSaved": "Kopya kaydedilemedi: {{error}}",
 		"saveCopy": "Kopyasını kaydet",
-		"about": "ClipKeep'te hesap yoktur ve hiçbir şey yüklenmez. Yalnızca güncelleme aramak için ve yalnızca yukarıda izin verdiğinizde çevrimiçi olur. Siddharth Vaddem'in OpenScreen uygulamasına dayanır ve MIT lisansıyla kullanılır."
+		"about": "ClipKeep'in kendi hesabı yoktur. Yalnızca güncelleme aramak ve kendi Google Drive'ınıza yüklemek için, yalnızca yukarıda izin verdiğinizde çevrimiçi olur. Siddharth Vaddem'in OpenScreen uygulamasına dayanır ve MIT lisansıyla kullanılır."
 	},
 	"extension": {
 		"title": "Tarayıcı uzantısı",
@@ -355,5 +357,38 @@
 		"waitingForLength": "Video açıldı, süresi bekleniyor",
 		"scroll": "Kaydırma",
 		"space": "Boşluk"
+	},
+	"drive": {
+		"off": "Bağlı değil",
+		"offHint": "Yakaladıklarınızı Drive'ınıza yüklemek için kendi Google hesabınızı bağlayın. ClipKeep yalnızca oraya kendi koyduğu dosyaları görebilir.",
+		"connect": "Bağla",
+		"connecting": "Oturum açmayı tarayıcınızda tamamlayın",
+		"connectingHint": "Google'ın sayfası orada açıldı. ClipKeep'in bağlandığını söylediğinde buraya dönün.",
+		"connected": "Bağlı: {{email}}",
+		"connectedHint": "Yüklenenler Drive'ınızdaki ClipKeep klasörüne gider. Siz paylaşana kadar onları orada yalnızca siz açabilirsiniz.",
+		"disconnect": "Bağlantıyı kes",
+		"lost": "Google, ClipKeep oturumunu kapattı",
+		"lostHint": "Yeniden bağlanın, bekleyen yüklemeler devam eder.",
+		"connectAgain": "Yeniden bağla",
+		"upload": "Drive'a yükle",
+		"uploadNoWebcam": "Web kamerası olmadan yükle",
+		"saveAndUpload": "Kaydet ve yükle",
+		"savedUploading": "Kaydedildi, Drive'ınıza gönderiliyor",
+		"waiting": "Yüklenmeyi bekliyor",
+		"uploading": "Yükleniyor, %{{percent}}",
+		"copyLink": "Bağlantıyı kopyala",
+		"linkCopied": "Bağlantı kopyalandı. Drive'da paylaşana kadar yalnızca siz açabilirsiniz.",
+		"openInDrive": "Drive'da aç",
+		"failed": "Yükleme işe yaramadı",
+		"full": "Google depolama alanınız dolu",
+		"noInternet": "Google'a ulaşılamıyor. İnternet bağlantınızı kontrol edin.",
+		"refused": "Google bunu reddetti (hata {{code}})",
+		"notAllowed": "ClipKeep'e Google Drive izni verilmedi",
+		"signInFailed": "Google'da oturum açılamadı",
+		"signInTooLong": "Oturum açma çok uzun sürdü. Lütfen yeniden deneyin.",
+		"noSafePlace": "Bu bilgisayarda oturum bilgisini saklayacak güvenli bir yer yok, bu yüzden ClipKeep bağlanamıyor.",
+		"pageDone": "Google Drive bağlandı. Bu sayfayı kapatıp ClipKeep'e dönebilirsiniz.",
+		"pageFailed": "Bu işe yaramadı. Nedenini görmek için ClipKeep'e dönün.",
+		"notRemoved": "ClipKeep hesabınızı unuttu ama erişimini sonlandırmak için Google'a ulaşamadı. ClipKeep'i Google hesabınızdan kaldırabilirsiniz."
 	}
 }

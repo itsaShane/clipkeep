@@ -1,6 +1,6 @@
 # ClipKeep
 
-A screen recorder and screenshot tool that keeps everything on your computer. There is no account and no upload, and the app is started with every internet address blocked. It can look for updates on GitHub, but only if you let it.
+A screen recorder and screenshot tool that keeps your captures on your computer. There is no ClipKeep account, and the app is started with every internet address blocked. It can look for updates on GitHub and upload to your own Google Drive, but only if you let it.
 
 Built on [OpenScreen](https://github.com/siddharthvaddem/openscreen) v1.5.0 by Siddharth Vaddem (MIT). See `LICENSE`.
 
@@ -20,6 +20,18 @@ ClipKeep stays offline until you decide otherwise in Library, Settings, Updates.
 Those requests go to GitHub only, over HTTPS, and carry nothing but the name ClipKeep. GitHub sees your internet address, as with any website. A download is used only when it matches the checksum GitHub lists for the release, and on Windows it is compared once more right before it is installed. That protects against a damaged or swapped file, but not against someone who can publish releases here, so the account that does should use two-factor sign-in.
 
 A release needs the tag `v<version>` and files named `ClipKeep-Windows-Setup-<version>.zip`, `ClipKeep-Mac-AppleSilicon-<version>.zip` and `ClipKeep-Mac-Intel-<version>.zip`, or the app won't find them.
+
+## Google Drive
+
+Uploading is off until you connect your own Google account in Library, Settings, Google Drive. Google's sign-in opens in your browser. After that, "Upload to Drive" appears in the popup, the library, the screenshot editor and after an export. Under "After a capture" you can also have new screenshots or recordings uploaded by themselves. A recording with a webcam waits for you, because the webcam is a video of its own until you export them together.
+
+- Everything stays saved on your computer as well. Uploads go to a folder named ClipKeep in your Drive, and only you can open them until you share them there.
+- ClipKeep asks for the `drive.file` permission, which lets it see only the files it made itself.
+- Files go straight from your computer to Google. An upload that was cut off goes on where it stopped, also after a restart.
+- The sign-in, your email address and the list of uploads are kept in one encrypted file on your computer. Disconnect deletes it and ends the access at Google. Files that are in your Drive stay there.
+- Editing a screenshot after it was uploaded doesn't change the one in Drive. Delete that one there if it shows something it shouldn't.
+
+A build needs the file that Google gives for a "Desktop app" client, with the Google Drive API turned on. Say where it is in `CLIPKEEP_GOOGLE_CLIENT`, and keep it out of the code. Without it, the app is built without Google Drive.
 
 ## What it does
 
@@ -58,7 +70,7 @@ A recording that a crash or a full disk cut short is saved to the library the ne
 
 - `electron/clipkeep/` is the capture flow: hotkeys, area picker, library, settings.
 - `electron/clipkeep/guard.ts` decides what each window may ask for and which files it may load, and `access.ts` keeps the list of files the person chose.
-- `electron/clipkeep/release.ts` is the only code that goes online, for updates.
+- `electron/clipkeep/release.ts` (updates) and `electron/clipkeep/google.ts` (Google Drive) are the only code that goes online. `drive.ts` decides what is uploaded and when.
 - `src/clipkeep/` has the windows for it, with the screenshot annotator in `annotate/`.
 - `src/lib/blurLayer.ts` draws video blur for both the preview and the export.
 - `extension/` is the browser extension. Its capture buttons reach the app through `native-host/`, which the browser starts, and `electron/clipkeep/browser.ts`, which answers. The extension's ID follows from `key` in its manifest, and the app lets in only that ID.
@@ -73,6 +85,8 @@ npm ci
 npm run dev          # run it
 npm test             # unit tests
 npx vite build && npx playwright test   # end-to-end, needs a display
+# The tests of Google Drive need a build with a made-up key, and are skipped without it:
+CLIPKEEP_GOOGLE_CLIENT=tests/fixtures/fake-key.json npx vite build && npx playwright test drive
 ```
 
 `npm run build:win` on Windows and `npm run build:mac` on a Mac make the installers, and compile the native capture helpers first. `npx vite build && node scripts/package-windows-cross.cjs` makes the Windows installer on Linux or a Mac. The helpers in `electron/native/bin/` came from OpenScreen's own v1.5.0 release. `scripts/fetch-koffi.mjs` adds [Koffi](https://koffi.dev) (MIT) to them, which `electron/clipkeep/windowsApi.ts` uses to take a quick picture of the screen on Windows and to keep the Print Screen key.

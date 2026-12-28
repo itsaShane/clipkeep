@@ -109,15 +109,16 @@ export function createRegionFrame(display: Display, region: Rect): BrowserWindow
 	return win;
 }
 
-const POPUP = { width: 380, height: 316, margin: 16 };
+const POPUP = { width: 380, height: 316, margin: 16, driveRow: 44 };
 
-export function createSavedPopup(): BrowserWindow {
+export function createSavedPopup(hasDrive: boolean): BrowserWindow {
+	const height = POPUP.height + (hasDrive ? POPUP.driveRow : 0);
 	const { workArea } = screen.getDisplayNearestPoint(screen.getCursorScreenPoint());
 	const win = new BrowserWindow({
 		width: POPUP.width,
-		height: POPUP.height,
+		height,
 		x: workArea.x + workArea.width - POPUP.width - POPUP.margin,
-		y: workArea.y + workArea.height - POPUP.height - POPUP.margin,
+		y: workArea.y + workArea.height - height - POPUP.margin,
 		frame: false,
 		resizable: false,
 		maximizable: false,

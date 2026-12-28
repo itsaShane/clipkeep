@@ -9,7 +9,7 @@
 		"npm": "10.9.4"
 	},
 	"productName": "ClipKeep",
-	"description": "Record and annotate your screen. Everything stays on this computer.",
+	"description": "Record and annotate your screen. Captures stay on this computer, unless you upload them to your own Google Drive.",
 	"author": "ClipKeep",
 	"scripts": {
 		"dev": "vite",

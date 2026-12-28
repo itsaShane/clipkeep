@@ -3,6 +3,7 @@ import { FolderOpen, Languages, Save, Video } from "lucide-react";
 import { type CSSProperties, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Panel, PanelGroup, PanelResizeHandle } from "react-resizable-panels";
 import { toast } from "sonner";
+import { useDriveIsOn } from "@/clipkeep/DriveButtons";
 import { sayOpen } from "@/clipkeep/sayOpen";
 import type { ExportStep } from "@/clipkeep/types";
 import { Button } from "@/components/ui/button";
@@ -1792,6 +1793,7 @@ export default function VideoEditor() {
 		[t],
 	);
 
+	const canUpload = useDriveIsOn();
 	const handleExportSaved = useCallback(
 		(format: ExportFormat, filePath: string) => {
 			console.info(`[export] ${format} saved`);
@@ -1812,10 +1814,21 @@ export default function VideoEditor() {
 							void handleShowExportedFile(filePath);
 						},
 					},
+					// Two buttons go below the text, or it is left with a word on each line.
+					classNames: canUpload ? { toast: "flex-wrap", content: "basis-4/5" } : undefined,
+					cancel: canUpload && {
+						label: rawT("clipkeep.drive.upload"),
+						onClick: () => {
+							void window.clipkeep.uploadStep(filePath, "upload").then(({ success, error }) => {
+								if (success) toast.success(rawT("clipkeep.drive.savedUploading"));
+								else toast.error(error);
+							});
+						},
+					},
 				},
 			);
 		},
-		[handleShowExportedFile, t, rawT],
+		[handleShowExportedFile, t, rawT, canUpload],
 	);
 
 	/** Returns whether the export is now on disk. */

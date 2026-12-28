@@ -112,7 +112,9 @@
 		"afterCapture": "録画・撮影のあと",
 		"recordingStops": "録画を停止したとき",
 		"screenshotTaken": "スクリーンショットを撮ったとき",
-		"showPopup": "保存してポップアップを表示",
+		"copyIt": "すぐ貼り付けられるようにコピーする",
+		"justSave": "このコンピューターに保存するだけ",
+		"uploadIt": "Google ドライブにアップロードする",
 		"openEditor": "保存してエディターを開く",
 		"openAnnotator": "保存して画像エディターを開く",
 		"copyEach": "すぐ貼り付けられるように毎回コピーする",
@@ -132,7 +134,7 @@
 		"logSaved": "{{path}} に保存しました",
 		"logNotSaved": "コピーを保存できませんでした: {{error}}",
 		"saveCopy": "コピーを保存",
-		"about": "ClipKeep にはアカウントがなく、何もアップロードしません。オンラインになるのは更新を探すときだけで、上で許可した場合に限ります。Siddharth Vaddem 氏の OpenScreen をもとに、MIT ライセンスで利用しています。"
+		"about": "ClipKeep 独自のアカウントはありません。オンラインになるのは、更新を探すときと自分の Google ドライブにアップロードするときだけで、上で許可した場合に限ります。Siddharth Vaddem 氏の OpenScreen をもとに、MIT ライセンスで利用しています。"
 	},
 	"extension": {
 		"title": "ブラウザー拡張機能",
@@ -355,5 +357,38 @@
 		"waitingForLength": "動画を開きました。長さを確認しています",
 		"scroll": "スクロール",
 		"space": "スペース"
+	},
+	"drive": {
+		"off": "未接続",
+		"offHint": "自分の Google アカウントを接続すると、キャプチャを自分のドライブにアップロードできます。ClipKeep に見えるのは、自身がそこに置いたファイルだけです。",
+		"connect": "接続",
+		"connecting": "ブラウザでログインを完了してください",
+		"connectingHint": "Google のページがブラウザで開きました。ClipKeep が接続されたと表示されたら、ここに戻ってください。",
+		"connected": "{{email}} に接続済み",
+		"connectedHint": "アップロード先はドライブの ClipKeep フォルダです。共有するまで、開けるのは自分だけです。",
+		"disconnect": "接続を解除",
+		"lost": "Google が ClipKeep をログアウトしました",
+		"lostHint": "もう一度接続すると、待機中のアップロードが再開します。",
+		"connectAgain": "もう一度接続",
+		"upload": "ドライブにアップロード",
+		"uploadNoWebcam": "ウェブカメラなしでアップロード",
+		"saveAndUpload": "保存してアップロード",
+		"savedUploading": "保存しました。ドライブに送信しています",
+		"waiting": "アップロード待ち",
+		"uploading": "アップロード中 {{percent}}%",
+		"copyLink": "リンクをコピー",
+		"linkCopied": "リンクをコピーしました。ドライブで共有するまで、開けるのは自分だけです。",
+		"openInDrive": "ドライブで開く",
+		"failed": "アップロードできませんでした",
+		"full": "Google の保存容量がいっぱいです",
+		"noInternet": "Google に接続できません。インターネット接続を確認してください。",
+		"refused": "Google に拒否されました（エラー {{code}}）",
+		"notAllowed": "ClipKeep に Google ドライブの使用が許可されませんでした",
+		"signInFailed": "Google にログインできませんでした",
+		"signInTooLong": "ログインに時間がかかりすぎました。もう一度お試しください。",
+		"noSafePlace": "このコンピューターにはログイン情報を安全に保管できる場所がないため、ClipKeep は接続できません。",
+		"pageDone": "Google ドライブに接続しました。このページを閉じて ClipKeep に戻れます。",
+		"pageFailed": "うまくいきませんでした。理由は ClipKeep に戻って確認してください。",
+		"notRemoved": "ClipKeep はアカウント情報を消去しましたが、Google に接続できず、アクセス権を取り消せませんでした。Google アカウントで ClipKeep を削除できます。"
 	}
 }

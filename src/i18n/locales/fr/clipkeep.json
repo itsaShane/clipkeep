@@ -112,7 +112,9 @@
 		"afterCapture": "Après une capture",
 		"recordingStops": "Quand un enregistrement s'arrête",
 		"screenshotTaken": "Quand une capture d'écran est prise",
-		"showPopup": "L'enregistrer et afficher la fenêtre",
+		"copyIt": "La copier, prête à coller",
+		"justSave": "Simplement l'enregistrer sur cet ordinateur",
+		"uploadIt": "L'envoyer vers Google Drive",
 		"openEditor": "L'enregistrer et ouvrir l'éditeur",
 		"openAnnotator": "L'enregistrer et ouvrir l'éditeur d'image",
 		"copyEach": "Copier chaque capture pour qu'elle soit prête à coller",
@@ -132,7 +134,7 @@
 		"logSaved": "Enregistré dans {{path}}",
 		"logNotSaved": "Impossible d'enregistrer la copie : {{error}}",
 		"saveCopy": "Enregistrer une copie",
-		"about": "ClipKeep n'a pas de compte et n'envoie jamais rien. Il se connecte uniquement pour chercher des mises à jour, et seulement si vous l'autorisez ci-dessus. Il est basé sur OpenScreen de Siddharth Vaddem, utilisé sous licence MIT."
+		"about": "ClipKeep n'a pas de compte à lui. Il se connecte uniquement pour chercher des mises à jour et pour envoyer vers votre propre Google Drive, et seulement si vous l'autorisez ci-dessus. Il est basé sur OpenScreen de Siddharth Vaddem, utilisé sous licence MIT."
 	},
 	"extension": {
 		"title": "Extension de navigateur",
@@ -355,5 +357,38 @@
 		"waitingForLength": "Vidéo ouverte, en attente de sa durée",
 		"scroll": "Défilement",
 		"space": "Espace"
+	},
+	"drive": {
+		"off": "Non connecté",
+		"offHint": "Connectez votre propre compte Google pour envoyer des captures vers votre Drive. ClipKeep ne voit que les fichiers qu'il y dépose lui-même.",
+		"connect": "Connecter",
+		"connecting": "Terminez la connexion dans votre navigateur",
+		"connectingHint": "La page de Google s'y est ouverte. Revenez ici quand elle indique que ClipKeep est connecté.",
+		"connected": "Connecté à {{email}}",
+		"connectedHint": "Les envois vont dans le dossier ClipKeep de votre Drive. Vous seul pouvez les y ouvrir tant que vous ne les partagez pas.",
+		"disconnect": "Déconnecter",
+		"lost": "Google a déconnecté ClipKeep",
+		"lostHint": "Reconnectez-vous et les envois en attente reprendront.",
+		"connectAgain": "Se reconnecter",
+		"upload": "Envoyer vers Drive",
+		"uploadNoWebcam": "Envoyer sans la webcam",
+		"saveAndUpload": "Enregistrer et envoyer",
+		"savedUploading": "Enregistré, en route vers votre Drive",
+		"waiting": "En attente d'envoi",
+		"uploading": "Envoi en cours, {{percent}} %",
+		"copyLink": "Copier le lien",
+		"linkCopied": "Lien copié. Vous seul pouvez l'ouvrir tant que vous ne le partagez pas dans Drive.",
+		"openInDrive": "Ouvrir dans Drive",
+		"failed": "L'envoi n'a pas fonctionné",
+		"full": "Votre espace de stockage Google est plein",
+		"noInternet": "Google est injoignable. Vérifiez votre connexion internet.",
+		"refused": "Google a refusé (erreur {{code}})",
+		"notAllowed": "ClipKeep n'a pas été autorisé à utiliser Google Drive",
+		"signInFailed": "La connexion à Google n'a pas fonctionné",
+		"signInTooLong": "La connexion a pris trop de temps. Veuillez réessayer.",
+		"noSafePlace": "Cet ordinateur n'a pas d'endroit sûr pour conserver la connexion, ClipKeep ne peut donc pas se connecter.",
+		"pageDone": "Google Drive est connecté. Vous pouvez fermer cette page et revenir à ClipKeep.",
+		"pageFailed": "Cela n'a pas fonctionné. Revenez à ClipKeep pour savoir pourquoi.",
+		"notRemoved": "ClipKeep a oublié votre compte, mais n'a pas pu joindre Google pour mettre fin à son accès. Vous pouvez retirer ClipKeep dans votre compte Google."
 	}
 }

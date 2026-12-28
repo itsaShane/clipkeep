@@ -74,6 +74,25 @@ export interface UpdateState {
 	error?: string;
 }
 
+export interface UploadState {
+	status: "waiting" | "uploading" | "done" | "failed";
+	percent: number;
+	error?: string;
+}
+
+export interface DriveState {
+	/** "none" in a build without a key for Google, "lost" once Google ended the access. */
+	status: "none" | "off" | "connecting" | "on" | "lost";
+	email: string;
+	/** Why connecting or disconnecting didn't go as it should. */
+	error?: string;
+	/** By the path of the capture. */
+	uploads: Record<string, UploadState>;
+}
+
+export type DriveStep = "connect" | "cancel" | "disconnect";
+export type UploadStep = "upload" | "cancel" | "copyLink" | "open";
+
 export interface SettingsPayload {
 	settings: ClipKeepSettings;
 	platform: string;
@@ -142,6 +161,11 @@ export interface ClipKeepApi {
 	keepItem: (path: string, keep: boolean) => Promise<ActionResult>;
 	renameItem: (path: string, name: string) => Promise<ActionResult>;
 	dragItem: (path: string) => void;
+	/** Connect a Google account, or stop using it. */
+	driveStep: (step: DriveStep) => Promise<void>;
+	driveState: () => Promise<DriveState>;
+	onDriveChanged: (callback: () => void) => () => void;
+	uploadStep: (path: string, step: UploadStep) => Promise<ActionResult>;
 	annotateInit: () => Promise<{ path: string; name: string; data: ArrayBuffer } | null>;
 	/** Hides the window, lets the person choose an area, and comes back with the picture of it. */
 	addScreenshot: () => Promise<AddedScreenshot>;

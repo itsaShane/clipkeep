@@ -112,7 +112,9 @@
 		"afterCapture": "Después de una captura",
 		"recordingStops": "Cuando se detiene una grabación",
 		"screenshotTaken": "Cuando se hace una captura de pantalla",
-		"showPopup": "Guardar y mostrar la ventana emergente",
+		"copyIt": "Copiarla, lista para pegar",
+		"justSave": "Solo guardarla en este ordenador",
+		"uploadIt": "Subirla a Google Drive",
 		"openEditor": "Guardar y abrir el editor",
 		"openAnnotator": "Guardar y abrir el editor de imágenes",
 		"copyEach": "Copiar cada captura para que esté lista para pegar",
@@ -132,7 +134,7 @@
 		"logSaved": "Guardado en {{path}}",
 		"logNotSaved": "No se pudo guardar la copia: {{error}}",
 		"saveCopy": "Guardar una copia",
-		"about": "ClipKeep no tiene cuentas y nunca sube nada. Solo se conecta para buscar actualizaciones, y solo si lo permites arriba. Se basa en OpenScreen de Siddharth Vaddem, usado bajo la licencia MIT."
+		"about": "ClipKeep no tiene cuentas propias. Solo se conecta para buscar actualizaciones y para subir a tu propio Google Drive, y solo si lo permites arriba. Se basa en OpenScreen de Siddharth Vaddem, usado bajo la licencia MIT."
 	},
 	"extension": {
 		"title": "Extensión del navegador",
@@ -355,5 +357,38 @@
 		"waitingForLength": "Video abierto, esperando su duración",
 		"scroll": "Rueda",
 		"space": "Espacio"
+	},
+	"drive": {
+		"off": "Sin conectar",
+		"offHint": "Conecta tu propia cuenta de Google para subir capturas a tu Drive. ClipKeep solo puede ver los archivos que él mismo pone allí.",
+		"connect": "Conectar",
+		"connecting": "Termina de iniciar sesión en tu navegador",
+		"connectingHint": "La página de Google se ha abierto allí. Vuelve aquí cuando diga que ClipKeep está conectado.",
+		"connected": "Conectado a {{email}}",
+		"connectedHint": "Las capturas van a la carpeta ClipKeep de tu Drive. Allí solo tú puedes abrirlas hasta que las compartas.",
+		"disconnect": "Desconectar",
+		"lost": "Google ha cerrado la sesión de ClipKeep",
+		"lostHint": "Vuelve a conectar y las subidas pendientes continuarán.",
+		"connectAgain": "Volver a conectar",
+		"upload": "Subir a Drive",
+		"uploadNoWebcam": "Subir sin webcam",
+		"saveAndUpload": "Guardar y subir",
+		"savedUploading": "Guardado y de camino a tu Drive",
+		"waiting": "En espera para subir",
+		"uploading": "Subiendo, {{percent}} %",
+		"copyLink": "Copiar enlace",
+		"linkCopied": "Enlace copiado. Solo tú puedes abrirlo hasta que lo compartas en Drive.",
+		"openInDrive": "Abrir en Drive",
+		"failed": "La subida no funcionó",
+		"full": "Tu almacenamiento de Google está lleno",
+		"noInternet": "No se puede contactar con Google. Comprueba tu conexión a internet.",
+		"refused": "Google lo ha rechazado (error {{code}})",
+		"notAllowed": "ClipKeep no recibió permiso para usar Google Drive",
+		"signInFailed": "No se pudo iniciar sesión en Google",
+		"signInTooLong": "El inicio de sesión tardó demasiado. Inténtalo de nuevo.",
+		"noSafePlace": "Este ordenador no tiene un lugar seguro para guardar el inicio de sesión, así que ClipKeep no puede conectarse.",
+		"pageDone": "Google Drive está conectado. Puedes cerrar esta página y volver a ClipKeep.",
+		"pageFailed": "No funcionó. Vuelve a ClipKeep para ver el motivo.",
+		"notRemoved": "ClipKeep ha olvidado tu cuenta, pero no pudo contactar con Google para retirar su acceso. Puedes quitar ClipKeep en tu cuenta de Google."
 	}
 }

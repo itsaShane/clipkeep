@@ -1,3 +1,4 @@
+import fs from "node:fs";
 import path from "node:path";
 import react from "@vitejs/plugin-react";
 import { defineConfig, type Plugin } from "vite";
@@ -57,6 +58,19 @@ const demuxerWorkerFile: Plugin = {
 	},
 };
 
+/**
+ * What Google knows ClipKeep by, from the file it gives for a "Desktop app". A build is only told
+ * where that file is, in CLIPKEEP_GOOGLE_CLIENT. Without it, the app has no Google Drive in it.
+ */
+function googleClient(): { id: string; secret: string } | null {
+	const file = process.env.CLIPKEEP_GOOGLE_CLIENT;
+	if (!file) return null;
+	const { client_id: id, client_secret: secret } =
+		JSON.parse(fs.readFileSync(file, "utf-8")).installed ?? {};
+	if (!id || !secret) throw new Error("CLIPKEEP_GOOGLE_CLIENT isn't the file of a desktop app");
+	return { id, secret };
+}
+
 // https://vitejs.dev/config/
 export default defineConfig({
 	plugins: [
@@ -73,6 +87,7 @@ export default defineConfig({
 				},
 				vite: {
 					build: { sourcemap: "hidden" },
+					define: { __GOOGLE_CLIENT__: JSON.stringify(googleClient()) },
 				},
 			},
 			preload: {

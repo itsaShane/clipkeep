@@ -54,8 +54,9 @@ import {
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 
-// Nothing leaves this computer. (Looking for updates, only when the person allows it, is the one
-// exception, and goes through clipkeep/release.ts rather than Chromium.) Chromium itself, not only our pages, can go online: it asks Google
+// Nothing leaves this computer. (There are two exceptions, both only when the person allows them:
+// looking for updates, in clipkeep/release.ts, and uploading to their own Google Drive, in
+// clipkeep/google.ts. Neither goes through Chromium.) Chromium itself, not only our pages, can go online: it asks Google
 // for a spelling dictionary while the first session is being created, before any code below runs.
 // Refusing every address here, and ignoring proxies, stops that too.
 app.commandLine.appendSwitch(

@@ -2,6 +2,7 @@ import { Copy, FolderOpen, Pencil, Play, Trash2, X } from "lucide-react";
 import { useEffect, useState } from "react";
 import { useI18n, useScopedT } from "@/contexts/I18nContext";
 import { directionOf } from "@/i18n/loader";
+import { DriveButtons, useDrive } from "./DriveButtons";
 import { toFileUrl } from "./fileUrl";
 import type { ActionResult, PopupData } from "./types";
 
@@ -14,16 +15,19 @@ export function SavedPopup() {
 	const [data, setData] = useState<PopupData | null>(null);
 	const [held, setHeld] = useState(false);
 	const [notice, setNotice] = useState<string | null>(null);
+	const drive = useDrive();
+	const isSending = drive?.uploads[data?.path ?? ""]?.status === "uploading";
 
 	useEffect(() => {
 		void window.clipkeep.popupData().then(setData);
 	}, []);
 
 	useEffect(() => {
-		if (held) return;
+		// An upload goes on without the popup, but its link is shown here.
+		if (held || isSending) return;
 		const timer = window.setTimeout(() => window.clipkeep.popupClose(), DISMISS_AFTER_MS);
 		return () => window.clearTimeout(timer);
-	}, [held]);
+	}, [held, isSending]);
 
 	if (!data) return null;
 
@@ -115,6 +119,18 @@ export function SavedPopup() {
 				>
 					<Copy size={14} /> {t(isRecording ? "popup.copyVideo" : "popup.copyImage")}
 				</button>
+			</div>
+			<div className="mt-2 empty:hidden">
+				<DriveButtons
+					path={data.path}
+					drive={drive}
+					label={data.hasWebcam ? t("drive.uploadNoWebcam") : undefined}
+					className={buttonClass}
+					onResult={(result, done) => {
+						if (!result.success) setNotice(result.error ?? t("drive.failed"));
+						else if (done) setNotice(done);
+					}}
+				/>
 			</div>
 			<div className="mt-2 grid grid-cols-3 gap-2">
 				<button

@@ -112,7 +112,9 @@
 		"afterCapture": "錄製或截圖之後",
 		"recordingStops": "錄製停止時",
 		"screenshotTaken": "截圖完成時",
-		"showPopup": "儲存並顯示彈出視窗",
+		"copyIt": "複製，以便直接貼上",
+		"justSave": "只儲存在這台電腦上",
+		"uploadIt": "上傳到 Google 雲端硬碟",
 		"openEditor": "儲存並開啟編輯器",
 		"openAnnotator": "儲存並開啟圖片編輯器",
 		"copyEach": "複製每個檔案，以便直接貼上",
@@ -132,7 +134,7 @@
 		"logSaved": "已儲存到 {{path}}",
 		"logNotSaved": "無法儲存副本：{{error}}",
 		"saveCopy": "儲存副本",
-		"about": "ClipKeep 沒有帳戶，也從不上傳任何內容。它只在尋找更新時連線，而且只在您於上方允許時才會連線。它以 Siddharth Vaddem 的 OpenScreen 為基礎，依 MIT 授權使用。"
+		"about": "ClipKeep 沒有自己的帳戶。它只在尋找更新和上傳到您自己的 Google 雲端硬碟時連線，而且只在您於上方允許時才會連線。它以 Siddharth Vaddem 的 OpenScreen 為基礎，依 MIT 授權使用。"
 	},
 	"extension": {
 		"title": "瀏覽器擴充功能",
@@ -355,5 +357,38 @@
 		"waitingForLength": "影片已開啟，正在等待其長度",
 		"scroll": "捲動",
 		"space": "空白鍵"
+	},
+	"drive": {
+		"off": "未連線",
+		"offHint": "連結您自己的 Google 帳戶，即可將截圖和錄影上傳到您的雲端硬碟。ClipKeep 只能看到它自己放進去的檔案。",
+		"connect": "連結",
+		"connecting": "請在瀏覽器中完成登入",
+		"connectingHint": "Google 的頁面已在瀏覽器中開啟。當頁面顯示 ClipKeep 已連結時，請回到這裡。",
+		"connected": "已連結至 {{email}}",
+		"connectedHint": "檔案會上傳到您雲端硬碟中的 ClipKeep 資料夾。在您分享之前，只有您能開啟。",
+		"disconnect": "中斷連結",
+		"lost": "Google 已將 ClipKeep 登出",
+		"lostHint": "重新連結後，等待中的上傳會繼續。",
+		"connectAgain": "重新連結",
+		"upload": "上傳到雲端硬碟",
+		"uploadNoWebcam": "上傳（不含網路攝影機）",
+		"saveAndUpload": "儲存並上傳",
+		"savedUploading": "已儲存，正在傳到您的雲端硬碟",
+		"waiting": "等待上傳",
+		"uploading": "正在上傳，{{percent}}%",
+		"copyLink": "複製連結",
+		"linkCopied": "已複製連結。在雲端硬碟中分享之前，只有您能開啟。",
+		"openInDrive": "在雲端硬碟中開啟",
+		"failed": "上傳未成功",
+		"full": "您的 Google 儲存空間已滿",
+		"noInternet": "無法連線至 Google。請檢查網路連線。",
+		"refused": "Google 拒絕了此操作（錯誤 {{code}}）",
+		"notAllowed": "ClipKeep 未獲准使用 Google 雲端硬碟",
+		"signInFailed": "無法登入 Google",
+		"signInTooLong": "登入時間過長，請再試一次。",
+		"noSafePlace": "這台電腦沒有安全的地方可保存登入資訊，因此 ClipKeep 無法連結。",
+		"pageDone": "Google 雲端硬碟已連結。您可以關閉此頁面並回到 ClipKeep。",
+		"pageFailed": "未成功。請回到 ClipKeep 查看原因。",
+		"notRemoved": "ClipKeep 已清除您的帳戶資訊，但無法連線至 Google 來撤銷存取權。您可以在 Google 帳戶中移除 ClipKeep。"
 	}
 }

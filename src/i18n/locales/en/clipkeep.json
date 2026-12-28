@@ -112,7 +112,9 @@
 		"afterCapture": "After a capture",
 		"recordingStops": "When a recording stops",
 		"screenshotTaken": "When a screenshot is taken",
-		"showPopup": "Save it and show the popup",
+		"copyIt": "Copy it, ready to paste",
+		"justSave": "Just save it on this computer",
+		"uploadIt": "Upload it to Google Drive",
 		"openEditor": "Save it and open the editor",
 		"openAnnotator": "Save it and open the annotator",
 		"copyEach": "Copy each capture so it's ready to paste",
@@ -132,7 +134,7 @@
 		"logSaved": "Saved to {{path}}",
 		"logNotSaved": "The copy couldn't be saved: {{error}}",
 		"saveCopy": "Save a copy",
-		"about": "ClipKeep has no account and never uploads anything. It goes online only to look for updates, and only when you allow it above. It is based on OpenScreen by Siddharth Vaddem, used under the MIT licence."
+		"about": "ClipKeep has no account of its own. It goes online only to look for updates and to upload to your own Google Drive, and only when you allow it above. It is based on OpenScreen by Siddharth Vaddem, used under the MIT licence."
 	},
 	"extension": {
 		"title": "Browser extension",
@@ -355,5 +357,38 @@
 		"waitingForLength": "Video opened, waiting for its length",
 		"scroll": "Scroll",
 		"space": "Space"
+	},
+	"drive": {
+		"off": "Not connected",
+		"offHint": "Connect your own Google account to upload captures to your Drive. ClipKeep can only see the files it puts there itself.",
+		"connect": "Connect",
+		"connecting": "Finish signing in, in your browser",
+		"connectingHint": "Google's page has opened there. Come back here when it says that ClipKeep is connected.",
+		"connected": "Connected to {{email}}",
+		"connectedHint": "Uploads go to the ClipKeep folder in your Drive. Only you can open them there until you share them.",
+		"disconnect": "Disconnect",
+		"lost": "Google signed ClipKeep out",
+		"lostHint": "Connect again, and uploads that are waiting will go on.",
+		"connectAgain": "Connect again",
+		"upload": "Upload to Drive",
+		"uploadNoWebcam": "Upload without webcam",
+		"saveAndUpload": "Save and upload",
+		"savedUploading": "Saved, and on its way to your Drive",
+		"waiting": "Waiting to upload",
+		"uploading": "Uploading, {{percent}}%",
+		"copyLink": "Copy link",
+		"linkCopied": "Link copied. Only you can open it until you share it in Drive.",
+		"openInDrive": "Open in Drive",
+		"failed": "The upload didn't work",
+		"full": "Your Google storage is full",
+		"noInternet": "Google can't be reached. Check your internet connection.",
+		"refused": "Google refused this (error {{code}})",
+		"notAllowed": "ClipKeep wasn't allowed to use Google Drive",
+		"signInFailed": "Signing in to Google didn't work",
+		"signInTooLong": "Signing in took too long. Please try again.",
+		"noSafePlace": "This computer has no safe place to keep the sign-in, so ClipKeep can't connect.",
+		"pageDone": "Google Drive is connected. You can close this page and go back to ClipKeep.",
+		"pageFailed": "That didn't work. Go back to ClipKeep to see why.",
+		"notRemoved": "ClipKeep has forgotten your account, but couldn't reach Google to end its access. You can remove ClipKeep in your Google account."
 	}
 }

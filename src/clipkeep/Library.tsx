@@ -3,11 +3,12 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import { toast } from "sonner";
 import { useI18n, useScopedT } from "@/contexts/I18nContext";
 import { directionOf } from "@/i18n/loader";
+import { DriveButtons, useDrive } from "./DriveButtons";
 import { toFileUrl } from "./fileUrl";
 import { SettingsView } from "./SettingsView";
 import { sayOpen } from "./sayOpen";
 import { formatAccelerator } from "./settings";
-import type { ActionResult, LibraryItem, SettingsPayload } from "./types";
+import type { ActionResult, DriveState, LibraryItem, SettingsPayload } from "./types";
 
 type View = "all" | "recording" | "screenshot" | "settings";
 
@@ -38,7 +39,15 @@ async function report(work: Promise<ActionResult>, done?: string) {
 	if (!result.success && result.error) toast.error(result.error);
 }
 
-function LibraryCard({ item, canPin }: { item: LibraryItem; canPin: boolean }) {
+function LibraryCard({
+	item,
+	canPin,
+	drive,
+}: {
+	item: LibraryItem;
+	canPin: boolean;
+	drive: DriveState | null;
+}) {
 	const { locale } = useI18n();
 	const t = useScopedT("clipkeep");
 	const tc = useScopedT("common");
@@ -160,6 +169,13 @@ function LibraryCard({ item, canPin }: { item: LibraryItem; canPin: boolean }) {
 						<Trash2 size={15} />
 					</button>
 				</div>
+				<DriveButtons
+					path={item.path}
+					drive={drive}
+					label={item.hasWebcam ? t("drive.uploadNoWebcam") : undefined}
+					className="flex items-center justify-center gap-1.5 rounded-md bg-white/[0.07] px-2 py-1.5 text-xs font-medium text-white/90 hover:bg-white/[0.14] focus-visible:outline focus-visible:outline-2 focus-visible:outline-[#34B27B]"
+					onResult={(result, done) => void report(Promise.resolve(result), done)}
+				/>
 			</div>
 		</li>
 	);
@@ -182,6 +198,7 @@ export default function Library() {
 	);
 	const [items, setItems] = useState<LibraryItem[] | null>(null);
 	const [payload, setPayload] = useState<SettingsPayload | null>(null);
+	const drive = useDrive();
 
 	const refresh = useCallback(() => {
 		void window.clipkeep.listLibrary().then((found) => {
@@ -261,7 +278,7 @@ export default function Library() {
 
 			<main className="min-h-0 flex-1 overflow-y-auto p-5">
 				{view === "settings" ? (
-					payload && <SettingsView payload={payload} onChange={setPayload} />
+					payload && <SettingsView payload={payload} drive={drive} onChange={setPayload} />
 				) : items && shown.length === 0 ? (
 					<div className="mx-auto mt-24 max-w-md text-center">
 						<Play size={28} className="mx-auto mb-3 text-white/40" />
@@ -286,7 +303,7 @@ export default function Library() {
 				) : (
 					<ul className="grid grid-cols-[repeat(auto-fill,minmax(250px,1fr))] gap-4">
 						{shown.map((item) => (
-							<LibraryCard key={item.path} item={item} canPin={removesOld} />
+							<LibraryCard key={item.path} item={item} canPin={removesOld} drive={drive} />
 						))}
 					</ul>
 				)}

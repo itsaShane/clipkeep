@@ -112,7 +112,9 @@
 		"afterCapture": "Depois de uma captura",
 		"recordingStops": "Quando uma gravação termina",
 		"screenshotTaken": "Quando uma captura de tela é feita",
-		"showPopup": "Salvar e mostrar o pop-up",
+		"copyIt": "Copiar, pronta para colar",
+		"justSave": "Só salvar neste computador",
+		"uploadIt": "Enviar ao Google Drive",
 		"openEditor": "Salvar e abrir o editor",
 		"openAnnotator": "Salvar e abrir o editor de imagens",
 		"copyEach": "Copiar cada captura para deixá-la pronta para colar",
@@ -132,7 +134,7 @@
 		"logSaved": "Salvo em {{path}}",
 		"logNotSaved": "Não foi possível salvar a cópia: {{error}}",
 		"saveCopy": "Salvar uma cópia",
-		"about": "O ClipKeep não tem conta e nunca envia nada. Ele só se conecta para procurar atualizações, e apenas quando você permite acima. É baseado no OpenScreen de Siddharth Vaddem, usado sob a licença MIT."
+		"about": "O ClipKeep não tem conta própria. Ele só se conecta para procurar atualizações e para enviar ao seu próprio Google Drive, e apenas quando você permite acima. É baseado no OpenScreen de Siddharth Vaddem, usado sob a licença MIT."
 	},
 	"extension": {
 		"title": "Extensão do navegador",
@@ -355,5 +357,38 @@
 		"waitingForLength": "Vídeo aberto, aguardando a duração",
 		"scroll": "Rolar",
 		"space": "Espaço"
+	},
+	"drive": {
+		"off": "Não conectado",
+		"offHint": "Conecte sua própria conta do Google para enviar capturas ao seu Drive. O ClipKeep só vê os arquivos que ele mesmo coloca lá.",
+		"connect": "Conectar",
+		"connecting": "Conclua o login no navegador",
+		"connectingHint": "A página do Google foi aberta lá. Volte aqui quando ela disser que o ClipKeep está conectado.",
+		"connected": "Conectado a {{email}}",
+		"connectedHint": "Os envios vão para a pasta ClipKeep do seu Drive. Lá, só você pode abri-los até compartilhar.",
+		"disconnect": "Desconectar",
+		"lost": "O Google desconectou o ClipKeep",
+		"lostHint": "Conecte de novo e os envios em espera continuarão.",
+		"connectAgain": "Conectar de novo",
+		"upload": "Enviar ao Drive",
+		"uploadNoWebcam": "Enviar sem a webcam",
+		"saveAndUpload": "Salvar e enviar",
+		"savedUploading": "Salvo e a caminho do seu Drive",
+		"waiting": "Aguardando envio",
+		"uploading": "Enviando, {{percent}}%",
+		"copyLink": "Copiar link",
+		"linkCopied": "Link copiado. Só você pode abri-lo até compartilhar no Drive.",
+		"openInDrive": "Abrir no Drive",
+		"failed": "O envio não funcionou",
+		"full": "Seu armazenamento do Google está cheio",
+		"noInternet": "Não foi possível acessar o Google. Verifique sua conexão com a internet.",
+		"refused": "O Google recusou (erro {{code}})",
+		"notAllowed": "O ClipKeep não recebeu permissão para usar o Google Drive",
+		"signInFailed": "O login no Google não funcionou",
+		"signInTooLong": "O login demorou demais. Tente novamente.",
+		"noSafePlace": "Este computador não tem um lugar seguro para guardar o login, então o ClipKeep não pode se conectar.",
+		"pageDone": "O Google Drive está conectado. Você pode fechar esta página e voltar ao ClipKeep.",
+		"pageFailed": "Não funcionou. Volte ao ClipKeep para ver o motivo.",
+		"notRemoved": "O ClipKeep esqueceu sua conta, mas não conseguiu acessar o Google para encerrar o acesso. Você pode remover o ClipKeep na sua conta do Google."
 	}
 }

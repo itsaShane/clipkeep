@@ -112,7 +112,9 @@
 		"afterCapture": "录制或截图之后",
 		"recordingStops": "录制停止时",
 		"screenshotTaken": "截图完成时",
-		"showPopup": "保存并显示弹窗",
+		"copyIt": "复制，以便直接粘贴",
+		"justSave": "仅保存在这台电脑上",
+		"uploadIt": "上传到 Google 云端硬盘",
 		"openEditor": "保存并打开编辑器",
 		"openAnnotator": "保存并打开图片编辑器",
 		"copyEach": "复制每个文件，以便直接粘贴",
@@ -132,7 +134,7 @@
 		"logSaved": "已保存到 {{path}}",
 		"logNotSaved": "无法保存副本：{{error}}",
 		"saveCopy": "保存副本",
-		"about": "ClipKeep 没有账户，也从不上传任何内容。它只在查找更新时联网，而且只在你于上方允许时才会联网。它基于 Siddharth Vaddem 的 OpenScreen，依据 MIT 许可证使用。"
+		"about": "ClipKeep 没有自己的账户。它只在查找更新和上传到您自己的 Google 云端硬盘时联网，而且只在您于上方允许时才会联网。它基于 Siddharth Vaddem 的 OpenScreen，依据 MIT 许可证使用。"
 	},
 	"extension": {
 		"title": "浏览器扩展",
@@ -355,5 +357,38 @@
 		"waitingForLength": "视频已打开，正在等待其时长",
 		"scroll": "滚动",
 		"space": "空格"
+	},
+	"drive": {
+		"off": "未连接",
+		"offHint": "连接您自己的 Google 账号，即可将截图和录像上传到您的云端硬盘。ClipKeep 只能看到它自己放进去的文件。",
+		"connect": "连接",
+		"connecting": "请在浏览器中完成登录",
+		"connectingHint": "Google 的页面已在浏览器中打开。当页面显示 ClipKeep 已连接时，请回到这里。",
+		"connected": "已连接到 {{email}}",
+		"connectedHint": "文件会上传到您云端硬盘中的 ClipKeep 文件夹。在您分享之前，只有您能打开。",
+		"disconnect": "断开连接",
+		"lost": "Google 已将 ClipKeep 退出登录",
+		"lostHint": "重新连接后，等待中的上传会继续。",
+		"connectAgain": "重新连接",
+		"upload": "上传到云端硬盘",
+		"uploadNoWebcam": "上传（不含摄像头）",
+		"saveAndUpload": "保存并上传",
+		"savedUploading": "已保存，正在传到您的云端硬盘",
+		"waiting": "等待上传",
+		"uploading": "正在上传，{{percent}}%",
+		"copyLink": "复制链接",
+		"linkCopied": "链接已复制。在云端硬盘中分享之前，只有您能打开。",
+		"openInDrive": "在云端硬盘中打开",
+		"failed": "上传未成功",
+		"full": "您的 Google 存储空间已满",
+		"noInternet": "无法连接到 Google。请检查网络连接。",
+		"refused": "Google 拒绝了此操作（错误 {{code}}）",
+		"notAllowed": "ClipKeep 未获准使用 Google 云端硬盘",
+		"signInFailed": "未能登录 Google",
+		"signInTooLong": "登录用时过长，请重试。",
+		"noSafePlace": "这台电脑没有安全的地方保存登录信息，因此 ClipKeep 无法连接。",
+		"pageDone": "Google 云端硬盘已连接。您可以关闭此页面并回到 ClipKeep。",
+		"pageFailed": "未成功。请回到 ClipKeep 查看原因。",
+		"notRemoved": "ClipKeep 已清除您的账号信息，但无法连接到 Google 来撤销访问权限。您可以在 Google 账号中移除 ClipKeep。"
 	}
 }

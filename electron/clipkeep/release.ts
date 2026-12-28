@@ -8,9 +8,9 @@ import zlib from "node:zlib";
 import { SaidError } from "../i18n";
 
 /**
- * The only code in ClipKeep that goes online: it asks GitHub for the newest release and downloads
- * it. The windows and Chromium stay cut off (see main.ts). GitHub sees an internet address and the
- * name ClipKeep, nothing about the person, this computer or its captures.
+ * Besides google.ts, the only code in ClipKeep that goes online: it asks GitHub for the newest
+ * release and downloads it. The windows and Chromium stay cut off (see main.ts). GitHub sees an
+ * internet address and the name ClipKeep, nothing about the person, this computer or its captures.
  */
 const REPOSITORY = "itsaShane/clipkeep";
 const LATEST = `https://api.github.com/repos/${REPOSITORY}/releases/latest`;
@@ -75,7 +75,7 @@ export function readRelease(
 }
 
 /** Also trust what the system trusts: many offices inspect traffic with their own certificate. */
-function certificates(): string[] | undefined {
+export function certificates(): string[] | undefined {
 	try {
 		return [...tls.rootCertificates, ...tls.getCACertificates("system")];
 	} catch {
