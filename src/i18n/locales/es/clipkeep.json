@@ -375,6 +375,7 @@
 		"saveAndUpload": "Guardar y subir",
 		"savedUploading": "Guardado y de camino a tu Drive",
 		"waiting": "En espera para subir",
+		"retrying": "No se puede contactar con Google. Continuará solo más tarde.",
 		"uploading": "Subiendo, {{percent}} %",
 		"copyLink": "Copiar enlace",
 		"linkCopied": "Enlace copiado. Solo tú puedes abrirlo hasta que lo compartas en Drive.",

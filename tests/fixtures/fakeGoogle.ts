@@ -56,7 +56,7 @@ export async function startFakeGoogle() {
 			const [{ status, reason }] = google.refuse.splice(refusal, 1);
 			request.resume();
 			const isToken = what.includes("/token");
-			answer(status, { error: isToken ? reason : { errors: [{ reason }] } });
+			answer(status, { error: isToken ? reason : { errors: [{ reason: reason || undefined }] } });
 			return;
 		}
 

@@ -375,6 +375,7 @@
 		"saveAndUpload": "Save and upload",
 		"savedUploading": "Saved, and on its way to your Drive",
 		"waiting": "Waiting to upload",
+		"retrying": "Google can't be reached. It will go on by itself later.",
 		"uploading": "Uploading, {{percent}}%",
 		"copyLink": "Copy link",
 		"linkCopied": "Link copied. Only you can open it until you share it in Drive.",

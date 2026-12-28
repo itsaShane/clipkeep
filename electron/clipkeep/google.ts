@@ -147,7 +147,7 @@ async function ask(address: string, question: Question = {}): Promise<Answer> {
 function troubleIn({ status, json }: Answer): GoogleTrouble {
 	const error = json.error as { errors?: { reason?: unknown }[] } | string | undefined;
 	const given = typeof error === "string" ? error : error?.errors?.[0]?.reason;
-	const reason = /^\w{1,60}$/.exec(String(given))?.[0] ?? "";
+	const reason = /^\w{1,60}$/.exec(String(given ?? ""))?.[0] ?? "";
 	const kind: TroubleKind =
 		reason === "invalid_grant" || status === 401
 			? "signedOut"

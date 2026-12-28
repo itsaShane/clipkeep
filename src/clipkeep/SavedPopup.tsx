@@ -16,7 +16,10 @@ export function SavedPopup() {
 	const [held, setHeld] = useState(false);
 	const [notice, setNotice] = useState<string | null>(null);
 	const drive = useDrive();
-	const isSending = drive?.uploads[data?.path ?? ""]?.status === "uploading";
+	const upload = drive?.uploads[data?.path ?? ""]?.status;
+	// It doesn't stay for hours when there is no internet.
+	const isSending =
+		upload === "uploading" || (upload === "waiting" && drive?.status === "on" && !drive.isPaused);
 
 	useEffect(() => {
 		void window.clipkeep.popupData().then(setData);

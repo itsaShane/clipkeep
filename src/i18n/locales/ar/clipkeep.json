@@ -375,6 +375,7 @@
 		"saveAndUpload": "حفظ ورفع",
 		"savedUploading": "تم الحفظ، وهو في طريقه إلى Drive لديك",
 		"waiting": "في انتظار الرفع",
+		"retrying": "تعذّر الوصول إلى Google. سيُستأنف الرفع تلقائيًا لاحقًا.",
 		"uploading": "جارٍ الرفع، {{percent}}%",
 		"copyLink": "نسخ الرابط",
 		"linkCopied": "تم نسخ الرابط. لا يمكن لأحد غيرك فتحه حتى تشاركه في Drive.",

@@ -375,6 +375,7 @@
 		"saveAndUpload": "Lưu và tải lên",
 		"savedUploading": "Đã lưu và đang chuyển lên Drive của bạn",
 		"waiting": "Đang chờ tải lên",
+		"retrying": "Không thể kết nối với Google. Việc tải lên sẽ tự tiếp tục sau.",
 		"uploading": "Đang tải lên, {{percent}}%",
 		"copyLink": "Sao chép liên kết",
 		"linkCopied": "Đã sao chép liên kết. Chỉ bạn mở được cho đến khi bạn chia sẻ trong Drive.",

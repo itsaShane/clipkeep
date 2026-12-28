@@ -375,6 +375,7 @@
 		"saveAndUpload": "Salva e carica",
 		"savedUploading": "Salvato e in viaggio verso il tuo Drive",
 		"waiting": "In attesa di caricamento",
+		"retrying": "Google non è raggiungibile. Riprenderà da solo più tardi.",
 		"uploading": "Caricamento, {{percent}}%",
 		"copyLink": "Copia link",
 		"linkCopied": "Link copiato. Puoi aprirlo solo tu finché non lo condividi in Drive.",

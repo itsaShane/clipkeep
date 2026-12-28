@@ -375,6 +375,7 @@
 		"saveAndUpload": "Enregistrer et envoyer",
 		"savedUploading": "Enregistré, en route vers votre Drive",
 		"waiting": "En attente d'envoi",
+		"retrying": "Google est injoignable. L'envoi reprendra tout seul plus tard.",
 		"uploading": "Envoi en cours, {{percent}} %",
 		"copyLink": "Copier le lien",
 		"linkCopied": "Lien copié. Vous seul pouvez l'ouvrir tant que vous ne le partagez pas dans Drive.",

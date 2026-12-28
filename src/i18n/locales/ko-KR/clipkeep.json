@@ -375,6 +375,7 @@
 		"saveAndUpload": "저장하고 업로드",
 		"savedUploading": "저장했으며 드라이브로 보내는 중입니다",
 		"waiting": "업로드 대기 중",
+		"retrying": "Google에 연결할 수 없습니다. 나중에 자동으로 계속됩니다.",
 		"uploading": "업로드 중, {{percent}}%",
 		"copyLink": "링크 복사",
 		"linkCopied": "링크를 복사했습니다. 드라이브에서 공유하기 전까지는 본인만 열 수 있습니다.",

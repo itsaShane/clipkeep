@@ -3,7 +3,7 @@ import { FolderOpen, Languages, Save, Video } from "lucide-react";
 import { type CSSProperties, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Panel, PanelGroup, PanelResizeHandle } from "react-resizable-panels";
 import { toast } from "sonner";
-import { useDriveIsOn } from "@/clipkeep/DriveButtons";
+import { ExportUpload, useDriveIsOn } from "@/clipkeep/DriveButtons";
 import { sayOpen } from "@/clipkeep/sayOpen";
 import type { ExportStep } from "@/clipkeep/types";
 import { Button } from "@/components/ui/button";
@@ -1816,12 +1816,22 @@ export default function VideoEditor() {
 					},
 					// Two buttons go below the text, or it is left with a word on each line.
 					classNames: canUpload ? { toast: "flex-wrap", content: "basis-4/5" } : undefined,
+					duration: canUpload ? 15_000 : undefined,
 					cancel: canUpload && {
 						label: rawT("clipkeep.drive.upload"),
 						onClick: () => {
 							void window.clipkeep.uploadStep(filePath, "upload").then(({ success, error }) => {
-								if (success) toast.success(rawT("clipkeep.drive.savedUploading"));
-								else toast.error(error);
+								if (!success) {
+									toast.error(error);
+									return;
+								}
+								// It stays until the person closes it, because its link is only here.
+								toast(filePath.split(/[\\/]/).pop(), {
+									id: `upload:${filePath}`,
+									description: <ExportUpload path={filePath} />,
+									duration: Number.POSITIVE_INFINITY,
+									closeButton: true,
+								});
 							});
 						},
 					},

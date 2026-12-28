@@ -1,5 +1,6 @@
 import { CloudUpload, ExternalLink, Link, X } from "lucide-react";
 import { useEffect, useState } from "react";
+import { toast } from "sonner";
 import { useScopedT } from "@/contexts/I18nContext";
 import type { ActionResult, DriveState, UploadStep } from "./types";
 
@@ -23,6 +24,23 @@ export function useDriveIsOn(): boolean {
 		return window.clipkeep.onDriveChanged(read);
 	}, []);
 	return isOn;
+}
+
+/** In a message of the video editor, for an export that isn't in the library. */
+export function ExportUpload({ path }: { path: string }) {
+	return (
+		<div className="mt-2 w-72">
+			<DriveButtons
+				path={path}
+				drive={useDrive()}
+				className="flex items-center justify-center gap-1.5 rounded-md bg-white/10 px-2 py-1.5 text-xs font-medium text-white/90 hover:bg-white/20"
+				onResult={({ success, error }, done) => {
+					if (!success) toast.error(error);
+					else if (done) toast.success(done);
+				}}
+			/>
+		</div>
+	);
 }
 
 /** Upload one capture, see how far it is, and get its link. Nothing while no account is connected. */
@@ -72,11 +90,11 @@ export function DriveButtons({
 	if (upload?.status === "waiting" || upload?.status === "uploading") {
 		return (
 			<div className="flex items-center gap-2 text-xs text-white/80">
-				<div role="status" data-testid="drive-progress" className="min-w-0 flex-1 truncate">
+				<div role="status" data-testid="drive-progress" className="min-w-0 flex-1">
 					{drive.status === "lost"
 						? t("drive.lost")
 						: upload.status === "waiting"
-							? t("drive.waiting")
+							? t(drive.isPaused ? "drive.retrying" : "drive.waiting")
 							: t("drive.uploading", { percent: upload.percent })}
 				</div>
 				<button

@@ -375,6 +375,7 @@
 		"saveAndUpload": "保存并上传",
 		"savedUploading": "已保存，正在传到您的云端硬盘",
 		"waiting": "等待上传",
+		"retrying": "无法连接到 Google。稍后会自动继续。",
 		"uploading": "正在上传，{{percent}}%",
 		"copyLink": "复制链接",
 		"linkCopied": "链接已复制。在云端硬盘中分享之前，只有您能打开。",

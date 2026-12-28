@@ -46,3 +46,6 @@ export class Approvals {
 		return this.files.delete(asCompared(filePath, this.system));
 	}
 }
+
+/** Videos and GIFs the editor made since the app started, wherever the person put them. */
+export const exportedFiles = new Approvals();

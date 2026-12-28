@@ -45,6 +45,7 @@ import type {
 } from "../../src/clipkeep/types";
 import { errorText, inEnglish, mainT, SaidError, say } from "../i18n";
 import { showHudBeside } from "../windows";
+import { exportedFiles } from "./access";
 import {
 	type BrowserAction,
 	type BrowserReply,
@@ -59,6 +60,7 @@ import {
 	disconnect,
 	driveState,
 	forgetUpload,
+	hasAccount,
 	isConnected,
 	isUploading,
 	moveUpload,
@@ -487,9 +489,20 @@ async function saveScreenshot(image: NativeImage): Promise<void> {
 	});
 }
 
+/** A choice to upload means nothing without an account, so new captures are just saved again. */
+async function stopUploadingByItself() {
+	const { afterRecording, afterScreenshot } = getSettings();
+	if (afterRecording !== "upload" && afterScreenshot !== "upload") return;
+	await applySettings({
+		...(afterRecording === "upload" ? { afterRecording: "popup" } : {}),
+		...(afterScreenshot === "upload" ? { afterScreenshot: "popup" } : {}),
+	});
+	settingsChanged();
+}
+
 /** The capture is safe on this computer already, so this never gets in its way. */
 function uploadByItself(filePath: string) {
-	if (!isConnected()) return;
+	if (!hasAccount()) return;
 	upload(filePath).catch(() => log("WARN", "drive", "A new capture couldn't be uploaded"));
 }
 
@@ -773,7 +786,7 @@ function closePopup() {
 function showPopup(data: PopupData) {
 	closePopup();
 	popupData = data;
-	const win = createSavedPopup(isConnected());
+	const win = createSavedPopup(hasAccount());
 	popup = win;
 	win.on("closed", () => {
 		if (popup === win) {
@@ -1196,11 +1209,12 @@ function toJpeg(png: Buffer): Buffer {
 function handleFile(
 	channel: string,
 	work: (filePath: string, choice: unknown) => Promise<ActionResult>,
+	isOurs: (filePath: unknown) => filePath is string = isLibraryFile,
 ) {
 	ipcMain.handle(
 		channel,
 		async (_event, filePath: unknown, choice: unknown): Promise<ActionResult> => {
-			if (!isLibraryFile(filePath)) return { success: false, error: say("capture.notOurs") };
+			if (!isOurs(filePath)) return { success: false, error: say("capture.notOurs") };
 			try {
 				return await work(filePath, choice);
 			} catch (error) {
@@ -1209,6 +1223,10 @@ function handleFile(
 		},
 	);
 }
+
+/** An export can be anywhere, and a GIF isn't kept in the library. */
+const isUploadable = (filePath: unknown): filePath is string =>
+	isLibraryFile(filePath) || (typeof filePath === "string" && exportedFiles.has(filePath));
 
 const DRAG_ICON = nativeImage.createFromDataURL(
 	"data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAACAAAAAgCAYAAABzenr0AAAAMUlEQVR42u3OIQEAAAgDsPcv/Q0RiInZEixdu4mAgICAgICAgICAgICAgICAgIDAcxA4Q0dQb8WgJ2oAAAAASUVORK5CYII=",
@@ -1324,34 +1342,33 @@ export function registerClipKeep(clipKeepHost: ClipKeepHost) {
 			return { success: false, error: errorText(error) };
 		}
 	});
-	handleFile("clipkeep:upload-step", async (filePath, step) => {
-		const wanted = step as UploadStep;
-		if (wanted === "upload") {
-			if (!isConnected()) return { success: false, error: say("drive.off") };
-			await upload(filePath);
+	handleFile(
+		"clipkeep:upload-step",
+		async (filePath, step) => {
+			const wanted = step as UploadStep;
+			if (wanted === "upload") {
+				if (!isConnected()) return { success: false, error: say("drive.off") };
+				await upload(filePath);
+				return { success: true };
+			}
+			if (wanted === "cancel") {
+				forgetUpload(filePath);
+				return { success: true };
+			}
+			const link = uploadedLink(filePath);
+			if (!link) return { success: false, error: say("drive.failed") };
+			if (wanted === "open") await shell.openExternal(link);
+			else await clipboard.writeText(link);
 			return { success: true };
-		}
-		if (wanted === "cancel") {
-			forgetUpload(filePath);
-			return { success: true };
-		}
-		const link = uploadedLink(filePath);
-		if (!link) return { success: false, error: say("drive.failed") };
-		if (wanted === "open") await shell.openExternal(link);
-		else await clipboard.writeText(link);
-		return { success: true };
-	});
+		},
+		isUploadable,
+	);
 	ipcMain.handle("clipkeep:drive-state", () => driveState());
 	ipcMain.handle("clipkeep:drive-step", async (_event, step: DriveStep) => {
 		if (step === "connect") await connect();
 		else if (step === "cancel") stopConnecting();
 		else if (step === "disconnect") {
-			const { afterRecording, afterScreenshot } = getSettings();
-			await applySettings({
-				...(afterRecording === "upload" ? { afterRecording: "popup" } : {}),
-				...(afterScreenshot === "upload" ? { afterScreenshot: "popup" } : {}),
-			});
-			settingsChanged();
+			await stopUploadingByItself();
 			await disconnect();
 		}
 	});
@@ -1510,11 +1527,14 @@ export function registerClipKeep(clipKeepHost: ClipKeepHost) {
 		isBusy: () => recording || isSaving(),
 		show: () => openLibrary("settings"),
 	});
-	startDrive(() => {
-		for (const win of BrowserWindow.getAllWindows()) {
-			if (alive(win)) win.webContents.send("clipkeep:drive-changed");
-		}
-	});
+	startDrive(
+		() => {
+			for (const win of BrowserWindow.getAllWindows()) {
+				if (alive(win)) win.webContents.send("clipkeep:drive-changed");
+			}
+		},
+		() => void stopUploadingByItself(),
+	);
 	void recoverEarlierRecordings();
 	startCleanup(cleanupHost);
 }

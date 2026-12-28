@@ -375,6 +375,7 @@
 		"saveAndUpload": "保存してアップロード",
 		"savedUploading": "保存しました。ドライブに送信しています",
 		"waiting": "アップロード待ち",
+		"retrying": "Google に接続できません。あとで自動的に再開します。",
 		"uploading": "アップロード中 {{percent}}%",
 		"copyLink": "リンクをコピー",
 		"linkCopied": "リンクをコピーしました。ドライブで共有するまで、開けるのは自分だけです。",

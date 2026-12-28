@@ -184,6 +184,11 @@ describe("Drive", () => {
 		}
 	});
 
+	it("says nothing about a reason that Google doesn't give", async () => {
+		google.refuse.push({ at: "/upload/", status: 500, reason: "" });
+		await expect(startUpload(token, about("folder"))).rejects.toThrow(/^Google answered 500$/);
+	});
+
 	it("stops when it is called off", async () => {
 		const session = await startUpload(token, about("folder"));
 		const stop = new AbortController();

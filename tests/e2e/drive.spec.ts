@@ -75,6 +75,18 @@ const shot = async (page: Page, name: string) => {
 		await page.screenshot({ path: path.join(process.env.SHOTS, `${name}.png`) });
 	}
 };
+const takeScreenshot = async () => {
+	await hud.getByTestId("launch-screenshot-button").click();
+	const overlay = await windowOf(app, "area-overlay");
+	await overlay.getByTestId("area-overlay").waitFor();
+	await expect.poll(() => isPicking(app)).toBe(true);
+	await overlay.mouse.move(440, 250);
+	await overlay.mouse.down();
+	await overlay.mouse.move(700, 400);
+	await overlay.mouse.move(840, 550);
+	await overlay.mouse.up().catch(() => undefined);
+	return windowOf(app, "saved-popup");
+};
 const savedFile = () => path.join(userData, "google-drive.bin");
 
 test("has nothing to do with Google until it is connected, and forgets it afterwards", async () => {
@@ -139,16 +151,7 @@ test("uploads a new screenshot by itself when that is the choice", async () => {
 	const library = await connect();
 	await library.getByLabel("When a screenshot is taken").selectOption("upload");
 	google.slowMs = 1500;
-	await hud.getByTestId("launch-screenshot-button").click();
-	const overlay = await windowOf(app, "area-overlay");
-	await overlay.getByTestId("area-overlay").waitFor();
-	await expect.poll(() => isPicking(app)).toBe(true);
-	await overlay.mouse.move(440, 250);
-	await overlay.mouse.down();
-	await overlay.mouse.move(700, 400);
-	await overlay.mouse.move(840, 550);
-	await overlay.mouse.up().catch(() => undefined);
-	const popup = await windowOf(app, "saved-popup");
+	const popup = await takeScreenshot();
 	await expect(popup.getByTestId("drive-progress")).toBeVisible();
 	await shot(popup, "drive-popup-sending");
 	await expect(popup.getByTestId("drive-link")).toBeVisible();
@@ -163,7 +166,7 @@ test("goes on after a lost connection and a restart, and can be called off", asy
 	await library.getByTestId("library-tab-all").click();
 	google.cutAfter = 500_000;
 	await library.getByTestId("drive-upload").click();
-	await expect(library.getByText("Waiting to upload")).toBeVisible();
+	await expect(library.getByText("It will go on by itself later")).toBeVisible();
 	expect(google.files.size).toBe(0);
 	await startAgain();
 	library = await openSettings();
@@ -235,29 +238,95 @@ test("uploads from the screenshot editor, with the changes in it", async () => {
 	expect(there.data.equals(fs.readFileSync(picture))).toBe(true);
 });
 
-test("offers to upload a video that was just exported", async () => {
-	const video = makeClip(home, "Videos/ClipKeep/One.mp4", 1);
-	const exported = path.join(path.dirname(video), "Exported.mp4");
-	await (await connect()).close();
-	await app.evaluate(({ dialog }, filePath) => {
-		dialog.showSaveDialog = (async () => ({
-			canceled: false,
-			filePath,
-		})) as typeof dialog.showSaveDialog;
-	}, exported);
-	await hud.evaluate((file) => window.clipkeep.editItem(file), video);
-	const editor = await windowOf(app, "editor");
-	await expect(editor.getByText("Loading video...")).not.toBeVisible({ timeout: 15_000 });
-	await editor.getByTestId("testId-export-panel-button").click();
-	await editor.getByTestId("testId-mp4-format-button").click();
-	await editor.getByRole("button", { name: /^720p/ }).click();
-	await editor.getByTestId("testId-export-button").click();
-	const offer = editor.getByRole("button", { name: "Upload to Drive" });
-	await expect(offer).toBeVisible({ timeout: 90_000 });
-	await shot(editor, "drive-exported");
-	await offer.click();
-	await expect.poll(() => google.files.size).toBe(1);
-	const [there] = [...google.files.values()];
-	expect(there).toMatchObject({ name: "Exported.mp4", type: "video/mp4" });
-	expect(there.data.equals(fs.readFileSync(exported))).toBe(true);
+for (const format of ["mp4", "gif"]) {
+	test(`uploads an exported ${format}, also from outside the library`, async () => {
+		const video = makeClip(home, "Videos/ClipKeep/One.mp4", 1);
+		const exported = path.join(home, "Desktop", `Exported.${format}`);
+		await (await connect()).close();
+		await app.evaluate(({ dialog }, filePath) => {
+			dialog.showSaveDialog = (async () => ({
+				canceled: false,
+				filePath,
+			})) as typeof dialog.showSaveDialog;
+		}, exported);
+		await hud.evaluate((file) => window.clipkeep.editItem(file), video);
+		const editor = await windowOf(app, "editor");
+		await expect(editor.getByText("Loading video...")).not.toBeVisible({ timeout: 15_000 });
+		// Only what the editor made, or what is in the library.
+		const refused = await editor.evaluate(
+			(file) => window.clipkeep.uploadStep(file, "upload"),
+			makeClip(home, "Desktop/Other.mp4", 1),
+		);
+		expect(refused.success).toBe(false);
+		await editor.getByTestId("testId-export-panel-button").click();
+		await editor.getByTestId(`testId-${format}-format-button`).click();
+		if (format === "mp4") await editor.getByRole("button", { name: /^720p/ }).click();
+		await editor.getByTestId("testId-export-button").click();
+		const offer = editor.getByRole("button", { name: "Upload to Drive" });
+		await expect(offer).toBeVisible({ timeout: 90_000 });
+		await editor.waitForTimeout(500);
+		await shot(editor, `drive-exported-${format}`);
+		await offer.click();
+		await expect(editor.getByTestId("drive-link")).toBeVisible({ timeout: 15_000 });
+		await editor.waitForTimeout(500);
+		await shot(editor, `drive-exported-${format}-done`);
+		const [there] = [...google.files.values()];
+		expect(there.name).toBe(`Exported.${format}`);
+		expect(there.type).toBe(format === "mp4" ? "video/mp4" : "image/gif");
+		expect(there.data.equals(fs.readFileSync(exported))).toBe(true);
+	});
+}
+
+test("doesn't stay on screen without internet, and uploads later", async () => {
+	const library = await connect();
+	await library.getByLabel("When a screenshot is taken").selectOption("upload");
+	google.offline = true;
+	const popup = await takeScreenshot();
+	await expect(popup.getByText("It will go on by itself later")).toBeVisible();
+	await shot(popup, "drive-popup-offline");
+	await popup.waitForEvent("close", { timeout: 45_000 });
+	google.offline = false;
+	await expect.poll(() => google.files.size, { timeout: 45_000 }).toBe(1);
+});
+
+test("just saves again when the account can't be read any more", async () => {
+	let library = await connect();
+	await library.getByLabel("When a screenshot is taken").selectOption("upload");
+	await library.getByLabel("When a recording stops").selectOption("upload");
+	fs.writeFileSync(savedFile(), "something else");
+	await startAgain();
+	library = await openSettings();
+	await expect(library.getByText("Not connected")).toBeVisible();
+	await expect(library.getByLabel("When a screenshot is taken")).toHaveValue("popup");
+	await expect(library.getByLabel("When a recording stops")).toHaveValue("popup");
+});
+
+test("keeps the name of a file that is gone out of the problem log", async () => {
+	const picture = makePicture(home, "Secret plan.png");
+	const library = await connect();
+	fs.rmSync(picture);
+	const result = await library.evaluate(
+		(file) => window.clipkeep.uploadStep(file, "upload"),
+		picture,
+	);
+	expect(result).toEqual({ success: false, error: "The upload didn't work" });
+	const log = () => fs.readFileSync(path.join(userData, "logs", "clipkeep.log"), "utf8");
+	await expect.poll(log).toContain("ENOENT");
+	expect(log()).not.toContain("Secret plan");
+});
+
+test("keeps new captures for later while Google has signed it out", async () => {
+	const library = await connect();
+	await library.getByLabel("When a screenshot is taken").selectOption("upload");
+	google.refuse.push(
+		{ at: "GET /www.googleapis.com/drive/v3/files", status: 401, reason: "authError" },
+		{ at: "/token", status: 400, reason: "invalid_grant" },
+	);
+	await (await takeScreenshot()).getByText("Google signed ClipKeep out").waitFor();
+	const second = await takeScreenshot();
+	await second.getByText("Google signed ClipKeep out").waitFor();
+	await shot(second, "drive-popup-lost");
+	expect(google.files.size).toBe(0);
+	await library.getByRole("button", { name: "Connect again" }).click();
+	await expect.poll(() => google.files.size).toBe(2);
 });

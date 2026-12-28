@@ -19,7 +19,6 @@ import {
 	startUpload,
 	whoIs,
 } from "./google";
-import { isLibraryFile } from "./library";
 import { log } from "./log";
 import { inSize } from "./measure";
 
@@ -71,6 +70,8 @@ const FIRST_WAIT_MS = 5_000;
 const LONGEST_WAIT_MS = 5 * 60_000;
 
 export const isConnected = () => connection !== null && !connection.lost;
+/** Also while Google has signed ClipKeep out: what comes in then waits for the person. */
+export const hasAccount = () => connection !== null;
 const keyOf = (filePath: string) => path.normalize(filePath);
 
 export function driveState(): DriveState {
@@ -89,6 +90,7 @@ export function driveState(): DriveState {
 		status: client ? (connecting ? "connecting" : linked) : "none",
 		email: connection?.email ?? "",
 		error: trouble,
+		isPaused: nextTry !== null,
 		uploads,
 	};
 }
@@ -123,16 +125,24 @@ function remember(): Promise<void> {
 	return writing;
 }
 
+/** The same uploads, with the one that was being sent back in line. */
+const withoutUnderway = (uploads: Connection["uploads"]): Connection["uploads"] =>
+	Object.fromEntries(
+		Object.entries(uploads).map(([filePath, one]) => [
+			filePath,
+			{ ...one, status: one.status === "uploading" ? "waiting" : one.status },
+		]),
+	);
+
 async function recall(): Promise<Connection | null> {
 	const data = await fs.promises.readFile(file()).catch(() => null);
 	if (!data) return null;
 	const { result } = await safeStorage.decryptStringAsync(data);
 	const { refreshToken, email, folder, lost, uploads } = JSON.parse(result) as Connection;
 	if (typeof refreshToken !== "string" || !refreshToken) return null;
-	const found: Connection["uploads"] = {};
-	for (const [filePath, one] of Object.entries(uploads ?? {})) {
-		if (!fs.existsSync(filePath)) continue;
-		found[filePath] = { ...one, status: one.status === "uploading" ? "waiting" : one.status };
+	const found = withoutUnderway(uploads ?? {});
+	for (const filePath of Object.keys(found)) {
+		if (!fs.existsSync(filePath)) delete found[filePath];
 	}
 	return {
 		refreshToken,
@@ -161,15 +171,16 @@ export async function connect(): Promise<void> {
 		);
 		const email = await whoIs(given.token);
 		stop.signal.throwIfAborted();
-		const isSamePerson = connection !== null && email !== "" && connection.email === email;
-		if (!isSamePerson) stopCurrent();
+		const before = email !== "" && connection?.email === email ? connection : null;
+		// The one that is being sent goes on with the new access.
+		stopCurrent();
 		connection = {
 			refreshToken,
 			email,
 			// Another account can't get at the folder and the unfinished uploads of the last one.
-			folder: isSamePerson ? (connection?.folder ?? null) : null,
+			folder: before?.folder ?? null,
 			lost: false,
-			uploads: isSamePerson ? (connection?.uploads ?? {}) : {},
+			uploads: withoutUnderway(before?.uploads ?? {}),
 		};
 		access = given;
 		await remember();
@@ -244,12 +255,18 @@ const TYPES: Record<string, string> = {
 	".mkv": "video/x-matroska",
 };
 
-/** Ask for a capture to be sent. It returns at once, and `driveState` says how it goes. */
+/**
+ * Ask for a file to be sent. It returns at once, and `driveState` says how it goes. Whoever calls
+ * this has looked at whether the file is one of ours.
+ */
 export async function upload(filePath: string): Promise<void> {
 	const to = connection;
-	if (!to || !isLibraryFile(filePath)) return;
+	if (!to) return;
 	const key = keyOf(filePath);
-	const { size, mtimeMs } = await fs.promises.stat(filePath);
+	const { size, mtimeMs } = await fs.promises.stat(filePath).catch((error) => {
+		// The error itself has the name of the file in it.
+		throw new SaidError("drive.failed", undefined, `The file can't be read: ${error.code}`);
+	});
 	if (connection !== to) return;
 	const before = to.uploads[key];
 	const isSameFile = before?.size === size && before.modifiedMs === mtimeMs;
@@ -443,17 +460,28 @@ function noteSent(sent: number) {
 	tell();
 }
 
-export function startDrive(changed: () => void) {
+/** `nothingThere` is called when no account turns out to be connected. */
+export function startDrive(changed: () => void, nothingThere: () => void) {
 	tell = changed;
-	if (!client) return;
+	if (!client) {
+		nothingThere();
+		return;
+	}
 	recall()
 		.then((found) => {
 			// Someone was quicker, and connected in the meantime.
-			if (!found || connection) return;
+			if (connection) return;
+			if (!found) {
+				nothingThere();
+				return;
+			}
 			connection = found;
 			log("INFO", "drive", `Google Drive is ${found.lost ? "signed out" : "connected"}`);
 			tell();
 			startWork();
 		})
-		.catch((error) => log("WARN", "drive", "The connection to Google Drive can't be read:", error));
+		.catch((error) => {
+			log("WARN", "drive", "The connection to Google Drive can't be read:", error);
+			if (!connection) nothingThere();
+		});
 }

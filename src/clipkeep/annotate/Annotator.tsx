@@ -345,7 +345,7 @@ export default function Annotator() {
 	const run = useCallback(
 		async (
 			work: (png: ArrayBuffer) => Promise<ActionResult>,
-			done: string,
+			done: string | (() => string),
 			marksSaved: boolean,
 		) => {
 			if (!image || busy) return;
@@ -363,7 +363,8 @@ export default function Annotator() {
 				// Anything changed while it was being saved is still unsaved.
 				if (marksSaved) setSavedDoc(finalDoc);
 				if (result.warning) toast.warning(result.warning, { duration: 15_000 });
-				toast.success(t(result.copied ? `${done}Copied` : done));
+				const text = typeof done === "string" ? done : done();
+				toast.success(t(result.copied ? `${text}Copied` : text));
 			} catch (error) {
 				toast.error(error instanceof Error ? error.message : t("annotate.failed"));
 			} finally {
@@ -402,18 +403,21 @@ export default function Annotator() {
 		() => run((png) => window.clipkeep.saveImage(png, false), "annotate.saved", true),
 		[run],
 	);
-	const saveAndUpload = () =>
-		run(
+	const saveAndUpload = () => {
+		let isSent = false;
+		return run(
 			async (png) => {
 				const saved = await window.clipkeep.saveImage(png, false);
 				if (!saved.success || !saved.path) return saved;
 				const sent = await window.clipkeep.uploadStep(saved.path, "upload");
+				isSent = sent.success;
 				// It is saved either way, so this is no reason to say that it isn't.
 				return { ...saved, copied: false, warning: saved.warning ?? sent.error };
 			},
-			"drive.savedUploading",
+			() => (isSent ? "drive.savedUploading" : "annotate.saved"),
 			true,
 		);
+	};
 	const saveCopy = () =>
 		run((png) => window.clipkeep.saveImage(png, true), "annotate.savedAsCopy", true);
 	const copy = useCallback(

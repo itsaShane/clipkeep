@@ -375,6 +375,7 @@
 		"saveAndUpload": "Kaydet ve yükle",
 		"savedUploading": "Kaydedildi, Drive'ınıza gönderiliyor",
 		"waiting": "Yüklenmeyi bekliyor",
+		"retrying": "Google'a ulaşılamıyor. Daha sonra kendiliğinden devam edecek.",
 		"uploading": "Yükleniyor, %{{percent}}",
 		"copyLink": "Bağlantıyı kopyala",
 		"linkCopied": "Bağlantı kopyalandı. Drive'da paylaşana kadar yalnızca siz açabilirsiniz.",

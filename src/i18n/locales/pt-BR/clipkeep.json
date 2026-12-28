@@ -375,6 +375,7 @@
 		"saveAndUpload": "Salvar e enviar",
 		"savedUploading": "Salvo e a caminho do seu Drive",
 		"waiting": "Aguardando envio",
+		"retrying": "Não foi possível acessar o Google. O envio continuará sozinho mais tarde.",
 		"uploading": "Enviando, {{percent}}%",
 		"copyLink": "Copiar link",
 		"linkCopied": "Link copiado. Só você pode abri-lo até compartilhar no Drive.",

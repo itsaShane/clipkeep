@@ -37,9 +37,10 @@ import type {
 	ProjectPathResult,
 } from "../../src/native/contracts";
 import { clearRecordingArea, stopRecording } from "../clipkeep";
-import { Approvals, isInside, isOnThisComputer } from "../clipkeep/access";
+import { Approvals, exportedFiles, isInside, isOnThisComputer } from "../clipkeep/access";
 import { keepCapture } from "../clipkeep/captures";
 import { discardRecordingFile } from "../clipkeep/discard";
+import { forgetUpload } from "../clipkeep/drive";
 import {
 	cursorSidecarPath,
 	isWithin as isWithinLibraryDir,
@@ -82,7 +83,6 @@ const nativeMacCaptureEvents = new EventEmitter();
 const approvedPaths = new Approvals();
 /** Where the person chose to save an export that isn't written yet, and those that are. */
 const exportTargets = new Approvals();
-const exportedFiles = new Approvals();
 /** Project files the person dropped on the editor. */
 const droppedProjects = new Approvals();
 
@@ -2606,6 +2606,8 @@ export function registerIpcHandlers(
 				return { success: false, message: "This place wasn't chosen in the save window" };
 			}
 			await fs.mkdir(path.dirname(normalizedPath), { recursive: true });
+			// What is in Drive under this name is the video from before.
+			forgetUpload(normalizedPath);
 			await fs.writeFile(normalizedPath, Buffer.from(videoData));
 			exportTargets.delete(normalizedPath);
 			exportedFiles.add(normalizedPath);

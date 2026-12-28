@@ -86,6 +86,8 @@ export interface DriveState {
 	email: string;
 	/** Why connecting or disconnecting didn't go as it should. */
 	error?: string;
+	/** Google couldn't be reached, and the next try is a while away. */
+	isPaused: boolean;
 	/** By the path of the capture. */
 	uploads: Record<string, UploadState>;
 }
