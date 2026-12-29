@@ -392,6 +392,6 @@
 		"pageDone": "Google 云端硬盘已连接。您可以关闭此页面并回到 ClipKeep。",
 		"pageFailed": "未成功。请回到 ClipKeep 查看原因。",
 		"notRemoved": "ClipKeep 已清除您的账号信息，但无法连接到 Google 来撤销访问权限。您可以在 Google 账号中移除 ClipKeep。",
-		"unreadable": "无法读取已保存的连接信息，因此新的截图和录像仅保存在这台电脑上。连接后，之后的截图和录像会重新上传。"
+		"unreadable": "无法读取已保存的连接信息，因此新的截图和录像仅保存在这台电脑上。连接后，从下一次截图或录像起会恢复上传。"
 	}
 }

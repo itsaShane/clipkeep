@@ -55,6 +55,22 @@ test("record asks what to record, and starts once that is chosen", async () => {
 	await expect.poll(recordings, { timeout: 15_000 }).toBe(2);
 });
 
+test("the bar can't be hidden from the countdown until the recording ends", async () => {
+	await hud.getByTestId("launch-settings-button").click();
+	const library = await windowOf(app, "library");
+	await library.getByLabel("Countdown before recording").selectOption("3");
+	await record().click();
+	await picksWholeScreen(await windowOf(app, "source-selector"));
+	const hide = hud.getByTestId("launch-hide-button");
+	await expect(hide).toHaveCount(0);
+	await expect(running()).toHaveCount(0);
+	await running().waitFor();
+	await expect(hide).toHaveCount(0);
+	await hud.waitForTimeout(1200);
+	await record().click();
+	await expect(hide).toBeVisible();
+});
+
 test("choosing a screen with its own button doesn't record", async () => {
 	await record().click();
 	const picker = await windowOf(app, "source-selector");

@@ -935,8 +935,8 @@ export function LaunchWindow() {
 					</Tooltip>
 				)}
 
-				{/* Not while recording: the stop button is on the bar. */}
-				{!recording && !besideArea && (
+				{/* Not from the countdown on: the stop button is on the bar. */}
+				{!starting && !recording && !besideArea && (
 					<div
 						className={`${barLayout === "vertical" ? hudSidebarVerticalClasses : hudSidebarClasses} ${styles.electronNoDrag}`}
 					>
