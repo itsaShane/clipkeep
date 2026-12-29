@@ -412,7 +412,11 @@ export default function Annotator() {
 				const sent = await window.clipkeep.uploadStep(saved.path, "upload");
 				isSent = sent.success;
 				// It is saved either way, so this is no reason to say that it isn't.
-				return { ...saved, copied: false, warning: saved.warning ?? sent.error };
+				return {
+					...saved,
+					copied: false,
+					warning: [saved.warning, sent.error].filter(Boolean).join(" "),
+				};
 			},
 			() => (isSent ? "drive.savedUploading" : "annotate.saved"),
 			true,

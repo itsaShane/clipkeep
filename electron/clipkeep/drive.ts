@@ -135,7 +135,10 @@ const withoutUnderway = (uploads: Connection["uploads"]): Connection["uploads"] 
 	);
 
 async function recall(): Promise<Connection | null> {
-	const data = await fs.promises.readFile(file()).catch(() => null);
+	const data = await fs.promises.readFile(file()).catch((error) => {
+		if (error.code === "ENOENT") return null;
+		throw error;
+	});
 	if (!data) return null;
 	const { result } = await safeStorage.decryptStringAsync(data);
 	const { refreshToken, email, folder, lost, uploads } = JSON.parse(result) as Connection;
@@ -185,6 +188,7 @@ export async function connect(): Promise<void> {
 		access = given;
 		await remember();
 		log("INFO", "drive", "Connected to Google Drive");
+		startWork();
 	} catch (error) {
 		if (stop.signal.aborted) return;
 		log("WARN", "drive", "Connecting to Google Drive failed:", error);
@@ -193,7 +197,6 @@ export async function connect(): Promise<void> {
 		if (connecting === stop) connecting = null;
 		tell();
 	}
-	startWork();
 }
 
 export function stopConnecting() {
@@ -467,8 +470,16 @@ export function startDrive(changed: () => void, nothingThere: () => void) {
 		nothingThere();
 		return;
 	}
-	recall()
-		.then((found) => {
+	void lookForConnection(nothingThere);
+}
+
+/** The system's password store can be busy, or a virus scanner can hold the file for a moment. */
+const LOOK_AGAIN_MS = [1_000, 5_000, 15_000];
+
+async function lookForConnection(nothingThere: () => void) {
+	for (const pause of [...LOOK_AGAIN_MS, null]) {
+		try {
+			const found = await recall();
 			// Someone was quicker, and connected in the meantime.
 			if (connection) return;
 			if (!found) {
@@ -479,9 +490,14 @@ export function startDrive(changed: () => void, nothingThere: () => void) {
 			log("INFO", "drive", `Google Drive is ${found.lost ? "signed out" : "connected"}`);
 			tell();
 			startWork();
-		})
-		.catch((error) => {
+			return;
+		} catch (error) {
 			log("WARN", "drive", "The connection to Google Drive can't be read:", error);
-			if (!connection) nothingThere();
-		});
+			if (pause !== null) await new Promise((resolve) => setTimeout(resolve, pause));
+			if (connection) return;
+		}
+	}
+	if (!connecting) trouble = say("drive.unreadable");
+	nothingThere();
+	tell();
 }

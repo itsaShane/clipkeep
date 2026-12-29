@@ -1412,9 +1412,10 @@ export function registerClipKeep(clipKeepHost: ClipKeepHost) {
 					if (!there) {
 						warning = say("annotate.originalGone");
 					}
-					// What is in Drive, or on its way there, is the picture from before.
-					forgetUpload(entry.path);
+					if (isUploading(entry.path)) forgetUpload(entry.path);
 					await writeWhole(entry.path, ext.toLowerCase() === ".png" ? data : toJpeg(data));
+					// What is in Drive is the picture from before.
+					forgetUpload(entry.path);
 				}
 				notifyLibrary();
 				// Until now the clipboard held the unedited picture, without its blurs.

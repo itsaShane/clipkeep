@@ -390,6 +390,7 @@
 		"noSafePlace": "このコンピューターにはログイン情報を安全に保管できる場所がないため、ClipKeep は接続できません。",
 		"pageDone": "Google ドライブに接続しました。このページを閉じて ClipKeep に戻れます。",
 		"pageFailed": "うまくいきませんでした。理由は ClipKeep に戻って確認してください。",
-		"notRemoved": "ClipKeep はアカウント情報を消去しましたが、Google に接続できず、アクセス権を取り消せませんでした。Google アカウントで ClipKeep を削除できます。"
+		"notRemoved": "ClipKeep はアカウント情報を消去しましたが、Google に接続できず、アクセス権を取り消せませんでした。Google アカウントで ClipKeep を削除できます。",
+		"unreadable": "保存された接続情報を読み取れないため、新しいキャプチャはこのコンピューターにのみ保存されます。アップロードするには、もう一度接続してください。"
 	}
 }

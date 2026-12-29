@@ -390,6 +390,7 @@
 		"noSafePlace": "这台电脑没有安全的地方保存登录信息，因此 ClipKeep 无法连接。",
 		"pageDone": "Google 云端硬盘已连接。您可以关闭此页面并回到 ClipKeep。",
 		"pageFailed": "未成功。请回到 ClipKeep 查看原因。",
-		"notRemoved": "ClipKeep 已清除您的账号信息，但无法连接到 Google 来撤销访问权限。您可以在 Google 账号中移除 ClipKeep。"
+		"notRemoved": "ClipKeep 已清除您的账号信息，但无法连接到 Google 来撤销访问权限。您可以在 Google 账号中移除 ClipKeep。",
+		"unreadable": "无法读取已保存的连接信息，因此新的截图和录像仅保存在这台电脑上。重新连接即可上传。"
 	}
 }

@@ -40,7 +40,7 @@ import { clearRecordingArea, stopRecording } from "../clipkeep";
 import { Approvals, exportedFiles, isInside, isOnThisComputer } from "../clipkeep/access";
 import { keepCapture } from "../clipkeep/captures";
 import { discardRecordingFile } from "../clipkeep/discard";
-import { forgetUpload } from "../clipkeep/drive";
+import { forgetUpload, isUploading } from "../clipkeep/drive";
 import {
 	cursorSidecarPath,
 	isWithin as isWithinLibraryDir,
@@ -2606,9 +2606,10 @@ export function registerIpcHandlers(
 				return { success: false, message: "This place wasn't chosen in the save window" };
 			}
 			await fs.mkdir(path.dirname(normalizedPath), { recursive: true });
+			if (isUploading(normalizedPath)) forgetUpload(normalizedPath);
+			await fs.writeFile(normalizedPath, Buffer.from(videoData));
 			// What is in Drive under this name is the video from before.
 			forgetUpload(normalizedPath);
-			await fs.writeFile(normalizedPath, Buffer.from(videoData));
 			exportTargets.delete(normalizedPath);
 			exportedFiles.add(normalizedPath);
 

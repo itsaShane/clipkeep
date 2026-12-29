@@ -390,6 +390,7 @@
 		"noSafePlace": "Cet ordinateur n'a pas d'endroit sûr pour conserver la connexion, ClipKeep ne peut donc pas se connecter.",
 		"pageDone": "Google Drive est connecté. Vous pouvez fermer cette page et revenir à ClipKeep.",
 		"pageFailed": "Cela n'a pas fonctionné. Revenez à ClipKeep pour savoir pourquoi.",
-		"notRemoved": "ClipKeep a oublié votre compte, mais n'a pas pu joindre Google pour mettre fin à son accès. Vous pouvez retirer ClipKeep dans votre compte Google."
+		"notRemoved": "ClipKeep a oublié votre compte, mais n'a pas pu joindre Google pour mettre fin à son accès. Vous pouvez retirer ClipKeep dans votre compte Google.",
+		"unreadable": "La connexion enregistrée est illisible, les nouvelles captures sont donc seulement enregistrées sur cet ordinateur. Reconnectez-vous pour les envoyer."
 	}
 }

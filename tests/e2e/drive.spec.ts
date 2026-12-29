@@ -296,7 +296,11 @@ test("just saves again when the account can't be read any more", async () => {
 	fs.writeFileSync(savedFile(), "something else");
 	await startAgain();
 	library = await openSettings();
-	await expect(library.getByText("Not connected")).toBeVisible();
+	// It looks again a few times first.
+	await expect(library.getByLabel("When a screenshot is taken")).toHaveValue("upload");
+	await expect(library.getByText("The saved connection can't be read")).toBeVisible({
+		timeout: 40_000,
+	});
 	await expect(library.getByLabel("When a screenshot is taken")).toHaveValue("popup");
 	await expect(library.getByLabel("When a recording stops")).toHaveValue("popup");
 });
@@ -329,4 +333,66 @@ test("keeps new captures for later while Google has signed it out", async () => 
 	expect(google.files.size).toBe(0);
 	await library.getByRole("button", { name: "Connect again" }).click();
 	await expect.poll(() => google.files.size).toBe(2);
+});
+
+test("sends one after the other, also when the account is connected again meanwhile", async () => {
+	const pictures = ["red", "blue"].map((color) => makePicture(home, `${color}.png`, color));
+	const library = await connect();
+	google.slowMs = 1500;
+	const upload = (file: string) =>
+		library.evaluate((target) => window.clipkeep.uploadStep(target, "upload"), file);
+	const statuses = () =>
+		library.evaluate(async () =>
+			Object.values((await window.clipkeep.driveState()).uploads).map(({ status }) => status),
+		);
+	for (const picture of pictures) await upload(picture);
+	await expect.poll(() => google.sessions.size).toBe(1);
+	expect(await statuses()).toEqual(["uploading", "waiting"]);
+	await library.evaluate(() => window.clipkeep.driveStep("connect"));
+	await expect.poll(statuses, { timeout: 15_000 }).toEqual(["done", "done"]);
+	const names = [...google.files.values()].map(({ name }) => name).sort();
+	expect(names).toEqual(["blue.png", "red.png"]);
+
+	// Another account has nothing to do with what the last one uploaded.
+	google.email = "another@example.com";
+	await library.evaluate(() => window.clipkeep.driveStep("connect"));
+	await expect(library.getByText("Connected to another@example.com")).toBeVisible();
+	expect(await statuses()).toEqual([]);
+});
+
+test("keeps the link when exporting again doesn't work", async () => {
+	const library = await connect();
+	const file = path.join(home, "Desktop", "Again.mp4");
+	fs.mkdirSync(path.dirname(file));
+	await app.evaluate(({ dialog }, filePath) => {
+		dialog.showSaveDialog = (async () => ({
+			canceled: false,
+			filePath,
+		})) as typeof dialog.showSaveDialog;
+	}, file);
+	await hud.evaluate(
+		(clip) => window.clipkeep.editItem(clip),
+		makeClip(home, "Videos/ClipKeep/One.mp4", 1),
+	);
+	const editor = await windowOf(app, "editor");
+	const write = () =>
+		editor.evaluate(async () => {
+			const { path: chosen } = await window.electronAPI.pickExportSavePath("Again.mp4");
+			return window.electronAPI.writeExportToPath(new ArrayBuffer(1000), chosen ?? "");
+		});
+	const status = () =>
+		library.evaluate(
+			async (target) => (await window.clipkeep.driveState()).uploads[target]?.status,
+			file,
+		);
+	expect((await write()).success).toBe(true);
+	await editor.evaluate((target) => window.clipkeep.uploadStep(target, "upload"), file);
+	await expect.poll(status).toBe("done");
+	fs.rmSync(file);
+	fs.mkdirSync(file);
+	expect((await write()).success).toBe(false);
+	expect(await status()).toBe("done");
+	fs.rmdirSync(file);
+	expect((await write()).success).toBe(true);
+	expect(await status()).toBeUndefined();
 });

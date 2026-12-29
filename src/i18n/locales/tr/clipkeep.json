@@ -390,6 +390,7 @@
 		"noSafePlace": "Bu bilgisayarda oturum bilgisini saklayacak güvenli bir yer yok, bu yüzden ClipKeep bağlanamıyor.",
 		"pageDone": "Google Drive bağlandı. Bu sayfayı kapatıp ClipKeep'e dönebilirsiniz.",
 		"pageFailed": "Bu işe yaramadı. Nedenini görmek için ClipKeep'e dönün.",
-		"notRemoved": "ClipKeep hesabınızı unuttu ama erişimini sonlandırmak için Google'a ulaşamadı. ClipKeep'i Google hesabınızdan kaldırabilirsiniz."
+		"notRemoved": "ClipKeep hesabınızı unuttu ama erişimini sonlandırmak için Google'a ulaşamadı. ClipKeep'i Google hesabınızdan kaldırabilirsiniz.",
+		"unreadable": "Kayıtlı bağlantı okunamıyor, bu yüzden yeni yakalamalar yalnızca bu bilgisayara kaydediliyor. Yüklemek için yeniden bağlanın."
 	}
 }

@@ -390,6 +390,7 @@
 		"noSafePlace": "Máy tính này không có nơi an toàn để giữ thông tin đăng nhập, nên ClipKeep không thể kết nối.",
 		"pageDone": "Google Drive đã được kết nối. Bạn có thể đóng trang này và quay lại ClipKeep.",
 		"pageFailed": "Không thành công. Hãy quay lại ClipKeep để xem lý do.",
-		"notRemoved": "ClipKeep đã quên tài khoản của bạn nhưng không liên lạc được với Google để chấm dứt quyền truy cập. Bạn có thể gỡ ClipKeep trong tài khoản Google."
+		"notRemoved": "ClipKeep đã quên tài khoản của bạn nhưng không liên lạc được với Google để chấm dứt quyền truy cập. Bạn có thể gỡ ClipKeep trong tài khoản Google.",
+		"unreadable": "Không đọc được kết nối đã lưu, nên ảnh và video mới chỉ được lưu trên máy tính này. Hãy kết nối lại để tải chúng lên."
 	}
 }

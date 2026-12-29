@@ -390,6 +390,7 @@
 		"noSafePlace": "這台電腦沒有安全的地方可保存登入資訊，因此 ClipKeep 無法連結。",
 		"pageDone": "Google 雲端硬碟已連結。您可以關閉此頁面並回到 ClipKeep。",
 		"pageFailed": "未成功。請回到 ClipKeep 查看原因。",
-		"notRemoved": "ClipKeep 已清除您的帳戶資訊，但無法連線至 Google 來撤銷存取權。您可以在 Google 帳戶中移除 ClipKeep。"
+		"notRemoved": "ClipKeep 已清除您的帳戶資訊，但無法連線至 Google 來撤銷存取權。您可以在 Google 帳戶中移除 ClipKeep。",
+		"unreadable": "無法讀取已儲存的連結資訊，因此新的截圖和錄影只會儲存在這台電腦上。重新連結即可上傳。"
 	}
 }
