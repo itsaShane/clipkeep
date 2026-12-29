@@ -49,7 +49,6 @@ import {
 	createEditorWindow,
 	createHudOverlayWindow,
 	createSourceSelectorWindow,
-	minimiseHud,
 } from "./windows";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
@@ -121,8 +120,8 @@ process.env.VITE_PUBLIC = VITE_DEV_SERVER_URL
 // the editor is opened and closed on demand.
 let hudWindow: BrowserWindow | null = null;
 let editorWindow: BrowserWindow | null = null;
-/** What to do with a bar that is only there to show a recording. */
-let putAwayAfterRecording: "hide" | "minimise" | null = null;
+/** The bar was hidden, and is only there to show a recording. */
+let hideAfterRecording = false;
 let sourceSelectorWindow: BrowserWindow | null = null;
 let countdownOverlayWindow: BrowserWindow | null = null;
 let tray: Tray | null = null;
@@ -140,7 +139,7 @@ function createWindow() {
 	const win = createHudOverlayWindow();
 	const createdAt = Date.now();
 	hudWindow = win;
-	// Closing it from the taskbar means the app, which has no other window there. On a Mac it doesn't.
+	// Its X only hides it. Closing it another way, as with Alt+F4, means the app. On a Mac it doesn't.
 	win.on("close", (event) => {
 		if (isQuitting) {
 			// "Keep editing" calls off quitting, and the bar would be gone already.
@@ -172,13 +171,11 @@ function createWindow() {
 	return win;
 }
 
-/** The bar goes back to being hidden or minimised, if it only came for a recording. */
+/** The bar goes back to being hidden, if it only came for a recording. */
 function putRecorderAway() {
-	const how = putAwayAfterRecording;
-	putAwayAfterRecording = null;
-	if (!how || !hudWindow || hudWindow.isDestroyed() || hudWindow.isMinimized()) return;
-	if (how === "hide") hudWindow.hide();
-	else minimiseHud(hudWindow);
+	const isWanted = hideAfterRecording;
+	hideAfterRecording = false;
+	if (isWanted && hudWindow && !hudWindow.isDestroyed()) hudWindow.hide();
 }
 
 function bringRecorderBack() {
@@ -189,7 +186,7 @@ function bringRecorderBack() {
 }
 
 function showMainWindow() {
-	putAwayAfterRecording = null;
+	hideAfterRecording = false;
 	if (hudWindow && !hudWindow.isDestroyed()) {
 		if (hudWindow.isMinimized()) {
 			hudWindow.restore();
@@ -211,7 +208,7 @@ async function getRecorder(): Promise<BrowserWindow> {
 		});
 	}
 	if (process.env["HEADLESS"] !== "true" && (!win.isVisible() || win.isMinimized())) {
-		putAwayAfterRecording = win.isMinimized() ? "minimise" : "hide";
+		hideAfterRecording = true;
 		if (win.isMinimized()) win.restore();
 		win.showInactive();
 	}
@@ -551,7 +548,6 @@ function switchToRecorder() {
 function createEditorWindowWrapper() {
 	closeEditorNow();
 	putRecorderAway();
-	// A minimised bar stays in the taskbar.
 	const restoreHud = Boolean(
 		hudWindow && !hudWindow.isDestroyed() && hudWindow.isVisible() && !hudWindow.isMinimized(),
 	);

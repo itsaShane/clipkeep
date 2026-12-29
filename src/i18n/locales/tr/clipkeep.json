@@ -76,6 +76,7 @@
 		"screenshotScreen": "Ekran görüntüsü al",
 		"openLog": "Sorun günlüğünü aç",
 		"showBar": "Kayıt çubuğunu göster",
+		"hideBar": "Gizle. Saatin yanındaki simge geri getirir.",
 		"zoomWindow": "Yakınlaştır",
 		"bringToFront": "Tümünü öne getir"
 	},

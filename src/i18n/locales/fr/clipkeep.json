@@ -76,6 +76,7 @@
 		"screenshotScreen": "Capturer l'écran",
 		"openLog": "Ouvrir le journal des problèmes",
 		"showBar": "Afficher la barre d'enregistrement",
+		"hideBar": "Masquer. L'icône près de l'horloge la fait revenir.",
 		"zoomWindow": "Réduire/agrandir",
 		"bringToFront": "Tout ramener au premier plan"
 	},

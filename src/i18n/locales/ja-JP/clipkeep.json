@@ -76,6 +76,7 @@
 		"screenshotScreen": "画面を撮影",
 		"openLog": "問題ログを開く",
 		"showBar": "録画バーを表示",
+		"hideBar": "隠す（時計の横のアイコンで戻せます）",
 		"zoomWindow": "拡大／縮小",
 		"bringToFront": "すべてを手前に移動"
 	},

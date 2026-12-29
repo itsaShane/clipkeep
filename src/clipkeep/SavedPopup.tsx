@@ -6,7 +6,8 @@ import { DriveButtons, useDrive } from "./DriveButtons";
 import { toFileUrl } from "./fileUrl";
 import type { ActionResult, PopupData } from "./types";
 
-const DISMISS_AFTER_MS = 12_000;
+/** How long it stays, from when it opens, the mouse leaves it or its upload is done. */
+const DISMISS_AFTER_MS = { screenshot: 3_000, recording: 12_000 };
 
 export function SavedPopup() {
 	const { locale } = useI18n();
@@ -21,16 +22,18 @@ export function SavedPopup() {
 	const isSending =
 		upload === "uploading" || (upload === "waiting" && drive?.status === "on" && !drive.isPaused);
 
+	const kind = data?.kind;
+
 	useEffect(() => {
 		void window.clipkeep.popupData().then(setData);
 	}, []);
 
 	useEffect(() => {
 		// An upload goes on without the popup, but its link is shown here.
-		if (held || isSending) return;
-		const timer = window.setTimeout(() => window.clipkeep.popupClose(), DISMISS_AFTER_MS);
+		if (!kind || held || isSending) return;
+		const timer = window.setTimeout(() => window.clipkeep.popupClose(), DISMISS_AFTER_MS[kind]);
 		return () => window.clearTimeout(timer);
-	}, [held, isSending]);
+	}, [kind, held, isSending]);
 
 	if (!data) return null;
 

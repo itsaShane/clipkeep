@@ -76,6 +76,7 @@
 		"screenshotScreen": "Capturar pantalla",
 		"openLog": "Abrir registro de problemas",
 		"showBar": "Mostrar barra de grabación",
+		"hideBar": "Ocultar. El icono junto al reloj la vuelve a mostrar.",
 		"zoomWindow": "Zoom",
 		"bringToFront": "Traer todo al frente"
 	},

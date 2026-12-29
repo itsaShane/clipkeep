@@ -76,6 +76,7 @@
 		"screenshotScreen": "Screenshot screen",
 		"openLog": "Open problem log",
 		"showBar": "Show recorder bar",
+		"hideBar": "Hide. The icon by the clock brings it back.",
 		"zoomWindow": "Zoom",
 		"bringToFront": "Bring All to Front"
 	},

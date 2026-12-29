@@ -76,6 +76,7 @@
 		"screenshotScreen": "화면 캡처",
 		"openLog": "문제 기록 열기",
 		"showBar": "녹화 막대 표시",
+		"hideBar": "숨기기. 시계 옆 아이콘으로 다시 표시할 수 있습니다.",
 		"zoomWindow": "확대/축소",
 		"bringToFront": "모두 앞으로 가져오기"
 	},

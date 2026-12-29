@@ -64,11 +64,11 @@ test("choosing a screen with its own button doesn't record", async () => {
 });
 
 test("library and settings have their own buttons, and the language is a setting", async () => {
-	await expect(hud.getByTestId("launch-minimize-button")).toHaveAttribute("title", "Minimize");
+	await expect(hud.getByTestId("launch-hide-button")).toHaveAttribute("title", /^Hide/);
 	await hud.getByTestId("launch-settings-button").click();
 	const library = await windowOf(app, "library");
 	await library.getByTestId("language").selectOption("es");
-	await expect(hud.getByTestId("launch-minimize-button")).toHaveAttribute("title", "Minimizar");
+	await expect(hud.getByTestId("launch-hide-button")).toHaveAttribute("title", /^Ocultar/);
 	await hud.getByTestId("launch-library-button").click();
 	await expect(library.getByText("Aún no hay nada")).toBeVisible();
 	await hud.getByTestId("launch-settings-button").click();
@@ -76,21 +76,35 @@ test("library and settings have their own buttons, and the language is a setting
 	if (process.env.SHOTS) await hud.screenshot({ path: `${process.env.SHOTS}/bar.png` });
 });
 
-test("minimise goes to the taskbar, and closing it there quits", async () => {
-	const calls = () => app.evaluate(() => (globalThis as { calls?: string[] }).calls);
-	await app.evaluate(({ BrowserWindow }) => {
-		const seen: string[] = [];
-		(globalThis as { calls?: string[] }).calls = seen;
-		const bar = BrowserWindow.getAllWindows().find((win) =>
-			win.webContents.getURL().includes("hud-overlay"),
-		);
-		if (!bar) throw new Error("no bar");
-		bar.setSkipTaskbar = (skip) => void seen.push(`skip ${skip}`);
-		bar.minimize = () => void seen.push("minimise");
-	});
-	await hud.getByTestId("launch-minimize-button").click();
-	await expect.poll(calls).toEqual(["skip false", "minimise"]);
+test("the X hides the bar, ClipKeep goes on, and opening it again brings the bar back", async () => {
+	const bar = () =>
+		app.evaluate(({ BrowserWindow }) => {
+			const win = BrowserWindow.getAllWindows().find((one) =>
+				one.webContents.getURL().includes("hud-overlay"),
+			);
+			return { visible: win?.isVisible(), minimised: win?.isMinimized() };
+		});
+	await expect.poll(bar).toEqual({ visible: true, minimised: false });
+	await hud.getByTestId("launch-hide-button").click();
+	await expect.poll(bar).toEqual({ visible: false, minimised: false });
 
+	// A screenshot needs no bar, and its popup is gone after a few seconds.
+	void hud.evaluate(() => window.clipkeep.captureArea("screenshot")).catch(() => undefined);
+	const overlay = await windowOf(app, "area-overlay");
+	await overlay.getByTestId("area-overlay").waitFor();
+	await overlay.mouse.click(300, 300).catch(() => undefined);
+	await windowOf(app, "saved-popup");
+	const shownAt = Date.now();
+	await expect.poll(() => isOpen(app, "saved-popup"), { timeout: 8000 }).toBe(false);
+	expect(Date.now() - shownAt).toBeGreaterThan(1500);
+	expect(filesIn(libraryIn(home), ".png")).toHaveLength(1);
+	expect(await bar()).toEqual({ visible: false, minimised: false });
+
+	await app.evaluate(({ app: electronApp }) => electronApp.emit("second-instance"));
+	await expect.poll(bar).toEqual({ visible: true, minimised: false });
+});
+
+test("closing the bar without its X quits", async () => {
 	const program = app.process();
 	const gone = new Promise((resolve) => program.once("exit", resolve));
 	await app

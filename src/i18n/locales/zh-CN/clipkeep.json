@@ -76,6 +76,7 @@
 		"screenshotScreen": "截取屏幕",
 		"openLog": "打开问题日志",
 		"showBar": "显示录制栏",
+		"hideBar": "隐藏。点击时钟旁的图标可重新显示。",
 		"zoomWindow": "缩放",
 		"bringToFront": "全部置于顶层"
 	},

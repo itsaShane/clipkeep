@@ -30,15 +30,10 @@ const ASSET_BASE_URL_ARG = `--asset-base-url=${pathToFileURL(`${ASSET_BASE_DIR}$
 
 let hudOverlayWindow: BrowserWindow | null = null;
 
-/** Into the taskbar, or the Dock on a Mac. The bar has a place there only while it is minimised. */
-export function minimiseHud(win: BrowserWindow) {
-	win.setSkipTaskbar(false);
-	win.minimize();
-}
-
+/** ClipKeep goes on without its bar. Its icon by the clock brings it back. */
 ipcMain.on("hud-overlay-hide", () => {
 	if (hudOverlayWindow && !hudOverlayWindow.isDestroyed()) {
-		minimiseHud(hudOverlayWindow);
+		hudOverlayWindow.hide();
 	}
 });
 
@@ -238,7 +233,6 @@ export function createHudOverlayWindow(): BrowserWindow {
 	win.on("show", tellShown(true));
 	win.on("restore", tellShown(true));
 	win.on("restore", () => {
-		win.setSkipTaskbar(true);
 		// Windows ignores a new place or size for a minimised window.
 		moveHud();
 	});

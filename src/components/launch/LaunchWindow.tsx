@@ -12,7 +12,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { BsPauseCircle, BsPlayCircle, BsRecordCircle } from "react-icons/bs";
 import { FaRegStopCircle } from "react-icons/fa";
 import { FaFolderOpen } from "react-icons/fa6";
-import { FiMinus } from "react-icons/fi";
+import { FiX } from "react-icons/fi";
 import {
 	MdCancel,
 	MdMic,
@@ -71,7 +71,7 @@ const ICON_CONFIG = {
 	record: { icon: BsRecordCircle, size: ICON_SIZE },
 	videoFile: { icon: MdVideoFile, size: ICON_SIZE },
 	folder: { icon: FaFolderOpen, size: ICON_SIZE },
-	minimize: { icon: FiMinus, size: ICON_SIZE },
+	hide: { icon: FiX, size: ICON_SIZE },
 } as const;
 
 type IconName = keyof typeof ICON_CONFIG;
@@ -101,7 +101,6 @@ const hudSidebarVerticalClasses =
 /** Launches the floating recording HUD and its recorder controls. */
 export function LaunchWindow() {
 	const t = useScopedT("launch");
-	const tc = useScopedT("common");
 	const tk = useScopedT("clipkeep");
 	const { systemLocaleSuggestion, acceptSystemLocaleSuggestion, dismissSystemLocaleSuggestion } =
 		useI18n();
@@ -942,13 +941,13 @@ export function LaunchWindow() {
 						className={`${barLayout === "vertical" ? hudSidebarVerticalClasses : hudSidebarClasses} ${styles.electronNoDrag}`}
 					>
 						<button
-							data-testid="launch-minimize-button"
+							data-testid="launch-hide-button"
 							className={windowBtnClasses}
-							title={tc("actions.minimize")}
-							aria-label={tc("actions.minimize")}
+							title={tk("tray.hideBar")}
+							aria-label={tk("tray.hideBar")}
 							onClick={() => window.electronAPI.hudOverlayHide()}
 						>
-							{getIcon("minimize", "text-white")}
+							{getIcon("hide", "text-white")}
 						</button>
 					</div>
 				)}
