@@ -392,6 +392,6 @@
 		"pageDone": "Google Drive está conectado. Puedes cerrar esta página y volver a ClipKeep.",
 		"pageFailed": "No funcionó. Vuelve a ClipKeep para ver el motivo.",
 		"notRemoved": "ClipKeep ha olvidado tu cuenta, pero no pudo contactar con Google para retirar su acceso. Puedes quitar ClipKeep en tu cuenta de Google.",
-		"unreadable": "No se puede leer la conexión guardada, así que las capturas nuevas solo se guardan en este ordenador. Conecta y se volverán a subir a partir de la próxima."
+		"unreadable": "No se puede leer la conexión guardada, así que las capturas nuevas solo se guardan en este ordenador. Conecta y la subida se reanudará con la próxima captura."
 	}
 }

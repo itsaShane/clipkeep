@@ -109,6 +109,7 @@ export function LaunchWindow() {
 	const {
 		recording,
 		starting,
+		underWay,
 		paused,
 		elapsedSeconds,
 		toggleRecording,
@@ -935,8 +936,8 @@ export function LaunchWindow() {
 					</Tooltip>
 				)}
 
-				{/* Not from the countdown on: the stop button is on the bar. */}
-				{!starting && !recording && !besideArea && (
+				{/* Not from the click on Record on: the stop button is on the bar. */}
+				{!underWay && !recording && !besideArea && (
 					<div
 						className={`${barLayout === "vertical" ? hudSidebarVerticalClasses : hudSidebarClasses} ${styles.electronNoDrag}`}
 					>

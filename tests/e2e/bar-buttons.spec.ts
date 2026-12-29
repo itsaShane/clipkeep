@@ -55,21 +55,35 @@ test("record asks what to record, and starts once that is chosen", async () => {
 	await expect.poll(recordings, { timeout: 15_000 }).toBe(2);
 });
 
-test("the bar can't be hidden from the countdown until the recording ends", async () => {
-	await hud.getByTestId("launch-settings-button").click();
-	const library = await windowOf(app, "library");
-	await library.getByLabel("Countdown before recording").selectOption("3");
-	await record().click();
-	await picksWholeScreen(await windowOf(app, "source-selector"));
-	const hide = hud.getByTestId("launch-hide-button");
-	await expect(hide).toHaveCount(0);
-	await expect(running()).toHaveCount(0);
-	await running().waitFor();
-	await expect(hide).toHaveCount(0);
-	await hud.waitForTimeout(1200);
-	await record().click();
-	await expect(hide).toBeVisible();
-});
+for (const countdown of ["0", "3"]) {
+	test(`the bar can't be hidden once a recording is on its way, countdown ${countdown}`, async () => {
+		await hud.getByTestId("launch-settings-button").click();
+		const library = await windowOf(app, "library");
+		await library.getByLabel("Countdown before recording").selectOption(countdown);
+		await hud.getByTestId("launch-source-selector-button").click();
+		await picksWholeScreen(await windowOf(app, "source-selector"));
+		await expect.poll(() => isOpen(app, "source-selector")).toBe(false);
+		// Note every time the X comes or goes, however short.
+		await hud.evaluate(() => {
+			const seen: boolean[] = [];
+			Object.assign(window, { seen });
+			const look = () => {
+				const isThere = document.querySelector('[data-testid="launch-hide-button"]') !== null;
+				if (seen.at(-1) !== isThere) seen.push(isThere);
+			};
+			look();
+			new MutationObserver(look).observe(document.body, { childList: true, subtree: true });
+		});
+		const seen = () => hud.evaluate(() => (window as unknown as { seen: boolean[] }).seen);
+		await record().click();
+		await running().waitFor();
+		await hud.waitForTimeout(1200);
+		expect(await seen()).toEqual([true, false]);
+		await record().click();
+		await expect(hud.getByTestId("launch-hide-button")).toBeVisible();
+		await expect.poll(recordings, { timeout: 15_000 }).toBe(1);
+	});
+}
 
 test("choosing a screen with its own button doesn't record", async () => {
 	await record().click();

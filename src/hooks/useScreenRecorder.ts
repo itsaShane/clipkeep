@@ -117,6 +117,8 @@ type UseScreenRecorderReturn = {
 	elapsedSeconds: number;
 	/** Whether a recording is on its way, such as during the countdown. */
 	starting: boolean;
+	/** From the click until it records, or doesn't: the countdown and what comes after it. */
+	underWay: boolean;
 	toggleRecording: () => void;
 	/** Record what was just picked, unless something else began in the meantime. */
 	recordChosenSource: () => void;
@@ -201,8 +203,10 @@ export function useScreenRecorder(): UseScreenRecorderReturn {
 			saving: savesUnderWay.current > 0,
 		});
 	}, []);
+	const [underWay, setUnderWay] = useState(false);
 	const setStartingRun = (runId: number | null) => {
 		startingRun.current = runId;
+		setUnderWay(runId !== null);
 		reportState();
 	};
 	const countSave = useCallback(
@@ -1932,6 +1936,7 @@ export function useScreenRecorder(): UseScreenRecorderReturn {
 		paused,
 		elapsedSeconds,
 		starting: countdownActive,
+		underWay,
 		toggleRecording,
 		recordChosenSource: () => startFromCommand.current(null),
 		togglePaused,
