@@ -3,6 +3,7 @@ import {
 	endApp,
 	filesIn,
 	isOpen,
+	isPicking,
 	launchApp,
 	libraryIn,
 	makeHome,
@@ -48,6 +49,7 @@ test("record asks what to record, and starts once that is chosen", async () => {
 	await record().click();
 	await running().waitFor();
 	expect(isOpen(app, "source-selector")).toBe(false);
+	await expect(hud.getByTestId("launch-hide-button")).toHaveCount(0);
 	await hud.waitForTimeout(1200);
 	await record().click();
 	await expect.poll(recordings, { timeout: 15_000 }).toBe(2);
@@ -99,6 +101,18 @@ test("the X hides the bar, ClipKeep goes on, and opening it again brings the bar
 	expect(Date.now() - shownAt).toBeGreaterThan(1500);
 	expect(filesIn(libraryIn(home), ".png")).toHaveLength(1);
 	expect(await bar()).toEqual({ visible: false, minimised: false });
+
+	// It gives someone who uses the keyboard more time.
+	void hud.evaluate(() => window.clipkeep.captureArea("screenshot")).catch(() => undefined);
+	const again = await windowOf(app, "area-overlay");
+	await expect.poll(() => isPicking(app)).toBe(true);
+	await again.mouse.click(300, 300).catch(() => undefined);
+	const popup = await windowOf(app, "saved-popup");
+	await popup.getByTestId("popup-edit").waitFor();
+	await popup.keyboard.press("Tab");
+	await popup.waitForTimeout(5000);
+	expect(isOpen(app, "saved-popup")).toBe(true);
+	await popup.close();
 
 	await app.evaluate(({ app: electronApp }) => electronApp.emit("second-instance"));
 	await expect.poll(bar).toEqual({ visible: true, minimised: false });

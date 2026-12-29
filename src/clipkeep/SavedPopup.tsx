@@ -15,6 +15,8 @@ export function SavedPopup() {
 	const tc = useScopedT("common");
 	const [data, setData] = useState<PopupData | null>(null);
 	const [held, setHeld] = useState(false);
+	/** Someone who uses the keyboard here gets longer, from each key on. */
+	const [keys, setKeys] = useState(0);
 	const [notice, setNotice] = useState<string | null>(null);
 	const drive = useDrive();
 	const upload = drive?.uploads[data?.path ?? ""]?.status;
@@ -25,15 +27,22 @@ export function SavedPopup() {
 	const kind = data?.kind;
 
 	useEffect(() => {
+		const count = () => setKeys((before) => before + 1);
+		window.addEventListener("keydown", count);
+		return () => window.removeEventListener("keydown", count);
+	}, []);
+
+	useEffect(() => {
 		void window.clipkeep.popupData().then(setData);
 	}, []);
 
 	useEffect(() => {
 		// An upload goes on without the popup, but its link is shown here.
 		if (!kind || held || isSending) return;
-		const timer = window.setTimeout(() => window.clipkeep.popupClose(), DISMISS_AFTER_MS[kind]);
+		const wait = DISMISS_AFTER_MS[keys > 0 ? "recording" : kind];
+		const timer = window.setTimeout(() => window.clipkeep.popupClose(), wait);
 		return () => window.clearTimeout(timer);
-	}, [kind, held, isSending]);
+	}, [kind, held, isSending, keys]);
 
 	if (!data) return null;
 

@@ -289,7 +289,7 @@ test("doesn't stay on screen without internet, and uploads later", async () => {
 	await expect.poll(() => google.files.size, { timeout: 45_000 }).toBe(1);
 });
 
-test("just saves again when the account can't be read any more", async () => {
+test("says so when the account can't be read any more, and goes on once it is connected", async () => {
 	let library = await connect();
 	await library.getByLabel("When a screenshot is taken").selectOption("upload");
 	await library.getByLabel("When a recording stops").selectOption("upload");
@@ -301,6 +301,16 @@ test("just saves again when the account can't be read any more", async () => {
 	await expect(library.getByText("The saved connection can't be read")).toBeVisible({
 		timeout: 40_000,
 	});
+	await expect(library.getByLabel("When a screenshot is taken")).toHaveValue("upload");
+	await library.getByRole("button", { name: "Connect", exact: true }).click();
+	await expect(library.getByText("Connected to someone@example.com")).toBeVisible();
+	await takeScreenshot();
+	await expect.poll(() => google.files.size).toBe(1);
+
+	// Without the file there is no account, and so nothing to upload to.
+	fs.rmSync(savedFile());
+	await startAgain();
+	library = await openSettings();
 	await expect(library.getByLabel("When a screenshot is taken")).toHaveValue("popup");
 	await expect(library.getByLabel("When a recording stops")).toHaveValue("popup");
 });

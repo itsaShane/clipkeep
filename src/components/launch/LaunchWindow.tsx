@@ -935,8 +935,8 @@ export function LaunchWindow() {
 					</Tooltip>
 				)}
 
-				{/* Right sidebar controls */}
-				{!besideArea && (
+				{/* Not while recording: the stop button is on the bar. */}
+				{!recording && !besideArea && (
 					<div
 						className={`${barLayout === "vertical" ? hudSidebarVerticalClasses : hudSidebarClasses} ${styles.electronNoDrag}`}
 					>

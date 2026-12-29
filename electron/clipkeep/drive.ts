@@ -497,7 +497,7 @@ async function lookForConnection(nothingThere: () => void) {
 			if (connection) return;
 		}
 	}
+	// The choice to upload stays as it is, for when the person has connected again.
 	if (!connecting) trouble = say("drive.unreadable");
-	nothingThere();
 	tell();
 }

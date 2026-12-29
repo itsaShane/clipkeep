@@ -146,13 +146,15 @@ test("saves an area screenshot, then hides part of it for good", async () => {
 	await drag(overlay, [440, 250], [840, 550]);
 
 	const file = await newFile(".png", []);
+	const popup = await windowOf("saved-popup");
+	// It goes away after a few seconds, unless the mouse is on it.
+	await popup.getByTestId("saved-popup").hover();
 	const { width, height } = probe(file).streams[0];
 	expect([width, height]).toEqual([400, 300]);
 	expect(pixel(file, 10, 10)).toEqual([255, 0, 0]);
 	expect(pixel(file, 390, 10)).toEqual([0, 255, 0]);
 	expect(pixel(file, 10, 290)).toEqual([0, 0, 255]);
 
-	const popup = await windowOf("saved-popup");
 	await popup.getByTestId("popup-edit").click();
 	const annotator = await windowOf("annotate");
 	const canvas = annotator.getByTestId("annotate-canvas");
